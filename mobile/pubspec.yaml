@@ -34,13 +34,13 @@ dependencies:
   http: ^1.2.2
   intl: ^0.20.2
   shared_preferences: ^2.5.6
-  fl_chart: ^1.3.0
+  fl_chart: ^1.3.2
   url_launcher: ^6.3.3
   # İlan verirken fotoğraf seçmek için (galeri/kamera)
   image_picker: ^1.2.4
   # Seçilen fotoğrafı yüklemeden önce küçültmek için — web tarafı da 1280px'e
   # indirip data: URI olarak gönderiyor, mobil aynı biçimi kullanmalı.
-  image: ^4.12.0
+  image: ^4.13.1
   # Harita — OpenStreetMap tabanlı, API anahtarı GEREKTİRMEZ (Google Maps
   # aksine). Web tarafı da aynı Carto döşemelerini kullanıyor.
   flutter_map: ^8.3.2
@@ -60,11 +60,11 @@ dependencies:
   # Keychain üzerinden şifrelenmiş depolama alanında tutulur.
   flutter_secure_storage: ^9.2.4
   cached_network_image: ^3.4.1
-  flutter_cache_manager: ^3.4.5
+  flutter_cache_manager: ^3.5.0
   path_provider: ^2.1.6
   connectivity_plus: ^7.3.1
   package_info_plus: ^9.0.1
-  flutter_svg: ^2.3.0
+  flutter_svg: ^2.5.1
 
 dev_dependencies:
   flutter_test:

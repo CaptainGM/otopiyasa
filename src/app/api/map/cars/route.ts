@@ -65,28 +65,6 @@ export async function GET(request: Request) {
         ? { _id: -1 }
         : { price: 1 };
 
-    const cars = (await Car.find(query, {
-      title: 1,
-      brand: 1,
-      model: 1,
-      year: 1,
-      price: 1,
-      mileage: 1,
-      city: 1,
-      address: 1,
-      description: 1,
-      imageUrl: 1,
-      sourceSite: 1,
-      "features.fuelType": 1,
-      "features.transmission": 1,
-      priceHistory: 1,
-    })
-      .sort(sortObj)
-      .lean()) as unknown as LeanCar[];
-
-    // scope=city → haritada uzaklaşılmış, ilçe kümeleri il düzeyinde
-    // birleştirilmiş demektir; o zaman ŞEHRİN TAMAMI döner. Aksi hâlde başlık
-    // "Kocaeli — 183 ilan" derken liste yalnızca ilçesi bilinmeyenleri gösterirdi.
     const wholeCity = params.get("scope") === "city";
 
     /**
@@ -102,18 +80,55 @@ export async function GET(request: Request) {
     })();
     const radius = me && Number.isFinite(radiusKm) && radiusKm > 0 ? radiusKm : null;
 
-    const items = cars
-      .filter((car) => {
-        const placed = clusterKeyFor(car);
-        if (me && radius) {
-          if (!placed || placed.level !== "district") return false;
-          if (distanceKm(me, placed) > radius) return false;
-          return true;
+    const projection = {
+      title: 1,
+      brand: 1,
+      model: 1,
+      year: 1,
+      price: 1,
+      mileage: 1,
+      city: 1,
+      address: 1,
+      ...(wholeCity && !(me && radius) ? {} : { description: 1 }),
+      imageUrl: 1,
+      sourceSite: 1,
+      "features.fuelType": 1,
+      "features.transmission": 1,
+      priceHistory: 1,
+    };
+
+    let matched: LeanCar[];
+    if (wholeCity && !(me && radius)) {
+      // Tüm şehir istendiğinde ilçe eşleştirme gerekmez; doğrudan ilk POPUP_LIMIT kaydı al (20 bin kaydı belleğe yükleme).
+      matched = (await Car.find(query, projection)
+        .sort(sortObj)
+        .limit(POPUP_LIMIT)
+        .lean()) as unknown as LeanCar[];
+    } else {
+      // İlçe ya da yarıçap süzgeci: imleçle (cursor) akışlı oku, POPUP_LIMIT dolunca hemen dur.
+      matched = [];
+      const cursor = Car.find(query, projection)
+        .sort(sortObj)
+        .lean<LeanCar>()
+        .cursor({ batchSize: 300 });
+      try {
+        for await (const car of cursor) {
+          const placed = clusterKeyFor(car);
+          if (me && radius) {
+            if (!placed || placed.level !== "district") continue;
+            if (distanceKm(me, placed) > radius) continue;
+          } else if (placed?.key.normalize("NFC") !== normalizedKey) {
+            continue;
+          }
+          matched.push(car);
+          if (matched.length >= POPUP_LIMIT) break;
         }
-        return wholeCity || placed?.key.normalize("NFC") === normalizedKey;
-      })
-      .slice(0, POPUP_LIMIT)
-      .map((car) => {
+      } finally {
+        await cursor.close();
+      }
+    }
+
+    const items = matched.map((car) => {
         const history = car.priceHistory || [];
         const hasDropped =
           history.length > 1 && history[0].price > car.price;

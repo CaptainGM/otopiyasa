@@ -5,6 +5,7 @@
 interface Entry {
   value: unknown;
   expires: number;
+  bytes: number;
   refreshing?: boolean;
 }
 
@@ -15,17 +16,49 @@ declare global {
 const store: Map<string, Entry> = (globalThis as any).__otopiyasa_cache ?? new Map<string, Entry>();
 (globalThis as any).__otopiyasa_cache = store;
 
-const STALE_WINDOW_MS = 10 * 60 * 1000;
-const MAX_ENTRIES = 500;
+const STALE_WINDOW_MS = 5 * 60 * 1000;
+const MAX_ENTRIES = 120;
+const MAX_BYTES = 24 * 1024 * 1024;
+const MAX_ENTRY_BYTES = 4 * 1024 * 1024;
 
-function evictIfNeeded(now: number) {
-  if (store.size < MAX_ENTRIES) return;
-  for (const [key, entry] of store) {
-    if (entry.expires <= now) store.delete(key);
+function estimateBytes(value: unknown, depth = 0): number {
+  if (value == null) return 8;
+  if (typeof value === "string") return value.length * 2 + 16;
+  if (typeof value === "number" || typeof value === "boolean") return 16;
+  if (depth >= 3) return 64;
+  if (Array.isArray(value)) {
+    const sampleCount = Math.min(value.length, 5);
+    if (sampleCount === 0) return 32;
+    let sampleSum = 0;
+    for (let i = 0; i < sampleCount; i++) sampleSum += estimateBytes(value[i], depth + 1);
+    return Math.round((sampleSum / sampleCount) * value.length) + 32;
   }
-  while (store.size >= MAX_ENTRIES) {
+  if (typeof value === "object") {
+    let sum = 32;
+    const keys = Object.keys(value as Record<string, unknown>);
+    const limit = Math.min(keys.length, 20);
+    for (let i = 0; i < limit; i++) {
+      sum += keys[i].length * 2 + estimateBytes((value as Record<string, unknown>)[keys[i]], depth + 1);
+    }
+    return keys.length > limit ? Math.round((sum / limit) * keys.length) : sum;
+  }
+  return 32;
+}
+
+function evictIfNeeded(now: number, incomingBytes = 0) {
+  let totalBytes = incomingBytes;
+  for (const [key, entry] of store) {
+    if (now - entry.expires >= STALE_WINDOW_MS) {
+      store.delete(key);
+    } else {
+      totalBytes += entry.bytes ?? 0;
+    }
+  }
+  while (store.size >= MAX_ENTRIES || totalBytes > MAX_BYTES) {
     const oldest = store.keys().next().value;
     if (oldest === undefined) break;
+    const entry = store.get(oldest);
+    totalBytes -= entry?.bytes ?? 0;
     store.delete(oldest);
   }
 }
@@ -45,7 +78,12 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
       hit.refreshing = true;
       void fn()
         .then((fresh) => {
-          store.set(key, { value: fresh, expires: Date.now() + ttlMs });
+          const bytes = estimateBytes(fresh);
+          store.delete(key);
+          if (bytes <= MAX_ENTRY_BYTES) {
+            evictIfNeeded(Date.now(), bytes);
+            store.set(key, { value: fresh, expires: Date.now() + ttlMs, bytes });
+          }
         })
         .catch(() => {
           hit.refreshing = false;
@@ -56,8 +94,12 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
 
   // 3. İlk kez isteniyorsa çalıştır ve kaydet:
   const value = await fn();
-  evictIfNeeded(Date.now());
-  store.set(key, { value, expires: Date.now() + ttlMs });
+  const bytes = estimateBytes(value);
+  store.delete(key);
+  if (bytes <= MAX_ENTRY_BYTES) {
+    evictIfNeeded(Date.now(), bytes);
+    store.set(key, { value, expires: Date.now() + ttlMs, bytes });
+  }
   return value;
 }
 

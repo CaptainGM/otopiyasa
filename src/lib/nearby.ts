@@ -86,17 +86,33 @@ export async function findNearbyListings(point: { lat: number; lng: number }, li
   const byKey = new Map(picked.map((p) => [p.cluster.key, p]));
   const cities = [...new Set(picked.map((p) => p.cluster.city))];
 
-  // 1. adım: yalnızca konum alanları (küme anahtarı haritayla aynı alanlardan hesaplanmalı).
-  const light = (await Car.find({ ...PUBLIC_LISTING_FILTER, city: { $in: cities } }, { city: 1, address: 1, createdAt: 1 })
-    .lean()) as unknown as Array<{ _id: unknown; city: string; address?: string; createdAt?: Date }>;
-
-  const ranked = light
-    .map((car) => {
+  // 1. adım: yalnızca konum alanları, imleçle (cursor) taranır; her seçili kümede en fazla `limit` yeni kayıt tutulur
+  // (tüm İstanbul ilanlarını tek dizide belleğe yüklememek için).
+  const perCluster = new Map<string, Array<{ id: unknown; hit: NearbyCluster; created: number }>>();
+  const cursor = Car.find({ ...PUBLIC_LISTING_FILTER, city: { $in: cities } }, { city: 1, address: 1, createdAt: 1 })
+    .sort({ createdAt: -1 })
+    .lean<{ _id: unknown; city: string; address?: string; createdAt?: Date }>()
+    .cursor({ batchSize: 1000 });
+  try {
+    for await (const car of cursor) {
       const placed = clusterKeyFor({ city: car.city, address: car.address, price: 0 });
       const hit = placed ? byKey.get(placed.key) : undefined;
-      return hit ? { id: car._id, hit, created: car.createdAt ? new Date(car.createdAt).getTime() : 0 } : null;
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null)
+      if (!hit) continue;
+      let bucket = perCluster.get(placed!.key);
+      if (!bucket) {
+        bucket = [];
+        perCluster.set(placed!.key, bucket);
+      }
+      if (bucket.length < limit) {
+        bucket.push({ id: car._id, hit, created: car.createdAt ? new Date(car.createdAt).getTime() : 0 });
+      }
+    }
+  } finally {
+    await cursor.close();
+  }
+
+  const ranked = [...perCluster.values()]
+    .flat()
     .sort((a, b) => a.hit.distanceKm - b.hit.distanceKm || b.created - a.created)
     .slice(0, limit);
 
@@ -170,7 +186,7 @@ export function pageSlice<T>(items: T[], page: number, pageSize: number): { item
  */
 function nearbyCandidates(point: { lat: number; lng: number }, radiusKm: number, vehicleClass?: NearbyVehicleClass) {
   const key = `nearby:${point.lat.toFixed(3)}:${point.lng.toFixed(3)}:${radiusKm}:${vehicleClass ?? "all"}`;
-  return cached(key, CACHE_TTL.medium, async (): Promise<NearbyPool> => {
+  return cached(key, CACHE_TTL.short, async (): Promise<NearbyPool> => {
     const { clusters } = await getDefaultMapClusters();
     const inRadius = clusters
       .map((cluster) => ({ cluster, distanceKm: distanceKm(point, cluster) }))
@@ -184,33 +200,32 @@ function nearbyCandidates(point: { lat: number; lng: number }, radiusKm: number,
       city: { $in: cities },
       ...(vehicleClass ? { vehicleClass } : {}),
     };
-    const light = (await Car.find(filter, { city: 1, address: 1, createdAt: 1, price: 1 }).lean()) as unknown as Array<{
-      _id: unknown;
-      city: string;
-      address?: string;
-      price: number;
-      createdAt?: Date;
-    }>;
-
     const pool: NearbyPool = { candidates: [], withoutDistrict: 0 };
-    for (const car of light) {
-      const placed = clusterKeyFor({ city: car.city, address: car.address, price: 0 });
-      const hit = placed ? byKey.get(placed.key) : undefined;
-      if (!hit) continue;
-      // İlçesi bilinmeyen ilanın "mesafesi" il merkezine göredir. Bu bir yakınlık bilgisi değil; 10 km sonucuna
-      // alınırsa İstanbul'un tamamı merkezde "0 km" görünür. Bu yüzden sayılır ama listelenmez.
-      if (hit.cluster.level === "province") {
-        pool.withoutDistrict += 1;
-        continue;
+    const cursor = Car.find(filter, { city: 1, address: 1, createdAt: 1, price: 1 })
+      .lean<{ _id: unknown; city: string; address?: string; price: number; createdAt?: Date }>()
+      .cursor({ batchSize: 1000 });
+    try {
+      for await (const car of cursor) {
+        const placed = clusterKeyFor({ city: car.city, address: car.address, price: 0 });
+        const hit = placed ? byKey.get(placed.key) : undefined;
+        if (!hit) continue;
+        // İlçesi bilinmeyen ilanın "mesafesi" il merkezine göredir. Bu bir yakınlık bilgisi değil; 10 km sonucuna
+        // alınırsa İstanbul'un tamamı merkezde "0 km" görünür. Bu yüzden sayılır ama listelenmez.
+        if (hit.cluster.level === "province") {
+          pool.withoutDistrict += 1;
+          continue;
+        }
+        pool.candidates.push({
+          id: String(car._id),
+          distanceKm: hit.distanceKm,
+          approximate: false,
+          district: hit.cluster.district ? prettyDistrict(hit.cluster.district) : "",
+          price: car.price,
+          created: car.createdAt ? new Date(car.createdAt).getTime() : 0,
+        });
       }
-      pool.candidates.push({
-        id: String(car._id),
-        distanceKm: hit.distanceKm,
-        approximate: false,
-        district: hit.cluster.district ? prettyDistrict(hit.cluster.district) : "",
-        price: car.price,
-        created: car.createdAt ? new Date(car.createdAt).getTime() : 0,
-      });
+    } finally {
+      await cursor.close();
     }
     return pool;
   });

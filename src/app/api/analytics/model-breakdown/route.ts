@@ -78,7 +78,10 @@ export async function GET(request: Request) {
       price: { $gte: 50_000, $lte: 40_000_000 },
     },
     { year: 1, price: 1, mileage: 1, title: 1, imageUrl: 1, city: 1, damageFlag: 1, paintChange: 1 }
-  ).lean<
+  )
+    .sort({ createdAt: -1 })
+    .limit(3000)
+    .lean<
     {
       _id: any;
       year: number;

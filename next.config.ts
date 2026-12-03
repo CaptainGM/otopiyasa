@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   compress: true,
   poweredByHeader: false,
   reactStrictMode: true,
+  // Render 512 MB ücretsiz planda Next.js ISR/veri bellek önbelleğini dar tut (varsayılan 50 MB)
+  cacheMaxMemorySize: 16 * 1024 * 1024,
   serverExternalPackages: ["playwright", "playwright-core"],
   // Geliştirme sunucusu proje klasörünün tamamını izliyordu: tarama her ilanda logs/ içine ilerleme yazdığı için
   // sunucu saniyede bir yeniden derleniyordu ("Compiled in 1.5s" satırları, sürekli işlemci). Kaynak kodu dışındaki

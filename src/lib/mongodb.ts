@@ -38,11 +38,13 @@ export async function connectDB() {
   }
 
   cached.conn = null;
+  const onRender = Boolean(process.env.RENDER);
   cached.promise = mongoose.connect(MONGODB_URI!, {
     bufferCommands: false,
-    maxPoolSize: 35,
-    minPoolSize: 5,
-    maxIdleTimeMS: 300_000,
+    // Render 512 MB örneklerinde fazla boş TLS soketi bellek tüketmesin
+    maxPoolSize: onRender ? 10 : 25,
+    minPoolSize: onRender ? 1 : 3,
+    maxIdleTimeMS: onRender ? 60_000 : 300_000,
     socketTimeoutMS: 30_000,
     connectTimeoutMS: 10_000,
     serverSelectionTimeoutMS: 8_000,

@@ -112,7 +112,7 @@ export async function resolveGeo(ip: string, headers: Headers): Promise<GeoInfo>
       flagUrl: getFlagUrl(code),
       city: cfCity ? decodeURIComponent(cfCity) : "",
     };
-    if (geoCache.size < 5000) geoCache.set(cleanIp, info);
+    if (geoCache.size < 1500) geoCache.set(cleanIp, info);
     return info;
   }
 
@@ -144,7 +144,7 @@ export async function resolveGeo(ip: string, headers: Headers): Promise<GeoInfo>
           flagUrl: getFlagUrl(code),
           city: data.city || "",
         };
-        if (geoCache.size < 5000) geoCache.set(cleanIp, info);
+        if (geoCache.size < 1500) geoCache.set(cleanIp, info);
         return info;
       }
     }

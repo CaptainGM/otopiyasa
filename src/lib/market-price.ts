@@ -21,6 +21,22 @@ export interface MarketSegmentStats {
 
 const segmentCache = new Map<string, { stat: MarketSegmentStats; expires: number }>();
 const SEGMENT_CACHE_TTL = 30 * 60 * 1000; // 30 dakika
+const MAX_SEGMENT_CACHE = 400;
+
+function setSegmentCache(key: string, stat: MarketSegmentStats, expires: number) {
+  if (segmentCache.size >= MAX_SEGMENT_CACHE) {
+    const now = Date.now();
+    for (const [k, v] of segmentCache) {
+      if (v.expires <= now) segmentCache.delete(k);
+    }
+    while (segmentCache.size >= MAX_SEGMENT_CACHE) {
+      const oldest = segmentCache.keys().next().value;
+      if (oldest === undefined) break;
+      segmentCache.delete(oldest);
+    }
+  }
+  segmentCache.set(key, { stat, expires });
+}
 export const MIN_MARKET_SAMPLE = 3;
 
 /** Emsalli segment eşiği ve az emsalli segment taramasının hedefi: bir marka/model/yıl bu kadar emsale ulaşınca kıyas güvenilir. */
@@ -154,7 +170,7 @@ export async function getMarketMap(
   if (missingKeys.size > 0) {
     const freshMap = await computeMarketMap(missingKeys);
     for (const [key, stat] of freshMap.entries()) {
-      segmentCache.set(key, { stat, expires: now + SEGMENT_CACHE_TTL });
+      setSegmentCache(key, stat, now + SEGMENT_CACHE_TTL);
       result.set(key, stat);
     }
     // Bulunamayan segmentleri de boş olarak önbellekle ki tekrar tekrar DB'ye sormasın
@@ -169,7 +185,7 @@ export async function getMarketMap(
           avgPrice: 0,
           listingCount: 0,
         };
-        segmentCache.set(key, { stat: emptyStat, expires: now + SEGMENT_CACHE_TTL });
+        setSegmentCache(key, emptyStat, now + SEGMENT_CACHE_TTL);
         result.set(key, emptyStat);
       }
     }

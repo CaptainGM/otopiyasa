@@ -33,9 +33,27 @@ export async function GET(request: Request) {
     const [mapData, options] = await Promise.all([
       hasFilter
         ? (async () => {
-            const cars = (await Car.find(query, { _id: 0, city: 1, address: 1, price: 1 })
-              .lean()) as unknown as ClusterInput[];
-            return buildClusters(cars);
+            const rows = await Car.aggregate<{
+              _id: { city?: string; address?: string };
+              count: number;
+              minPrice: number;
+            }>([
+              { $match: query },
+              {
+                $group: {
+                  _id: { city: "$city", address: "$address" },
+                  count: { $sum: 1 },
+                  minPrice: { $min: "$price" },
+                },
+              },
+            ]);
+            const input: ClusterInput[] = rows.map((r) => ({
+              city: r._id.city || "",
+              address: r._id.address,
+              price: r.minPrice || 0,
+              count: r.count,
+            }));
+            return buildClusters(input);
           })()
         : getDefaultMapClusters(),
 

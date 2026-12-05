@@ -66,6 +66,24 @@ describe("refreshFairValues", () => {
     expect(finds).toHaveLength(1);
   });
 
+  it("açıklama özeti eksik ilanın özeti turda tamamlanır, güncel sürümdekine dokunulmaz", async () => {
+    const { DESC_DAMAGE_VERSION } = await import("./description-damage");
+    batches.push(
+      [
+        { ...car("a"), description: "Kaput boyalı, sol ön kapı değişen. Tramer 12.000 TL." },
+        { ...car("b"), description: "Kaput boyalı.", descDamage: { v: DESC_DAMAGE_VERSION, summary: "1 boyalı" } },
+      ],
+      []
+    );
+    predictPrice.mockResolvedValue({ predictedPrice: 1_100_000, sampleSize: 40 });
+    const result = await refreshFairValues(100);
+    expect(result.descFilled).toBe(1);
+    const descOps = written.filter((op) => op.updateOne.update.$set.descDamage);
+    expect(descOps).toHaveLength(1);
+    expect(descOps[0].updateOne.filter).toEqual({ _id: "a" });
+    expect(descOps[0].updateOne.update.$set.descDamage).toMatchObject({ v: DESC_DAMAGE_VERSION, summary: "1 değişen, 1 boyalı", tramer: 12_000 });
+  });
+
   it("hesaplanan ilana mantık sürümü yazılır", async () => {
     batches.push([car("a")], []);
     predictPrice.mockResolvedValue({ predictedPrice: 1_100_000, sampleSize: 40 });

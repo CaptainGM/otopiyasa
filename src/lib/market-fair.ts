@@ -5,7 +5,8 @@ import { derivePainted, predictPrice, withPredictionMemo, type Condition } from 
 import { DEAL_MAX_MILEAGE, DEAL_MIN_YEAR, SUSPICIOUS_DISCOUNT } from "@/lib/deals";
 import { MIN_MARKET_COMPARABLES } from "@/lib/market-position";
 import { parseDamageReport } from "@/lib/damage-report";
-import { effectivePaintChange } from "@/lib/damage-effective";
+import { buildDescDamage, effectivePaintChange } from "@/lib/damage-effective";
+import { DESC_DAMAGE_VERSION } from "@/lib/description-damage";
 import type { DescDamageRecord } from "@/types";
 import { assertsHeavyDamage } from "@/lib/heavy-damage-text";
 
@@ -180,11 +181,24 @@ export async function computeListingFair(carId: unknown): Promise<boolean> {
   return false;
 }
 
-export async function refreshFairValues(limit = 8000): Promise<{ scanned: number; updated: number; cleared: number; failed: number; ms: number }> {
+/**
+ * Açıklama özeti eksik ya da ayrıştırıcı sürümü eskiyse yenisi (değilse null). Özeti kayıt anında Car modelinin kancaları
+ * yazar; ama kancasız eski kodla çalışan bir süreç (yeniden başlatılmamış bekçi gibi) ilan eklerse ya da DESC_DAMAGE_VERSION
+ * artarsa saatlik tur bunu tamamlar: her yayındaki ilan günde en az bir kez buradan geçer (STALE_MS).
+ */
+export function staleDescDamage(car: { description?: string; descDamage?: DescDamageRecord | null }): DescDamageRecord | null {
+  if (typeof car.description !== "string" || !car.description.trim()) return null;
+  if (car.descDamage?.v === DESC_DAMAGE_VERSION) return null;
+  return buildDescDamage(car.description);
+}
+
+export async function refreshFairValues(
+  limit = 8000
+): Promise<{ scanned: number; updated: number; cleared: number; failed: number; descFilled: number; ms: number }> {
   const started = Date.now();
   const staleBefore = new Date(Date.now() - STALE_MS);
   const select =
-    "brand model year mileage price vehicleClass damageFlag paintChange descDamage.summary title description market.fairAt market.fp features.engineSize features.horsepower features.transmission features.fuelType";
+    "brand model year mileage price vehicleClass damageFlag paintChange descDamage.summary descDamage.v title description market.fairAt market.fp features.engineSize features.horsepower features.transmission features.fuelType";
   // Sıralama yok: Atlas sıralamayı bellekte (32 MB) yapıyor, açıklamalarla birlikte 27 bin ilan sığmıyordu.
   // Sıra önemsiz: bu turda kalanlar bir sonraki saatte seçilir; yalnızca emsalsiz diye temizlenmiş olanlar öne alınır.
   // Önce eski mantıkla "emsalsiz" diye temizlenmiş ilanlar: kartlarda "PİYASA VERİSİ AZ" yazanlar bunlardır (bkz. FAIR_LOGIC_VERSION).
@@ -227,6 +241,7 @@ export async function refreshFairValues(limit = 8000): Promise<{ scanned: number
   let updated = 0;
   let cleared = 0;
   let failed = 0;
+  let descFilled = 0;
   let ops: Parameters<typeof Car.bulkWrite>[0] = [];
   const flush = async () => {
     if (ops.length === 0) return;
@@ -238,6 +253,13 @@ export async function refreshFairValues(limit = 8000): Promise<{ scanned: number
     await withPredictionMemo(async () => {
       for (const car of cars) {
         if (!car.brand || !car.model || !car.year) continue;
+        // Özet eksik/eskiyse önce o yazılır; tahmin de güncel özetle yapılır (etkin hasar → durum).
+        const descDamage = staleDescDamage(car);
+        if (descDamage) {
+          car.descDamage = descDamage;
+          ops.push({ updateOne: { filter: { _id: car._id }, update: { $set: { descDamage } }, timestamps: false } });
+          descFilled++;
+        }
         let fields: ReturnType<typeof fairFields> = null;
         try {
           const prediction = await predictPrice(car.brand, car.model, car.year, car.mileage, conditionOf(car), car.title, {
@@ -275,7 +297,7 @@ export async function refreshFairValues(limit = 8000): Promise<{ scanned: number
     });
   }
   await flush();
-  return { scanned: candidates.length, updated, cleared, failed, ms: Date.now() - started };
+  return { scanned: candidates.length, updated, cleared, failed, descFilled, ms: Date.now() - started };
 }
 
 /** "Haftanın fırsatları": adil değerin en çok altında olan fırsat ilanlar ve toplam fırsat sayısı (en yüksek indirim oranı ilk sırada). */

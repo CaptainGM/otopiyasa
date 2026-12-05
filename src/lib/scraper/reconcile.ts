@@ -188,6 +188,7 @@ export async function reconcileSource(
   const now = new Date();
   const report = newCrawlReport();
   const seen = new Set<string>();
+  const aliasIds = new Set<string>();
   const counter = createSaveCounter();
   const leaseOwner = await claimReconcileLease(source, now);
   if (!leaseOwner) {
@@ -212,7 +213,10 @@ export async function reconcileSource(
       source,
       async (listing) => {
         seen.add(listing.externalId);
-        listing.identityAliases?.forEach((alias) => seen.add(alias));
+        listing.identityAliases?.forEach((alias) => {
+          seen.add(alias);
+          aliasIds.add(alias);
+        });
         counter.add(await saveListing(listing, { markVerified: false }));
       },
       report,
@@ -222,6 +226,7 @@ export async function reconcileSource(
     report.error = err instanceof Error ? err.message : String(err);
   }
   for (const externalId of report.observedIds || []) seen.add(externalId);
+  for (const alias of report.observedAliases || []) aliasIds.add(alias);
 
   const activeDocs = await Car.find({ sourceSite: source, status: "active" })
     .select("_id externalId listingUrl sourceSite missingSince missingChecks lastVerifyAttemptAt lastVerifiedAt")
@@ -232,9 +237,12 @@ export async function reconcileSource(
 
   const { counts } = counter;
   const verifiedGoneById = new Map((report.verifiedGone || []).map((entry) => [entry.externalId, entry.reason]));
+  // Aynı aracın takma kimliği (VavaCars: UUID + satın alma no) ilan sayısına katılmaz: eskiden 22 araç "44 ilan" görünüyor,
+  // kapsama freni de iki kat gevşek çalışıyordu.
+  const seenCount = [...seen].filter((id) => !aliasIds.has(id)).length + verifiedGoneById.size;
   const base = {
     source,
-    seen: seen.size + verifiedGoneById.size,
+    seen: seenCount,
     inserted: counts.inserted,
     updated: counts.updated,
     reactivated: counts.reactivated,
@@ -271,7 +279,7 @@ export async function reconcileSource(
     return result;
   };
 
-  const summary = `Envanterde ${seen.size + verifiedGoneById.size} ilan (${report.pages} sayfa); yeni ${counts.inserted}, güncellenen ${counts.updated}, arşivden dönen ${counts.reactivated}.`;
+  const summary = `Envanterde ${seenCount} ilan (${report.pages} sayfa); yeni ${counts.inserted}, güncellenen ${counts.updated}, arşivden dönen ${counts.reactivated}.`;
   if (source === "dod" && breakerTripped(report.detailChecks || 0, verifiedGoneById.size, report.detailAlive || 0)) {
     const goneIds = new Set(verifiedGoneById.keys());
     const disputed = activeDocs.filter((doc) => goneIds.has(doc.externalId));
@@ -296,7 +304,7 @@ export async function reconcileSource(
       const bAt = b.lastVerifyAttemptAt || b.lastVerifiedAt;
       return (aAt ? +new Date(aAt) : 0) - (bAt ? +new Date(bAt) : 0);
     });
-  const trust = inventoryLooksTrustworthy(activeDocs.length, seen.size + verifiedGoneById.size, notSeen.length);
+  const trust = inventoryLooksTrustworthy(activeDocs.length, seenCount, notSeen.length);
   if (!trust.ok) {
     return finish("breaker", `${summary} Güvenlik freni: ${trust.reason}`);
   }

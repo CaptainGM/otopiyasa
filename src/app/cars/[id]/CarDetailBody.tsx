@@ -40,6 +40,7 @@ import { MiniMap } from "@/components/MiniMap";
 import { FuelCostCard } from "@/components/FuelCostCard";
 import { ListingDescription } from "@/components/ListingDescription";
 import { formatListingDescription } from "@/lib/listing-description";
+import { mentionsPrepayment, sanitizeListingDescription } from "@/lib/description-safety";
 import { assignColumns, FUEL_CARD, leftBaseHeight, MAP_BLOCK, rightBaseHeight, specsHeight } from "@/lib/detail-layout";
 import { getFuelCostForCar } from "@/lib/fuel-cost-data";
 import { resolvePlacement } from "@/lib/district-coords";
@@ -568,7 +569,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
         </div>
 
         <div className="flex flex-col gap-5 lg:col-start-1 lg:row-start-2 lg:self-stretch">
-          <ListingDescription value={car.description} />
+          <ListingDescription value={sanitizeListingDescription(car.description)} prepaymentWarning={mentionsPrepayment(car.description)} />
           {/* Hasar/boya görsel özeti */}
           <DamageDiagram paintChange={car.paintChange} damageFlag={car.damageFlag} damageParts={car.damageParts} />
           {placed(columns.left)}

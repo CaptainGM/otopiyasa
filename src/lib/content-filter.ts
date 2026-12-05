@@ -22,12 +22,17 @@ export interface ContentVerdict {
 
 const OK: ContentVerdict = { ok: true };
 
-/** Türkçe harfleri sadeleştirir, büyük/küçük harf ve görünmez karakterleri eler. */
-export function foldForFilter(text: string): string {
+/** Görünmez karakterleri eler, Türkçe kurala göre küçük harfe çevirir (ı/i ayrımı korunur). */
+function lowerForFilter(text: string): string {
   return (text || "")
     .normalize("NFKC")
     .replace(/[​-‍⁠﻿­]/g, "")
-    .toLocaleLowerCase("tr-TR")
+    .toLocaleLowerCase("tr-TR");
+}
+
+/** Türkçe harfleri sadeleştirir (ç→c, ı→i …); harf sayısı değişmez. */
+function foldLetters(text: string): string {
+  return text
     .replace(/ç/g, "c")
     .replace(/ğ/g, "g")
     .replace(/ı/g, "i")
@@ -38,6 +43,11 @@ export function foldForFilter(text: string): string {
     .replace(/[âä]/g, "a")
     .replace(/[îï]/g, "i")
     .replace(/û/g, "u");
+}
+
+/** Türkçe harfleri sadeleştirir, büyük/küçük harf ve görünmez karakterleri eler. */
+export function foldForFilter(text: string): string {
+  return foldLetters(lowerForFilter(text));
 }
 
 const LEET: Record<string, string> = {
@@ -52,10 +62,19 @@ const LEET: Record<string, string> = {
   "!": "i",
 };
 
-/** "s1kt1r", "0rospu" gibi rakamla gizlenmiş sözcükleri çözer (yalnızca harf içeren sözcüklerde). */
+/** "2.0cc" bölününce kalan "0cc" gibi sayı + birim parçaları. */
+const UNIT_AFTER_NUMBER = /^\d+(cc|hp|ps|kw|km|kg|lt|tl|nm|cm|mm|bg|v|x)$/;
+
+/**
+ * "s1kt1r", "0rospu" gibi rakamla gizlenmiş sözcükleri çözer (yalnızca harf içeren sözcüklerde).
+ * Sayı + birim ("2.000cc" → "000cc", "150hp") ve model kodları ("GO7", "A4", "C180") çözülmez: eskiden
+ * "000cc" → "ooocc" → "oc", "GO7" → "got" olup küfür sayılıyordu. Gizleme tek tek rakamla yapılır, ardışık
+ * iki rakam ya da sonda rakam olan sözcük gizlenmiş küfür değildir.
+ */
 function deLeet(token: string): string {
   if (!/\p{L}/u.test(token)) return token;
   if (!/[013457@$!]/.test(token)) return token;
+  if (/\d{2}/.test(token) || /\p{L}\d+$/u.test(token) || UNIT_AFTER_NUMBER.test(token)) return token;
   return token.replace(/[013457@$!]/g, (c) => LEET[c] || c);
 }
 
@@ -87,10 +106,27 @@ const PREFIX_STEMS = [
   "gotveren", "ibne", "kahpe", "dalyarak", "dalyarrak", "fuck", "motherfuck", "gerizekali", "serefsiz", "surtuk",
 ].map(normalizeWord);
 
-// Harf harf ayrılarak ya da noktalama ile gizlenenler için "yalnızca harf" metninde aranan uzun kökler.
+// Kısa parçalara bölünerek gizlenenler ("sik tir", "or.os.pu") için parçaların birleşiminde aranan uzun kökler.
 const COMPACT_STEMS = ["siktir", "orospu", "pezevenk", "aminakoy", "motherfuck", "gerizekali"].map(normalizeWord); // "yarak" yok: tanıyarak, sağlayarak gibi sözcüklerde geçiyor; sözcük kontrolü yakalar
 
 const TOKEN_SPLIT = /[^\p{L}\p{N}@$!]+/u;
+
+/** Bölünmüş yazımda birleştirilen parçaların en uzun boyu: "değişik tir" gibi gerçek sözcükler birleşmesin. */
+const FRAGMENT_MAX = 3;
+
+/**
+ * İlanlarda kaporta hasarı anlamında geçen "sürtük" ("ezik, çizik, sürtük yoktur"; 50 bin ilanda 13 kez) küfür
+ * sayılmaz; yanında hasar sözcüğü yoksa hakaret olarak yakalanır.
+ */
+const SCUFF_CONTEXT = /(ezik|cizik|gocuk|gamze|boya|tampon|jant|kapi|kaput|camurluk|kaporta|rutus|rotus|hasar|darbe|cizi|ayna)/;
+
+/** Araç dilinde başka anlamı olan kısa sözcükler: "piç motor" (başka modelden takılmış motor), "öç parça" (üç parça yazım hatası), parça kodu. */
+function benignInContext(token: string, raw: string, next: string | undefined, folded: string): boolean {
+  if (token.startsWith("surtuk")) return SCUFF_CONTEXT.test(folded);
+  if (token === "pic") return next === "motor" || next === "motorlu";
+  if (token === "oc") return raw.includes("ö") || /^\d/.test(next ?? ""); // "Mahle OC 574" yağ filtresi kodu
+  return false;
+}
 
 const SCAM_PATTERNS: RegExp[] = [
   /\bkapora\b|\bkaparo\b|\bpesinat\b/,
@@ -108,33 +144,59 @@ const LINK_PATTERNS: RegExp[] = [
   /\bwp['’]?(dan|den|tan|ten)?\b/,
 ];
 
-/** Metinde küfür/hakaret var mı? */
-export function containsProfanity(text: string): boolean {
-  const folded = foldForFilter(text);
-  if (!folded.trim()) return false;
+const isProfaneToken = (token: string) =>
+  EXACT_TOKENS.has(token) || (token.length >= 4 && PREFIX_STEMS.some((stem) => token.startsWith(stem)));
 
-  const tokens = folded.split(TOKEN_SPLIT).filter(Boolean);
-  // "a m k" gibi harf harf yazılanları birleştir: ardışık tek harfli sözcük dizileri tek sözcük sayılır.
-  const candidates = [...tokens];
-  let run = "";
-  for (const t of [...tokens, ""]) {
-    if (t.length === 1 && /\p{L}/u.test(t)) {
-      run += t;
-    } else {
-      if (run.length >= 2) candidates.push(run);
-      run = "";
+/**
+ * Metinde küfür/hakaret var mı?
+ *
+ * Eskiden tüm metnin harfleri boşluksuz birleştirilip "siktir" aranıyordu: "çamurluk DEĞİŞİKTİR", "eksiktir",
+ * "klasiktir", "yaklaşık tır" küfür sayılıyor, bu ifadeleri yazan kullanıcının ilanı, sorusu ve mesajı
+ * reddediliyordu (çekilen 50 bin ilan açıklamasının 121'i bu yüzden "küfürlü" görünüyordu). Artık yalnızca
+ * gerçekten bölünmüş yazım (tek harfler ya da en fazla 3 harflik parçalar) birleştirilir.
+ */
+export function containsProfanity(text: string): boolean {
+  const lowered = lowerForFilter(text);
+  if (!lowered.trim()) return false;
+  const folded = foldLetters(lowered);
+
+  const raws = lowered.split(TOKEN_SPLIT).filter(Boolean);
+  const tokens = raws.map((raw) => squash(deLeet(foldLetters(raw))));
+
+  for (let i = 0; i < tokens.length; i++) {
+    const raw = raws[i];
+    const next = tokens[i + 1];
+    // Noktasız "sık" ailesi (sıktım, sıktırmak, sıkıntı) küfür değildir; "sıktır git" yine yakalanır.
+    if (raw.startsWith("sık") && !(tokens[i] === "siktir" && next === "git")) continue;
+    for (const token of new Set([tokens[i], tokens[i].replace(/i+$/, "")])) {
+      if (token && isProfaneToken(token) && !benignInContext(token, raw, next, folded)) return true;
     }
   }
 
-  for (const raw of candidates) {
-    const token = squash(deLeet(raw));
-    if (EXACT_TOKENS.has(token)) return true;
-    if (token.length >= 4 && PREFIX_STEMS.some((stem) => token.startsWith(stem))) return true;
+  // Bölünmüş yazım: "a m k", "s.i.k.t.i.r" (tek harfler) ve "sik tir", "or.os.pu" (kısa parçalar).
+  const flush = (parts: string[], single: boolean) => {
+    if (parts.length < 2) return false;
+    const joined = squash(parts.join(""));
+    if (single && isProfaneToken(joined)) return true;
+    return COMPACT_STEMS.some((stem) => joined.includes(stem));
+  };
+  let letters: string[] = [];
+  let fragments: string[] = [];
+  for (let i = 0; i <= tokens.length; i++) {
+    const token = tokens[i] ?? "";
+    const isWord = /^\p{L}+$/u.test(token);
+    if (isWord && token.length === 1) letters.push(token);
+    else {
+      if (flush(letters, true)) return true;
+      letters = [];
+    }
+    if (isWord && token.length <= FRAGMENT_MAX && !raws[i]?.startsWith("sık")) fragments.push(token);
+    else {
+      if (flush(fragments, false)) return true;
+      fragments = [];
+    }
   }
-
-  // "s.i.k.t.i.r", "o r o s p u" gibi ayrıştırılmış yazımlar
-  const compact = squash(deLeet(folded).replace(/[^a-z]/g, ""));
-  return COMPACT_STEMS.some((stem) => compact.includes(stem));
+  return false;
 }
 
 const PROFANITY_REASON = "Metinde küfür veya hakaret içeren ifadeler var. Lütfen kibar bir dil kullanın.";

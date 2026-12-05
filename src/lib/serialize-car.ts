@@ -4,6 +4,7 @@ import { enrichFeatures } from "@/lib/derive-specs";
 import { withPendingLabels } from "@/lib/scraper/feature-merge";
 import { displayTransmission } from "@/lib/transmission-label";
 import { isPlausibleListingPrice } from "@/lib/price-plausibility";
+import { sanitizeListingDescription } from "@/lib/description-safety";
 
 /** Ekranda "Yarı Otomatik" ile "Otomatik" ayrı gösterilmez (bkz. transmission-label.ts). */
 function withDisplayTransmission<T extends { transmission?: string }>(features: T): T {
@@ -139,11 +140,8 @@ export function serializeCar(
  *  - rejectionReason  → yalnızca owner
  *  - minOffer      → yalnızca owner (alıcının minimum teklifi bilmesi istenmiyor)
  */
-export function serializeCarPublic(
-  doc: LeanCarDoc,
-  market?: MarketSegmentStats
-): Car {
-  const car = serializeCar(doc, market);
+/** Herkese açık yanıttan özel alanları çıkarır. */
+function withoutPrivateFields(car: Car): Car {
   return {
     ...car,
     contactPhone: "",
@@ -153,6 +151,15 @@ export function serializeCarPublic(
     minOffer: 0,
     removedReason: "",
   };
+}
+
+export function serializeCarPublic(
+  doc: LeanCarDoc,
+  market?: MarketSegmentStats
+): Car {
+  const car = serializeCar(doc, market);
+  // Açıklamadaki IBAN maskelenir, küfür yıldızlanır (bkz. description-safety.ts); veritabanı metni değişmez.
+  return { ...withoutPrivateFields(car), description: sanitizeListingDescription(car.description) };
 }
 
 
@@ -182,7 +189,7 @@ export function serializeCarPublicForList(
   doc: LeanCarDoc,
   market?: MarketSegmentStats
 ): Car {
-  const car = serializeCarPublic(doc, market);
+  const car = withoutPrivateFields(serializeCar(doc, market));
   return {
     ...car,
     description: "",

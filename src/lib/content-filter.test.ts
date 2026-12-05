@@ -51,6 +51,36 @@ describe("containsProfanity", () => {
     expect(containsProfanity("1.6 TSI 150hp 2018 model 120.000 km 750.000 TL")).toBe(false);
     expect(containsProfanity("34 ABC 123 plaka İstanbul")).toBe(false);
   });
+
+  // Çekilen 50 bin ilan açıklamasında küfür sayılan gerçek ifadeler (yanlış pozitif kaydı, 5 Ara 2026).
+  it("ekspertiz ve araç dilini küfür saymaz", () => {
+    for (const text of [
+      "SAĞ ÖN ÇAMURLUK VE SAĞ ÖN KAPI DEĞİŞİKTİR. KAPUT LOKAL BOYALIDIR.",
+      "Sol camurluk degişiktirMuhanesi 07.06.2028 kadar gecerlidir",
+      "Sağ grenajı eksiktir; far, sinyal mevcut.",
+      "Gerçek klasiktir. Revizyon görmüş bir araç değildir.",
+      "aracın önü basıktır, koltuk kılıfları karışıktır, ekranı birleşiktir",
+      "aktif kullanıldığından km yaklaşık tır kaporta çok temiz",
+      "BMW 740e 2.000cc 326 hp, 2.0cc 218HP, 6.000cc V12",
+      "ANAHTARSIZ GİRİŞ VE ÇALIŞTIRMA KEYLESS GO7 İLERİ DSG",
+      "HATA BOYA EZİK ÇİZİK SÜRTÜK GÖÇÜK YOKTUR",
+      "ön tampon sol far altı sürttük, rötuş atıldı",
+      "yağlarını sıktım değiştirdim, hava menfezlerine dyson sıktım",
+      "Alacak kişi uzun yıllar vida sıktırmayacaktır",
+      "SIKTIRMAYACAKTIR",
+      "1995 şahin piç motor vize yeni",
+      "ön öç parça boyalı",
+      "Mahle OC 574 yağ filtresi",
+    ]) {
+      expect(containsProfanity(text), text).toBe(false);
+    }
+  });
+
+  it("bölünmüş ve ünlemle biten küfrü yakalamaya devam eder", () => {
+    for (const text of ["sik tir git", "or os pu", "amk!", "siktir!!", "sıktır git", "g0t", "4mk", "sen tam bir sürtüksün"]) {
+      expect(containsProfanity(text), text).toBe(true);
+    }
+  });
 });
 
 describe("checkListingText", () => {

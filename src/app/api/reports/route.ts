@@ -109,6 +109,7 @@ export async function POST(request: Request) {
           createNotification({
             userId: admin._id.toString(),
             type: "report",
+            push: true,
             title: `Sohbet şikayeti: ${car?.title || "İlan"}`,
             body: `Neden: ${reason}${note ? ` — ${note}` : ""}`,
             link: "/admin",
@@ -143,6 +144,7 @@ export async function POST(request: Request) {
         createNotification({
           userId: admin._id.toString(),
           type: "report",
+          push: true,
           title: `İlan şikayeti: ${car.title}`,
           body: `Neden: ${reason}${note ? ` — ${note}` : ""}`,
           link: "/admin",

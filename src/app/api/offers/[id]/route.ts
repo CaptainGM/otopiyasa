@@ -134,6 +134,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       await createNotification({
         userId: recipient._id.toString(),
         type: "offer",
+        push: true,
         title: `Yeni mesaj: ${offer.car?.title || "İlan"}`,
         body: text.slice(0, 120),
         link: `/offers/${offer._id.toString()}`,
@@ -165,6 +166,7 @@ async function notifyBuyer(
   await createNotification({
     userId: offer.buyer._id.toString(),
     type: "offer",
+    push: true,
     title: accepted ? `Teklifin kabul edildi: ${carTitle}` : `Teklifin reddedildi: ${carTitle}`,
     body: accepted
       ? "Satıcıyla 48 saat boyunca mesajlaşabilirsin."

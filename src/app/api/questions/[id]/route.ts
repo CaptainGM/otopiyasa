@@ -55,6 +55,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     await createNotification({
       userId: question.asker.toString(),
       type: "question",
+      push: true,
       title: `Sorun yanıtlandı: ${car?.title || "İlan"}`,
       body: answer.slice(0, 120),
       link,

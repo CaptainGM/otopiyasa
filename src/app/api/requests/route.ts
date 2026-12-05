@@ -48,6 +48,7 @@ export async function POST(request: Request) {
       createNotification({
         userId: String(admin._id),
         type: "system",
+        push: true,
         title: `Yeni talep: ${label}`,
         body: value.subject,
         link: "/admin?tab=sikayet",

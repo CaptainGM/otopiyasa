@@ -11,7 +11,6 @@ import { Car } from "@/models/Car";
 import { analyzeSentiment, summarizeSentiments } from "@/lib/sentiment";
 import { createNotification } from "@/lib/notify";
 import { isMailerConfigured, sendNewCommentEmail } from "@/lib/mailer";
-import { sendPushToUsers, isPushConfigured } from "@/lib/web-push";
 import { checkPublicText } from "@/lib/content-filter";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { maskName } from "@/lib/form-options";
@@ -40,6 +39,7 @@ async function notifyCommentOwner(carId: string, commenterId: string, text: stri
   await createNotification({
     userId: ownerId,
     type: "comment",
+    push: true,
     title: `İlanına yorum: ${car.title}`,
     body: `${commenterName}: ${preview}`,
     link,
@@ -53,13 +53,6 @@ async function notifyCommentOwner(carId: string, commenterId: string, text: stri
       text: preview,
       url: `${appUrl}${link}`,
     }).catch((e) => console.warn("sendNewCommentEmail failed:", e));
-  }
-  if (isPushConfigured()) {
-    sendPushToUsers([ownerId], {
-      title: `İlanına yorum: ${car.title}`,
-      body: `${commenterName}: ${preview}`,
-      url: link,
-    }).catch((e) => console.warn("comment push failed:", e));
   }
 }
 

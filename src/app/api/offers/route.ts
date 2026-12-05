@@ -154,6 +154,7 @@ async function notifySeller(
   await createNotification({
     userId: car.ownerId!.toString(),
     type: "offer",
+    push: true,
     title: `Yeni teklif: ${car.title}`,
     body: `${buyer.name} ${pretty} ₺ teklif verdi.`,
     link,

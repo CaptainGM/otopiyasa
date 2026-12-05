@@ -104,6 +104,7 @@ export async function POST(request: Request) {
     await createNotification({
       userId: car.ownerId.toString(),
       type: "question",
+      push: true,
       title: `İlanına yeni soru: ${car.title}`,
       body: `${authUser.name}: ${text.slice(0, 120)}`,
       link,

@@ -52,6 +52,13 @@ describe("refreshFairValues", () => {
     expect(JSON.stringify(finds[1].$or)).toContain("market.fairV");
   });
 
+  it("ilan kendi adil değerinin eğitiminden çıkarılır (excludeId)", async () => {
+    batches.push([car("a")], [car("b")]);
+    predictPrice.mockResolvedValue({ predictedPrice: 1_100_000, sampleSize: 40 });
+    await refreshFairValues(100);
+    expect(predictPrice.mock.calls.map((call) => (call[6] as { excludeId?: string }).excludeId)).toEqual(["a", "b"]);
+  });
+
   it("temizlenmişler limiti doldurursa ikinci sorgu çalışmaz", async () => {
     batches.push([car("a"), car("b")]);
     predictPrice.mockResolvedValue({ predictedPrice: 1_100_000, sampleSize: 40 });

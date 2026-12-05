@@ -34,11 +34,28 @@ interface VavaCarItem {
   locationCity?: string;
   transmission?: string;
   fuelType?: string;
+  /** Aralık 2026'da envanterdeki 22 aracın 22'sinde true (boyasız, tramersiz araçlar dahil): hasar bilgisi taşımıyor. */
   isDamaged?: boolean;
   hasTramer?: boolean;
+  /** Kaynağın kendi ekspertizi: boyalı parça var mı / değişen parça var mı (adet yok). */
+  isRepainted?: boolean;
+  isReplaced?: boolean;
   imageUrl?: string;
   images?: Array<{ url?: string; type?: string }>;
   categories?: string[];
+}
+
+/**
+ * Boya/değişen özeti kaynağın isRepainted/isReplaced alanlarından (adet verilmiyor). Alanlar yoksa bilinmiyor.
+ * Metinler parseDamageReport/derivePainted ile aynı sözlükte: "boyalı" ile "değişen yok" yan yana yazılmaz, yoksa
+ * CLEAN_PAINT_RE "değişen yok"u görüp aracı temiz okur.
+ */
+export function vavaPaintChange(item: Pick<VavaCarItem, "isRepainted" | "isReplaced">): string | undefined {
+  if (typeof item.isRepainted !== "boolean" && typeof item.isReplaced !== "boolean") return undefined;
+  if (item.isRepainted && item.isReplaced) return "Boyalı ve değişen parça var";
+  if (item.isReplaced) return "Değişen parça var";
+  if (item.isRepainted) return "Boyalı parça var";
+  return "Boya/değişen yok";
 }
 
 interface VavaSearchResponse {
@@ -132,7 +149,10 @@ export async function scrapeVavaCarsListings(
         continue;
       }
       report?.observedIds?.add(externalId);
-      identityAliases?.forEach((id) => report?.observedIds?.add(id));
+      identityAliases?.forEach((id) => {
+        report?.observedIds?.add(id);
+        report?.observedAliases?.add(id);
+      });
       const rawBrand = (item.make || "").trim();
       const rawModel = (item.model || "").trim();
       const brand = normalizeBrand(rawBrand);
@@ -179,7 +199,10 @@ export async function scrapeVavaCarsListings(
         description,
         imageUrl: mainImage,
         images: imageList.length > 0 ? imageList : [mainImage],
-        damageFlag: Boolean(item.isDamaged || item.hasTramer),
+        // "Hasar kaydı" = tramer kaydı (diğer kaynaklarla aynı anlam). isDamaged her araçta true geldiği için
+        // kullanılmaz: eskiden tüm VavaCars ilanları "hasar kaydı var" görünüp fırsat ve temiz fiyat havuzu dışında kalıyordu.
+        damageFlag: Boolean(item.hasTramer),
+        paintChange: vavaPaintChange(item),
         sellerType: "Galeriden",
         features: {
           fuelType: item.fuelType || "Bilinmiyor",

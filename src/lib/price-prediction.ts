@@ -96,6 +96,8 @@ export interface TrainingRow {
   weight?: number;
   /** Arşivden gelen satır: emsal sayısına ve kullanıcıya gösterilen sayılara girmez. */
   archived?: boolean;
+  /** Aktif ilanın kimliği: ilanın kendi adil değeri hesaplanırken kendisi eğitimden çıkarılır (bkz. predictPrice excludeId). */
+  id?: string;
 }
 
 
@@ -263,6 +265,7 @@ function toFeatures(r: FeatureInput, medians: FeatureMedians): number[] {
 }
 
 interface TrainingDoc {
+  _id?: { toString(): string };
   year: number;
   mileage: number;
   price: number;
@@ -361,6 +364,7 @@ async function loadTrainingRows(
   return docs
     .filter((d) => d.price > 0 && d.year > 1900 && d.mileage >= 0)
     .map((d) => ({
+      id: d._id ? d._id.toString() : undefined,
       year: d.year,
       mileage: d.mileage,
       price: d.price,
@@ -483,10 +487,13 @@ async function loadComparables(
   mileage: number,
   limit = 5,
   title?: string,
-  vehicleClass?: string
+  vehicleClass?: string,
+  excludeId?: string
 ): Promise<ComparableCar[]> {
   const classFilter = vehicleClass ? { vehicleClass: vehicleClass === "otomobil" ? { $in: ["otomobil", null] } : vehicleClass } : {};
-  const docs = await memo(`cmp:${brand}|${model}|${vehicleClass || "all"}`, () => fetchComparableDocs(brand, model, classFilter));
+  const shared = await memo(`cmp:${brand}|${model}|${vehicleClass || "all"}`, () => fetchComparableDocs(brand, model, classFilter));
+  // Paylaşılan (önbellekteki) dizi değiştirilmez; ilan kendi emsali olmaz.
+  const docs = excludeId ? shared.filter((d) => d._id.toString() !== excludeId) : shared;
   if (docs.length === 0) return [];
   return rankComparables(docs, brand, model, year, mileage, limit, title);
 }
@@ -643,9 +650,18 @@ export async function predictPrice(
   mileage: number,
   condition: Condition = "clean",
   title?: string,
-  /** Model adı veritabanından geliyorsa (toplu adil değer hesabı) yazım düzeltme sorgusu atlanır. */
-  options: { modelFromDb?: boolean; vehicleClass?: string; features?: PackageFeatures } = {}
+  /**
+   * Model adı veritabanından geliyorsa (toplu adil değer hesabı) yazım düzeltme sorgusu atlanır.
+   * excludeId: fiyatlanan ilan veritabanındaysa kendisi eğitimden, emsallerden ve emsal sayısından çıkarılır. Eskiden ilan
+   * kendi tahminine giriyordu: az satırlı pakette regresyon ilanın fiyatını ezberliyor, adil değer fiyata yapışıyordu
+   * (5 Ara 2026: fiyata %0,1'den yakın adil değerlerin yoğunluğu komşu dilimlerin 1,5 katı; böyle 60 ilandan 22'si ilan
+   * hariç tutulunca %2'den fazla kaydı). "12 emsal" de ilanın kendisi dahil 11 başka araç olabiliyordu.
+   */
+  options: { modelFromDb?: boolean; vehicleClass?: string; features?: PackageFeatures; excludeId?: string } = {}
 ): Promise<PricePrediction> {
+  const { excludeId } = options;
+  // Önbellekteki diziler paylaşılır, değiştirilmez: filtre her ilan için yeni dizi üretir.
+  const withoutSelf = (rows: TrainingRow[]) => (excludeId ? rows.filter((r) => r.id !== excludeId) : rows);
   const resolvedModel = options.modelFromDb ? model : await resolveModel(brand, model, options.vehicleClass);
   const matchedModel = norm(resolvedModel) !== norm(model) ? resolvedModel : undefined;
   const vehicleClassFilter = options.vehicleClass
@@ -657,13 +673,13 @@ export async function predictPrice(
 
   // 1. Önce doğrudan indeksli segment sorgusu (~5ms): aktif ilanlar + yaşa göre ağırlıklı arşiv.
   // Model ailesi (SCALA / Scala 1.0 TSI / Scala Style aynı segment): birebir ad eşleşmesi yazım farkı yüzünden segmenti 2 ilana düşürüyordu.
-  let segmentRows = await memo(`seg:${brand}|${resolvedModel}|${options.vehicleClass || "all"}`, () => loadTier({ brand, model: modelFamilyRegex(resolvedModel, brand), ...vehicleClassFilter }, 200, 100, SEGMENT_SKIP_ARCHIVE_ABOVE));
+  let segmentRows = withoutSelf(await memo(`seg:${brand}|${resolvedModel}|${options.vehicleClass || "all"}`, () => loadTier({ brand, model: modelFamilyRegex(resolvedModel, brand), ...vehicleClassFilter }, 200, 100, SEGMENT_SKIP_ARCHIVE_ABOVE)));
   // Gösterilen emsal sayısı benzer ilanlarla AYNI kuraldan gelir (aile, yıl ±3, kilometre penceresi). Eskiden yalnızca aynı yıl sayılıyordu:
   // kartta "3 emsal" yazarken benzer ilan listesi 12 ilan gösteriyordu.
 
   // Yeterli örnek yoksa geniş regex sorgusuyla destekle
   if (effectiveSampleSize(segmentRows) < MIN_SAMPLE_FOR_REGRESSION) {
-    segmentRows = await memo(`segrx:${brand}|${resolvedModel}|${options.vehicleClass || "all"}`, () =>
+    segmentRows = withoutSelf(await memo(`segrx:${brand}|${resolvedModel}|${options.vehicleClass || "all"}`, () =>
       loadTier(
         {
           brand: { $regex: turkishSearchRegex(brand), $options: "i" },
@@ -678,18 +694,18 @@ export async function predictPrice(
         SEGMENT_SKIP_ARCHIVE_ABOVE,
         { brand: { $regex: turkishSearchRegex(brand), $options: "i" }, model: { $regex: turkishSearchRegex(resolvedModel), $options: "i" }, ...vehicleClassFilter }
       )
-    );
+    ));
   }
 
   // Gösterilen emsal sayısı: aynı model ailesinden aktif ilanlar, yıl ±3 (km penceresi yok: km regresyonda ayrıca hesaba girer).
   // Eskiden km penceresiyle sayılıyordu; yüksek km'li ilanda pencere daralıp "PİYASA VERİSİ AZ" yazdırıyordu.
   const activeSegmentCount = segmentRows.filter((r) => !r.archived && Math.abs(r.year - year) <= MAX_COMPARABLE_YEAR_GAP).length;
-  const comparables = await loadComparables(brand, resolvedModel, year, mileage, 5, title, options.vehicleClass);
+  const comparables = await loadComparables(brand, resolvedModel, year, mileage, 5, title, options.vehicleClass, excludeId);
   const finalPrediction = await predictFromTiers(
     {
       segment: segmentRows,
-      brand: () => memo(`brand:${brand}|${options.vehicleClass || "all"}`, () => loadTier({ brand: { $regex: turkishSearchRegex(brand), $options: "i" }, ...vehicleClassFilter }, 500, 250)),
-      global: () => memo(`global:${options.vehicleClass || "all"}`, () => loadTier(vehicleClassFilter, 1000, 300)),
+      brand: async () => withoutSelf(await memo(`brand:${brand}|${options.vehicleClass || "all"}`, () => loadTier({ brand: { $regex: turkishSearchRegex(brand), $options: "i" }, ...vehicleClassFilter }, 500, 250))),
+      global: async () => withoutSelf(await memo(`global:${options.vehicleClass || "all"}`, () => loadTier(vehicleClassFilter, 1000, 300))),
     },
     input,
     comparables,

@@ -1,4 +1,5 @@
 import { revalidateListing } from "@/lib/revalidate-listing";
+import { sanitizeListingDescription } from "@/lib/description-safety";
 import { NextResponse } from "next/server";
 import { Types } from "mongoose";
 import { connectDB } from "@/lib/mongodb";
@@ -129,7 +130,7 @@ export async function GET(
         ...serializeCarListItem(s),
         brand: s.brand,
         model: s.model,
-        description: s.description || "",
+        description: sanitizeListingDescription(s.description),
       })),
     });
   } catch (error) {

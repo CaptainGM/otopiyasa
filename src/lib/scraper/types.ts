@@ -75,6 +75,8 @@ export interface CrawlReport {
   verifiedGone?: Array<{ externalId: string; reason: string }>;
   /** Kaynak listede görülen, ancak eksik/şüpheli verisi nedeniyle yazılmayan ilan kimlikleri. */
   observedIds?: Set<string>;
+  /** observedIds içindeki takma kimlikler (aynı aracın ikinci kimliği): eşleştirmede kullanılır, ilan sayısına katılmaz. */
+  observedAliases?: Set<string>;
   /** Kimliği çıkarılamayan kartlar: bu taramada hiçbir eski ilanı arşivleme. */
   unsafeOmissions?: number;
   /** DOD detail requests: sample size and listings with positive structured data. */
@@ -83,7 +85,7 @@ export interface CrawlReport {
 }
 
 export function newCrawlReport(): CrawlReport {
-  return { pages: 0, endedNaturally: false, observedIds: new Set<string>() };
+  return { pages: 0, endedNaturally: false, observedIds: new Set<string>(), observedAliases: new Set<string>() };
 }
 
 export interface ScrapeAdapter {

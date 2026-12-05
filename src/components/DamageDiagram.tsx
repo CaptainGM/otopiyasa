@@ -153,8 +153,9 @@ function partPosition(name: string): { x: number; y: number } {
 
   if (/tampon/.test(n)) return { x: 60, y: isRear ? 218 : 12 };
 
-  if (/kaput/.test(n)) return { x: 60, y: isRear ? 192 : 38 };
+  // "Bagaj Kaputu" önce: eskiden /kaput/ ilk eşleşip bagaj kapağını ön kaputun yerinde gösteriyordu.
   if (/bagaj/.test(n)) return { x: 60, y: 192 };
+  if (/kaput/.test(n)) return { x: 60, y: isRear ? 192 : 38 };
   if (/tavan/.test(n)) return { x: 60, y: 108 };
   if (/ayna/.test(n)) return { x: side ?? 85, y: 68 };
   if (/çamurluk/.test(n)) return { x: side ?? 85, y: isRear ? 158 : 66 };

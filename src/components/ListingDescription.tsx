@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { formatListingDescription } from "@/lib/listing-description";
 
-export function ListingDescription({ value }: { value: string }) {
+export function ListingDescription({ value, prepaymentWarning = false }: { value: string; prepaymentWarning?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const description = formatListingDescription(value);
   if (!description) return null;
@@ -15,6 +15,18 @@ export function ListingDescription({ value }: { value: string }) {
       <h2 className="mb-3 text-sm font-bold uppercase tracking-wider text-slate-200">
         İlan açıklaması
       </h2>
+      {prepaymentWarning && (
+        <p
+          role="note"
+          className="mb-3 flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100"
+        >
+          <span aria-hidden className="mt-px font-bold text-amber-300">!</span>
+          <span>
+            Bu açıklamada kapora, ön ödeme ya da IBAN geçiyor. Aracı görmeden ve satış noterde yapılmadan para gönderme; IBAN
+            numaraları burada gizlenir.
+          </span>
+        </p>
+      )}
       <div className={`relative ${canExpand && !expanded ? "max-h-56 overflow-hidden" : ""}`}>
         <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-300">
           {description}

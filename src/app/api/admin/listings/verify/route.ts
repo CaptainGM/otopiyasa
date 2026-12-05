@@ -13,6 +13,9 @@ import { logAudit } from "@/lib/audit-log";
 
 export const dynamic = "force-dynamic";
 
+/** Durum sorgusu hiçbir katmanda önbelleğe alınmamalı: CDN eski "bekliyor" cevabını verirse arayüz sonucu hiç görmez. */
+const NO_STORE = { "Cache-Control": "private, no-store" };
+
 /** Kuyruğa bırakılan Arabam isteğinin durumu (arayüz 1,5 sn'de bir sorar). */
 export async function GET(req: NextRequest) {
   try {
@@ -34,14 +37,14 @@ export async function GET(req: NextRequest) {
     if (request.status === "done" && request.result) {
       // Bekçi Next dışında çalıştığı için sayfa önbelleğini o yenileyemez; sonucu ilk okuyan burası yeniler.
       if (request.result.archived || request.result.updated) revalidateListing(request.car);
-      return NextResponse.json({ success: true, done: true, ...request.result });
+      return NextResponse.json({ success: true, done: true, ...request.result }, { headers: NO_STORE });
     }
     return NextResponse.json({
       success: true,
       done: false,
       status: request.status,
       waitedMs: Date.now() - new Date(request.requestedAt).getTime(),
-    });
+    }, { headers: NO_STORE });
   } catch (error: any) {
     console.error("Listing verify status error:", error);
     return NextResponse.json({ error: error?.message || "Sunucu hatası" }, { status: 500 });

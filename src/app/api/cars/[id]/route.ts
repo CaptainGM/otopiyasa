@@ -85,7 +85,7 @@ export async function GET(
       cached(
         `similar:${carDoc.brand}|${carDoc.model}|${Math.round(carDoc.price / 100000)}|${carDoc.title.slice(0, 30)}`,
         CACHE_TTL.medium,
-        () => getSimilarCars(carDoc._id.toString(), carDoc.brand, carDoc.model, carDoc.price, 50, carDoc.title, carDoc.year, carDoc.mileage, undefined, carDoc.vehicleClass)
+        () => getSimilarCars(carDoc._id.toString(), carDoc.brand, carDoc.model, carDoc.price, 40, carDoc.title, carDoc.year, carDoc.mileage, undefined, carDoc.vehicleClass)
       ),
       // Web ilan sayfasıyla aynı adil değer (mobildeki gösterge ve fiyat analizi kartı bunu kullanır).
       liveFairValue(carDoc).catch(() => null),

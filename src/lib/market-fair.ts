@@ -25,8 +25,11 @@ const STALE_MS = 24 * 60 * 60 * 1000;
  * kartlarda "PİYASA VERİSİ AZ" yazıyordu (13 Ekim 2026: aktif ilanların %24,6'sı; bunların %95'i bugünkü mantıkla hesaplanabiliyordu).
  * Sürüm 3 (14 Ekim 2026): arşiv yaşı, arşiv tarihi olmayan eski kayıtlarda güncelleme tarihi yerine oluşturulma tarihinden sayılır
  * (bkz. archiveAgeDays); bu kayıtların ağırlığı önceden hep tam (1,0) kalıyordu.
+ * Sürüm 4 (5 Aralık 2026): ilan kendi adil değerinin eğitiminden, emsallerinden ve emsal sayısından çıkarılır (predictPrice
+ * excludeId). Az satırlı pakette regresyon ilanın fiyatını ezberliyor, adil değer fiyata yapışıyordu; canlı sistem artık
+ * literatür çalışmasındaki birini-dışarıda-bırak (LOO) ölçümüyle aynı biçimde hesaplıyor.
  */
-export const FAIR_LOGIC_VERSION = 3;
+export const FAIR_LOGIC_VERSION = 4;
 
 /**
  * Fırsat bandı: adil değerin %10–%40 altı (üst sınır SUSPICIOUS_DISCOUNT, bkz. deals.ts). Adil değer tahmini olduğu için
@@ -153,6 +156,7 @@ export async function computeListingFair(carId: unknown): Promise<boolean> {
     modelFromDb: true,
     vehicleClass: car.vehicleClass || "otomobil",
     features: car.features ?? undefined,
+    excludeId: String(carId),
   });
   const fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
   if (fields) {
@@ -234,6 +238,7 @@ export async function refreshFairValues(limit = 8000): Promise<{ scanned: number
             modelFromDb: true,
             vehicleClass: car.vehicleClass || "otomobil",
             features: car.features ?? undefined,
+            excludeId: String(car._id),
           });
           fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
         } catch {
@@ -343,13 +348,15 @@ export async function liveFairValue(car: LiveFairInput) {
   let prediction: import("./price-prediction").PricePrediction;
   try {
     prediction = await cached(
-      `predict:${car.brand}|${car.model}|${car.year}|${Math.round(car.mileage / 20000)}|${condition}|${(car.title ?? "").slice(0, 30)}|${car.features?.engineSize ?? ""}|${car.features?.horsepower ?? ""}|${car.features?.transmission ?? ""}|${car.features?.fuelType ?? ""}`,
+      // İlan kendi tahmininden çıkarıldığı için sonuç ilana özeldir: anahtar ilan kimliğini içerir.
+      `predict:${String(car._id)}|${car.brand}|${car.model}|${car.year}|${Math.round(car.mileage / 20000)}|${condition}|${(car.title ?? "").slice(0, 30)}|${car.features?.engineSize ?? ""}|${car.features?.horsepower ?? ""}|${car.features?.transmission ?? ""}|${car.features?.fuelType ?? ""}`,
       CACHE_TTL.medium,
       () =>
         Promise.race([
           predictPrice(car.brand, car.model, car.year, car.mileage, condition, car.title, {
             vehicleClass: car.vehicleClass || "otomobil",
             features: car.features ?? undefined,
+            excludeId: String(car._id),
           }),
           new Promise<import("./price-prediction").PricePrediction>((_, reject) =>
             setTimeout(() => reject(new Error("predict timeout")), 1500)

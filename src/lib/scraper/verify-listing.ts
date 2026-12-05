@@ -4,6 +4,7 @@ import { Car } from "@/models/Car";
 import { ScrapeThrottle } from "@/models/ScrapeThrottle";
 import { isPlausibleScrapedPrice } from "@/lib/scraper/price-guard";
 import {
+  type BrowserFetchError,
   fetchPageWithBrowser,
   isCloudflareChallenge,
   isListingGone,
@@ -20,7 +21,7 @@ import {
   markVerifyAttempt,
 } from "@/lib/scraper/listing-lifecycle";
 import type { ScrapedListing } from "@/lib/scraper/types";
-import { arabamNavigationVerdict, promoteRepeatedGone } from "@/lib/scraper/arabam-gone";
+import { arabamNavigationVerdict, promoteRepeatedGone, REMOVED_REDIRECT_REASON, removedByArabamRedirect } from "@/lib/scraper/arabam-gone";
 
 export interface VerifyListingResult {
   /**
@@ -215,6 +216,20 @@ export async function waitForArabamTurn(): Promise<void> {
 }
 
 /**
+ * Yöneticinin tek ilan isteği (bkz. verify-request.ts) toplu kontrolün sırasını beklemez; hafta sonu aralık 10-14 sn olduğu için
+ * beklemek cevabı geciktiriyordu. Yalnızca kapının bir sonraki izni ileri itilir ki toplu kontrol hemen ardından istek atmasın.
+ */
+export async function takeArabamTurnNow(): Promise<void> {
+  await arabamGapConfigWrite;
+  await ensureArabamRateGate();
+  await ScrapeThrottle.updateOne(
+    { key: ARABAM_RATE_GATE },
+    { $max: { nextAllowedAt: new Date(Date.now() + ARABAM_PAGE_GAP_MS.min) } },
+    { timestamps: false }
+  );
+}
+
+/**
  * Bir kaynakta art arda gelen "blocked" sayısını tutar. Sınıra ulaşan kaynağa o çalıştırmada ara
  * verilir: engel varken yüzlerce ilanı boşuna denemek hem engeli uzatır hem de her ilana 6 saatlik
  * "denendi" damgası vurup doğrulamayı geciktirir.
@@ -249,13 +264,19 @@ export class BlockStreak {
   }
 }
 
-async function verifyArabamWithBrowser(listingUrl: string): Promise<VerifyListingResult> {
+async function verifyArabamWithBrowser(listingUrl: string, priority = false): Promise<VerifyListingResult> {
   if (process.env.DISABLE_PLAYWRIGHT === "true" || process.env.VERCEL) {
     return { status: "blocked", reason: "Bu ortamda tarayıcı yok; doğrulama atlandı (ilan korunur)." };
   }
   try {
-    await waitForArabamTurn();
+    if (priority) await takeArabamTurnNow();
+    else await waitForArabamTurn();
     const page = await fetchPageWithBrowser(listingUrl, true);
+    // İlan adresi model sayfasına redirectAdvertId ile yönlendiyse ilan kalkmıştır; varılan sayfa doğrulama sayfası olsa bile
+    // (yönlendirme Arabam'ın kendi cevabı, Cloudflare'in değil).
+    if (removedByArabamRedirect(page.navigationUrls)) {
+      return { status: "gone", strong: true, statusCode: page.status, finalUrl: page.finalUrl, reason: REMOVED_REDIRECT_REASON };
+    }
     if (isCloudflareChallenge(page.html)) {
       return { status: "blocked", finalUrl: page.finalUrl, reason: "Cloudflare doğrulama sayfası (ilan korunur)." };
     }
@@ -296,7 +317,7 @@ async function verifyArabamWithBrowser(listingUrl: string): Promise<VerifyListin
     }
     return { status: "error", statusCode: page.status, finalUrl: page.finalUrl, reason: "İlan sayfası tanınamadı (ilan korunur)." };
   } catch (err: any) {
-    return arabamNavigationVerdict(err?.message || String(err));
+    return arabamNavigationVerdict(err?.message || String(err), (err as BrowserFetchError)?.navigationUrls);
   }
 }
 
@@ -304,11 +325,14 @@ async function verifyArabamWithBrowser(listingUrl: string): Promise<VerifyListin
  * Tek bir ilanın kaynakta hâlâ yayında olup olmadığını test eder. Yalnızca
  * pozitif kanıt "gone/redirected" döndürür; belirsiz her durum "blocked/error"dur.
  */
-export async function verifySingleListing(car: {
-  sourceSite?: string;
-  listingUrl?: string;
-  externalId?: string;
-}): Promise<VerifyListingResult> {
+export async function verifySingleListing(
+  car: {
+    sourceSite?: string;
+    listingUrl?: string;
+    externalId?: string;
+  },
+  options: { priority?: boolean } = {}
+): Promise<VerifyListingResult> {
   const url = car.listingUrl;
   if (!url) {
     return { status: "error", reason: "İlan bağlantısı (listingUrl) bulunamadı." };
@@ -324,7 +348,7 @@ export async function verifySingleListing(car: {
     // Yalnızca ilanın KENDİ sayfası açılır. Eskiden `/ikinci-el?searchText=<no>` aranıyordu; Arabam'ın
     // robots.txt'i bu deseni (ve `?sort=`) yasaklıyor. İlan sayfası yasaklı değil; Cloudflare nedeniyle
     // gerçek tarayıcı ve Türkiye ev IP'si gerekir, aksi hâlde sonuç "blocked" olur ve ilana dokunulmaz.
-    return verifyArabamWithBrowser(url);
+    return verifyArabamWithBrowser(url, options.priority);
   }
   try {
     const res = await fetch(url, {

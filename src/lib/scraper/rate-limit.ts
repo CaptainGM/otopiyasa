@@ -41,7 +41,7 @@ export async function waitForSlot(hostname: string) {
 
 export async function withRetry<T>(
   fn: () => Promise<T>,
-  options: { retries?: number; label?: string } = {}
+  options: { retries?: number; label?: string; shouldRetry?: (error: unknown) => boolean } = {}
 ): Promise<T> {
   const retries = options.retries ?? 2;
   let lastError: unknown;
@@ -51,10 +51,13 @@ export async function withRetry<T>(
       return await fn();
     } catch (error) {
       lastError = error;
+      if (options.shouldRetry && !options.shouldRetry(error)) break;
       if (attempt < retries) {
         const backoff = jitter(1000 * 2 ** attempt);
+        // Nedeni de yazılır: "başarısız" tek başına zaman aşımı mı, yönlendirme döngüsü mü, ağ hatası mı ayırt ettirmiyordu.
+        const reason = String((error as Error)?.message ?? error).split("\n")[0].slice(0, 160);
         console.warn(
-          `${options.label || "İstek"} başarısız (deneme ${attempt + 1}/${retries + 1}), ${Math.round(backoff)}ms sonra tekrar denenecek.`
+          `${options.label || "İstek"} başarısız (deneme ${attempt + 1}/${retries + 1}): ${reason}; ${Math.round(backoff)}ms sonra tekrar denenecek.`
         );
         await sleep(backoff);
       }

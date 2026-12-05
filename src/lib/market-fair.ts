@@ -5,6 +5,7 @@ import { derivePainted, predictPrice, withPredictionMemo, type Condition } from 
 import { DEAL_MAX_MILEAGE, DEAL_MIN_YEAR, SUSPICIOUS_DISCOUNT } from "@/lib/deals";
 import { MIN_MARKET_COMPARABLES } from "@/lib/market-position";
 import { parseDamageReport } from "@/lib/damage-report";
+import { assertsHeavyDamage } from "@/lib/heavy-damage-text";
 
 /**
  * ADİL PİYASA DEĞERİ: her ilan için ilan sayfasındaki fiyat analiziyle AYNI hesap (predictPrice: model yılı, km,
@@ -39,14 +40,6 @@ export const DEAL_MIN_PRICE = 500_000;
 /** Fırsat şeridinde gösterilmeyen araç sınıfları: motosiklet ve karavan fiyat kıyasına uygun değil. */
 const DEAL_EXCLUDED_CLASSES = new Set(["motosiklet", "karavan"]);
 
-// Büyük harfli başlıklar ("PERTLİ", "AĞIR HASARLI") da yakalansın: Türkçe küçük harfe çevrilip ı→i yapılır
-// (JavaScript'in büyük/küçük harf duyarsız araması İ ile i'yi eşlemiyor).
-const trFold = (text: string) => text.toLocaleLowerCase("tr").replace(/ı/g, "i");
-const HEAVY_DAMAGE = new RegExp(
-  ["ağır hasar", "pert kayıt", "pertli", "tam ziyan", "çekme belge", "hurda belge", "ihale", "airbag aç", "airbag değiş", "hava yastığı aç", "hava yastığı değiş", "şase hasar", "taksi çıkma"]
-    .map(trFold)
-    .join("|")
-);
 
 export function conditionOf(car: { damageFlag?: boolean; paintChange?: string }): Condition {
   if (car.damageFlag) return "damaged";
@@ -93,7 +86,8 @@ export function isDealCandidate(car: DealInput, disc: number, fairN: number): bo
     if (affectedPartsCount > 4) return false;
   }
 
-  return !HEAVY_DAMAGE.test(trFold(`${car.title ?? ""} ${car.description ?? ""} ${car.paintChange ?? ""}`));
+  // Ağır hasar/pert/çekme belgesi beyanı; "ağır hasar kaydı yoktur" gibi olumsuz cümleler sayılmaz (bkz. heavy-damage-text.ts).
+  return !assertsHeavyDamage(`${car.title ?? ""}. ${car.description ?? ""}. ${car.paintChange ?? ""}`);
 }
 
 /** Bir ilanın adil değer alanları ($set için). Emsal yetersizse null. */

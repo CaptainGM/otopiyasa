@@ -4,8 +4,9 @@ import { foldForFilter } from "@/lib/content-filter";
 import type { ScrapedListing } from "@/lib/scraper/types";
 import { classifyRedirect } from "@/lib/scraper/verify-listing";
 import { archiveListings, breakerTripped } from "@/lib/scraper/listing-lifecycle";
-import { EXTRA_DETAIL_SOURCES, fetchExtraDetail } from "@/lib/scraper/detail-sources";
+import { EXTRA_DETAIL_SOURCES, fetchExtraDetail, normalizePartState, summarizeParts } from "@/lib/scraper/detail-sources";
 import { FUEL_TYPES, normalizeFuelType } from "@/lib/normalize-fuel";
+import { deriveEngineSize } from "@/lib/derive-specs";
 import { incompleteReason, lacksGallery } from "@/lib/scraper/listing-quality";
 import { isUnknownFeature, knownFeatureUpdates, type VerifiableFeature } from "@/lib/scraper/feature-merge";
 
@@ -139,6 +140,85 @@ export function classifyTramer(raw?: string | null): TramerInfo {
   return { status: "unknown", note: "" };
 }
 
+type ExpertisePart = { name: string; state: string };
+
+/** Otokoç parça adı → sitenin hasar şemasındaki ad: "ÖnTampon" → "Ön Tampon", "Bagaj Kaputu" → "Bagaj Kapağı". */
+export function otokocPartName(raw: string): string {
+  const spaced = raw.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/\s+/g, " ").trim();
+  return /^bagaj kaputu$/i.test(spaced) ? "Bagaj Kapağı" : spaced;
+}
+
+/** Metindeki ilk `"anahtar":[...]` dizisini, dizgi içindeki köşeli parantezlere aldanmadan okur. */
+export function extractJsonArray(text: string, key: string): unknown[] | null {
+  const at = text.indexOf(`"${key}":[`);
+  if (at < 0) return null;
+  const start = text.indexOf("[", at);
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "[") depth++;
+    else if (ch === "]" && --depth === 0) {
+      try {
+        const value = JSON.parse(text.slice(start, i + 1));
+        return Array.isArray(value) ? value : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+const STATE_RANK: Record<string, number> = { "Değişmiş": 3, "Boyanmış": 2, "Lokal Boyanmış": 1 };
+
+/**
+ * Otokoç ekspertizi (Kasım 2026'dan beri): sayfanın RSC yükünde `appearances` dizisi, her parça için
+ * { partNameTR, damageNameTR/EN ("Değişen Parça"/"Replaced", "Boyalı"/"Painted"), microDamage }.
+ * microDamage=true kayıtlar ("Mini Hasarlar": çizik, sürtme, ezik, çatlak) boya/değişen sayılmaz.
+ * Dizi yoksa SVG şemasındaki `aria-label="Sol Ön Çamurluk: Değişen"` etiketleri okunur.
+ */
+export function parseOtokocExpertise(text: string): { found: boolean; parts: ExpertisePart[]; minor: Map<string, string[]> } {
+  const parts = new Map<string, string>();
+  const minor = new Map<string, string[]>();
+  const add = (rawName: unknown, rawState: unknown) => {
+    if (typeof rawName !== "string" || !rawName.trim()) return;
+    const state = normalizePartState(typeof rawState === "string" ? rawState : "");
+    if (!state || state === "Orijinal") return;
+    const name = otokocPartName(rawName);
+    if ((STATE_RANK[state] ?? 0) > (STATE_RANK[parts.get(name) ?? ""] ?? 0)) parts.set(name, state);
+  };
+
+  const appearances = extractJsonArray(text, "appearances");
+  if (appearances) {
+    for (const item of appearances as Array<Record<string, unknown>>) {
+      if (!item || typeof item !== "object") continue;
+      if (item.microDamage === true) {
+        const name = typeof item.partNameTR === "string" ? otokocPartName(item.partNameTR) : "";
+        const kind = typeof item.damageNameTR === "string" ? item.damageNameTR.trim().toLocaleLowerCase("tr-TR") : "";
+        if (name && kind) minor.set(name, [...new Set([...(minor.get(name) || []), kind])]);
+        continue;
+      }
+      add(item.partNameTR, item.damageNameEN || item.damageNameTR);
+    }
+  } else {
+    for (const m of text.matchAll(/aria-label="([^":<>]{3,40}): ([^"<>]{3,30})"/g)) add(m[1], m[2]);
+  }
+  return {
+    found: Boolean(appearances) || parts.size > 0,
+    parts: [...parts].map(([name, state]) => ({ name, state })),
+    minor,
+  };
+}
+
 const OTOKOC_IMAGE_RE = /\/car\/(?:220x|335x|450x)\//;
 /** Liste sayfası 450x küçük görsel veriyor; 640x aynı adreste mevcut (12/12 ilanda doğrulandı). */
 const upgradeOtokocImage = (url: string) => url.replace(OTOKOC_IMAGE_RE, "/car/640x/");
@@ -164,22 +244,34 @@ export function parseOtokocDetail(html: string): DetailPatch | null {
   const volume = (text.match(/"engineVolume":"(\d+(?:[.,]\d+)?)"/) || [])[1];
   // Otokoç kendi verisinde elektrikli araca da motor hacmi yazabiliyor (Corsa-e: 1,2 L); bu değer güvenilmez.
   const isElectric = /elektrik/i.test(fuelType);
-  const engineSize = volume && !isElectric ? Number(volume.replace(",", ".")) : undefined;
+  // Kasım 2026'dan beri "engineVolume" alanı yok; motor hacmi sayfanın donanım adında ("… - 1.5 TSI ACT 150 PS …").
+  const trimName = (html.match(/aria-current="page">([^<]{3,160})</) || [])[1] || "";
+  const engineSize = isElectric ? undefined : volume ? Number(volume.replace(",", ".")) : deriveEngineSize(trimName);
 
   const tramer = classifyTramer((text.match(/"tramerRecords":"([^"]*)"/) || [])[1]);
 
   // Boya/değişen kutusu: "Araçta boya veya değişen parça kaydı bulunmamaktadır. Tüm parçalar orijinaldir."
+  // Eski sayfada sınıf adı "status-box-module__…__description" idi; Kasım 2026'dan beri karma ad ("_5lPL0W_description")
+  // kullanılıyor ve kutu yalnızca temiz araçta çıkıyor. İşlem görmüş parçalar ekspertiz dizisinden okunur.
   const $ = cheerio.load(html.replace(/\\u003c/g, "<"));
   let paintText = "";
-  $('[class*="status-box-module"][class*="description"]').each((_, el) => {
+  $('[class*="status-box-module"][class*="description"], [class*="_description"]').each((_, el) => {
     const t = $(el).text().replace(/\s+/g, " ").trim();
-    if (t && !paintText) paintText = t;
+    if (t && !paintText && /boya|değişen|degisen|orijinal/i.test(t)) paintText = t;
   });
   if (!paintText) {
     paintText = (text.match(/status-box-module__[A-Za-z0-9_-]+__description">([^<]+)</) || [])[1]?.trim() || "";
   }
-  const paintClean = /bulunmamaktadir|orijinaldir/.test(foldForFilter(paintText));
-  const paintChange = paintText ? (paintClean ? "Boya/değişen yok (tüm parçalar orijinal)" : paintText.slice(0, 200)) : undefined;
+  const expertise = parseOtokocExpertise(text);
+  const damageParts = expertise.parts;
+  const paintClean = damageParts.length === 0 && /parca kaydi bulunmamaktadir|tum parcalar orijinal/.test(foldForFilter(paintText));
+  const paintChange = damageParts.length
+    ? summarizeParts(damageParts)
+    : paintText
+      ? paintClean
+        ? "Boya/değişen yok (tüm parçalar orijinal)"
+        : paintText.slice(0, 200)
+      : undefined;
 
   const damageFlag = tramer.status === "record" ? true : tramer.status === "none" ? false : undefined;
 
@@ -197,7 +289,20 @@ export function parseOtokocDetail(html: string): DetailPatch | null {
   if (facts.length) parts.push(`${facts[0].charAt(0).toLocaleUpperCase("tr-TR")}${facts[0].slice(1)}${facts.length > 1 ? ", " + facts.slice(1).join(", ") : ""}.`);
   if (tramer.status === "none") parts.push("Tramer sorgusunda hasar kaydı bulunmuyor.");
   else if (tramer.status === "record") parts.push(`Tramer kaydı: ${tramer.note || "hasar kaydı mevcut"}.`);
-  if (paintChange) parts.push(paintClean ? "Boya ve değişen parça kaydı yok, tüm parçalar orijinal." : `Boya/değişen: ${paintChange}.`);
+  if (damageParts.length) {
+    const byState = (state: string) => damageParts.filter((p) => p.state === state).map((p) => p.name);
+    const groups = [
+      ["değişen", byState("Değişmiş")],
+      ["boyalı", byState("Boyanmış")],
+      ["lokal boyalı", byState("Lokal Boyanmış")],
+    ].filter(([, names]) => names.length) as Array<[string, string[]]>;
+    parts.push(`Ekspertiz: ${groups.map(([label, names]) => `${names.join(", ")} ${label}`).join("; ")}.`);
+  } else if (paintChange) {
+    parts.push(paintClean ? "Boya ve değişen parça kaydı yok, tüm parçalar orijinal." : `Boya/değişen: ${paintChange}.`);
+  }
+  if (expertise.minor.size) {
+    parts.push(`Küçük hasarlar: ${[...expertise.minor].map(([name, kinds]) => `${name} (${kinds.join(", ")})`).join(", ")}.`);
+  }
 
   return {
     images: images.length ? images : undefined,
@@ -209,6 +314,7 @@ export function parseOtokocDetail(html: string): DetailPatch | null {
     engineSize,
     paintChange,
     damageFlag,
+    damageParts: damageParts.length ? damageParts : undefined,
   };
 }
 

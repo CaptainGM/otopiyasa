@@ -64,6 +64,71 @@ describe("parseOtokocDetail", () => {
   });
 });
 
+// Kasım 2026'dan beri: ekspertiz RSC yükünde "appearances" dizisi, tramer alanı yok, kutunun sınıf adı karma.
+const otokocExpertiseHtml = (appearances: unknown[] | null, clean = false) => {
+  const ld = {
+    "@type": "Car",
+    name: "2023 Volkswagen Passat Business | Otokoç 2. El",
+    image: ["https://2el-cdn.otokoc.com.tr/otokoc2el/car/450x/p1.webp"],
+    color: "Gri",
+    bodyType: "Vagon",
+    vehicleTransmission: "Otomatik",
+    vehicleEngine: { fuelType: "Benzin" },
+    mileageFromOdometer: { value: 75559 },
+  };
+  const rsc = appearances ? JSON.stringify({ advertNo: 71166, title: "Ekspertiz Bilgileri", appearances, sourceStatus: "available" }).replace(/"/g, '\\"') : "";
+  const box = clean
+    ? '<h4 class="_5lPL0W_title">Boya ve Değişen Bilgileri</h4><p class="_5lPL0W_description">Araçta boya veya değişen parça kaydı bulunmamaktadır. Tüm parçalar orijinaldir.</p>'
+    : "";
+  return `<html><head><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body>
+    <small aria-current="page">VOLKSWAGEN - PASSAT - BUSINESS - 1.5 TSI ACT 150 PS BUSINESS DSG</small>
+    <script>self.__next_f.push([1,"${rsc}"])</script>${box}</body></html>`;
+};
+
+describe("parseOtokocDetail — ekspertiz dizisi", () => {
+  const part = (partNameTR: string, damageNameTR: string, damageNameEN: string, microDamage = false) => ({
+    partNameTR,
+    damageNameTR,
+    damageNameEN,
+    microDamage,
+    url: "",
+  });
+
+  it("değişen/boyalı parçaları okur, adları şemaya uyarlar, küçük hasarları saymaz", () => {
+    const p = parseOtokocDetail(
+      otokocExpertiseHtml([
+        part("Bagaj Kaputu", "Boyalı", "Painted"),
+        part("Sağ Ön Çamurluk", "Değişen Parça", "Replaced"),
+        part("Motor Kaputu", "Değişen Parça", "Replaced"),
+        part("ÖnTampon", "Çizik", "Scratch", true),
+      ])
+    )!;
+    expect(p.paintChange).toBe("2 değişen, 1 boyalı");
+    expect(p.damageParts).toEqual([
+      { name: "Bagaj Kapağı", state: "Boyanmış" },
+      { name: "Sağ Ön Çamurluk", state: "Değişmiş" },
+      { name: "Motor Kaputu", state: "Değişmiş" },
+    ]);
+    expect(p.description).toContain("Ekspertiz: Sağ Ön Çamurluk, Motor Kaputu değişen; Bagaj Kapağı boyalı.");
+    expect(p.description).toContain("Küçük hasarlar: Ön Tampon (çizik).");
+    // Tramer alanı artık yok: hasar kaydı hakkında hüküm verilmez.
+    expect(p.damageFlag).toBeUndefined();
+    // Motor hacmi donanım adından ("1.5 TSI").
+    expect(p.engineSize).toBe(1.5);
+  });
+
+  it("yalnızca küçük hasar varsa ve kutu temiz diyorsa orijinal yazar", () => {
+    const p = parseOtokocDetail(otokocExpertiseHtml([part("Sağ Ön Kapı", "Ezik", "Crushed", true)], true))!;
+    expect(p.paintChange).toBe("Boya/değişen yok (tüm parçalar orijinal)");
+    expect(p.damageParts).toBeUndefined();
+  });
+
+  it("boş dizi ve temiz kutusu yoksa orijinal varsaymaz", () => {
+    const p = parseOtokocDetail(otokocExpertiseHtml([]))!;
+    expect(p.paintChange).toBeUndefined();
+  });
+});
+
 describe("classifyTramer", () => {
   it("gerçek ilanlarda görülen 'kayıt yok' biçimlerini tanır", () => {
     for (const raw of [

@@ -1,5 +1,6 @@
 import mongoose, { Schema, models, model } from "mongoose";
 import { isPlausibleListingPrice, isPlausibleMileage } from "@/lib/price-plausibility";
+import { addDescDamageToUpdate, buildDescDamage } from "@/lib/damage-effective";
 
 const PricePointSchema = new Schema(
   {
@@ -152,6 +153,16 @@ const CarSchema = new Schema(
      */
     verifyPriorityAt: { type: Date, default: undefined },
     /**
+     * Açıklamadan okunan boya/değişen/tramer (bkz. lib/description-damage.ts). Kaynak şeması boşsa ya da satıcı işaretlemeden
+     * "Tamamı orjinal" bırakmışsa etkin hasar bu özetten gelir (lib/damage-effective.ts). v: ayrıştırıcı sürümü, eskiyse yeniden hesaplanır.
+     */
+    descDamage: {
+      v: { type: Number, default: undefined },
+      summary: { type: String, default: undefined },
+      tramer: { type: Number, default: undefined },
+      evidence: { type: [String], default: undefined },
+    },
+    /**
      * Segmentin piyasa ortalaması (saatlik anlık görüntü, bkz. lib/market-snapshot.ts): kartlardaki ucuz/adil/pahalı
      * göstergesi her istekte hesaplanmasın diye. scope "family": aynı yılın tüm donanımları birlikte sayıldı.
      */
@@ -233,6 +244,15 @@ CarSchema.pre("save", function (next) {
   if (this.isNew || this.isModified("mileage")) {
     this.mileageSuspect = !isPlausibleMileage(this.mileage, this.vehicleClass);
   }
+  // Açıklamadan hasar özeti (bkz. lib/damage-effective.ts): açıklamayı yazan her yol özeti de yazar. Özeti kendisi hesaplayan
+  // çağıran (saveListing) aynı kayıtta descDamage'i de değiştirdiği için dokunulmaz.
+  const description = typeof this.description === "string" ? this.description : "";
+  if (description && !this.isModified("descDamage")) {
+    if (this.isNew ? !(this as any).descDamage?.v : this.isModified("description")) {
+      (this as any).descDamage = buildDescDamage(description);
+      if (!this.isNew) this.set("market.fairAt", undefined);
+    }
+  }
   next();
 });
 CarSchema.pre(["updateOne", "updateMany", "findOneAndUpdate"], function (next) {
@@ -244,6 +264,7 @@ CarSchema.pre(["updateOne", "updateMany", "findOneAndUpdate"], function (next) {
   if (set && set.mileage !== undefined) {
     set.mileageSuspect = !isPlausibleMileage(Number(set.mileage), set.vehicleClass);
   }
+  addDescDamageToUpdate(update);
   next();
 });
 

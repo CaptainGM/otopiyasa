@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIST_SWEEP, matchModelPath, pickFamily, skipMsForError, sweepRatio } from "./arabam-list-sweep";
+import { LIST_STALE_MS, LIST_SWEEP, matchModelPath, needsListCheckExpr, pickFamily, skipMsForError, sweepRatio } from "./arabam-list-sweep";
 import type { ArabamListDoc, ArabamListPage } from "./arabam-list";
 
 const fam = (over: Record<string, unknown>) =>
@@ -74,5 +74,31 @@ describe("skipMsForError", () => {
     expect(skipMsForError("Timeout 30000ms exceeded")).toBe(LIST_SWEEP.errorRetryMs);
     expect(LIST_SWEEP.errorRetryMs).toBeGreaterThan(0);
     expect(LIST_SWEEP.errorRetryMs).toBeLessThan(LIST_SWEEP.brokenPageRetryMs);
+  });
+});
+
+/** needsListCheckExpr'i belge üstünde değerlendirir (yalnızca kullandığı $or/$and/$not/$ifNull/$in/$lt işleçleri). */
+function evalExpr(expr: any, doc: Record<string, any>): any {
+  if (typeof expr === "string" && expr.startsWith("$")) return doc[expr.slice(1)];
+  if (expr === null || typeof expr !== "object" || expr instanceof Date || Array.isArray(expr)) return Array.isArray(expr) ? expr.map((e) => evalExpr(e, doc)) : expr;
+  const [op, arg] = Object.entries(expr)[0] as [string, any];
+  if (op === "$or") return arg.some((e: any) => evalExpr(e, doc));
+  if (op === "$and") return arg.every((e: any) => evalExpr(e, doc));
+  if (op === "$not") return !evalExpr(arg[0], doc);
+  if (op === "$ifNull") return evalExpr(arg[0], doc) ?? evalExpr(arg[1], doc);
+  if (op === "$in") return (evalExpr(arg[1], doc) as unknown[]).includes(evalExpr(arg[0], doc));
+  if (op === "$lt") return evalExpr(arg[0], doc) < evalExpr(arg[1], doc);
+  throw new Error(`işleç yok: ${op}`);
+}
+
+describe("needsListCheckExpr", () => {
+  const verifiedGear = { featuresVerifiedAt: new Date(now.getTime() - 30 * 86400_000), verifiedFeatures: ["transmission"] };
+  it("vitesi doğrulanmış ama 7+ gündür canlı teyit edilmemiş ilanı liste taramasına sayar (kasım ortasından beri sayılmıyordu)", () => {
+    expect(evalExpr(needsListCheckExpr(now), { ...verifiedGear, lastVerifiedAt: new Date(now.getTime() - LIST_STALE_MS - 60_000) })).toBe(true);
+    expect(evalExpr(needsListCheckExpr(now), { ...verifiedGear })).toBe(true);
+  });
+  it("yakında teyit edilmiş ve vitesi doğrulanmış ilanı saymaz; vitesi doğrulanmamışı yine sayar", () => {
+    expect(evalExpr(needsListCheckExpr(now), { ...verifiedGear, lastVerifiedAt: new Date(now.getTime() - 86400_000) })).toBe(false);
+    expect(evalExpr(needsListCheckExpr(now), { lastVerifiedAt: new Date(now.getTime() - 86400_000) })).toBe(true);
   });
 });

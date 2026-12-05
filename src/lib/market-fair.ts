@@ -5,6 +5,8 @@ import { derivePainted, predictPrice, withPredictionMemo, type Condition } from 
 import { DEAL_MAX_MILEAGE, DEAL_MIN_YEAR, SUSPICIOUS_DISCOUNT } from "@/lib/deals";
 import { MIN_MARKET_COMPARABLES } from "@/lib/market-position";
 import { parseDamageReport } from "@/lib/damage-report";
+import { effectivePaintChange } from "@/lib/damage-effective";
+import type { DescDamageRecord } from "@/types";
 import { assertsHeavyDamage } from "@/lib/heavy-damage-text";
 
 /**
@@ -28,8 +30,10 @@ const STALE_MS = 24 * 60 * 60 * 1000;
  * Sürüm 4 (5 Aralık 2026): ilan kendi adil değerinin eğitiminden, emsallerinden ve emsal sayısından çıkarılır (predictPrice
  * excludeId). Az satırlı pakette regresyon ilanın fiyatını ezberliyor, adil değer fiyata yapışıyordu; canlı sistem artık
  * literatür çalışmasındaki birini-dışarıda-bırak (LOO) ölçümüyle aynı biçimde hesaplıyor.
+ * Sürüm 5 (5 Aralık 2026): boya durumu "etkin hasar"dan gelir (bkz. damage-effective.ts): kaynak şeması boşsa ya da satıcı
+ * işaretlemeden "Tamamı orjinal" bırakmışsa açıklamadaki "2 boyalı, 1 değişen" gibi beyan kullanılır.
  */
-export const FAIR_LOGIC_VERSION = 4;
+export const FAIR_LOGIC_VERSION = 5;
 
 /**
  * Fırsat bandı: adil değerin %10–%40 altı (üst sınır SUSPICIOUS_DISCOUNT, bkz. deals.ts). Adil değer tahmini olduğu için
@@ -44,9 +48,9 @@ export const DEAL_MIN_PRICE = 500_000;
 const DEAL_EXCLUDED_CLASSES = new Set(["motosiklet", "karavan"]);
 
 
-export function conditionOf(car: { damageFlag?: boolean; paintChange?: string }): Condition {
+export function conditionOf(car: { damageFlag?: boolean; paintChange?: string; descDamage?: DescDamageRecord | null }): Condition {
   if (car.damageFlag) return "damaged";
-  return derivePainted(car.paintChange) ? "painted" : "clean";
+  return derivePainted(effectivePaintChange(car).paintChange) ? "painted" : "clean";
 }
 
 interface DealInput {
@@ -58,6 +62,7 @@ interface DealInput {
   title?: string;
   description?: string;
   paintChange?: string;
+  descDamage?: DescDamageRecord | null;
   damageParts?: Array<{ name: string; state: string }> | null;
 }
 
@@ -76,8 +81,9 @@ export function isDealCandidate(car: DealInput, disc: number, fairN: number): bo
   if (car.vehicleClass && DEAL_EXCLUDED_CLASSES.has(car.vehicleClass)) return false;
 
   // Hasar / boya kuralı: Toplamda boya + değişen parça sayısı 4'ü geçemez (4 veya daha küçük olmalı).
-  if (car.paintChange) {
-    const report = parseDamageReport(car.paintChange);
+  const paintChange = effectivePaintChange(car).paintChange;
+  if (paintChange) {
+    const report = parseDamageReport(paintChange);
     if (report.level === "heavy") return false;
     const totalAffected = (report.changed || 0) + (report.painted || 0) + (report.localPainted || 0);
     if (totalAffected > 4) return false;
@@ -136,7 +142,7 @@ type FairCandidate = DealInput & {
  * her markadan sonra boşalır.
  */
 const LISTING_FAIR_SELECT =
-  "brand model year mileage price vehicleClass damageFlag paintChange damageParts title description features";
+  "brand model year mileage price vehicleClass damageFlag paintChange descDamage.summary damageParts title description features";
 
 type ListingFairDoc = DealInput & {
   brand?: string;
@@ -178,7 +184,7 @@ export async function refreshFairValues(limit = 8000): Promise<{ scanned: number
   const started = Date.now();
   const staleBefore = new Date(Date.now() - STALE_MS);
   const select =
-    "brand model year mileage price vehicleClass damageFlag paintChange title description market.fairAt market.fp features.engineSize features.horsepower features.transmission features.fuelType";
+    "brand model year mileage price vehicleClass damageFlag paintChange descDamage.summary title description market.fairAt market.fp features.engineSize features.horsepower features.transmission features.fuelType";
   // Sıralama yok: Atlas sıralamayı bellekte (32 MB) yapıyor, açıklamalarla birlikte 27 bin ilan sığmıyordu.
   // Sıra önemsiz: bu turda kalanlar bir sonraki saatte seçilir; yalnızca emsalsiz diye temizlenmiş olanlar öne alınır.
   // Önce eski mantıkla "emsalsiz" diye temizlenmiş ilanlar: kartlarda "PİYASA VERİSİ AZ" yazanlar bunlardır (bkz. FAIR_LOGIC_VERSION).
@@ -389,7 +395,7 @@ export async function liveFairValue(car: LiveFairInput) {
  */
 export async function recomputeDealFlags(): Promise<{ scanned: number; changed: number }> {
   const cursor = Car.find({ ...PUBLIC_LISTING_FILTER, "market.fair": { $gt: 0 } })
-    .select("year mileage price vehicleClass damageFlag title description paintChange damageParts market.disc market.fairN market.deal")
+    .select("year mileage price vehicleClass damageFlag title description paintChange descDamage.summary damageParts market.disc market.fairN market.deal")
     .lean<Array<DealInput & { _id: unknown; market?: { disc?: number; fairN?: number; deal?: boolean } }>>()
     .cursor({ batchSize: 1000 });
   let scanned = 0;

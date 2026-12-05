@@ -576,7 +576,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
         <div className="flex flex-col gap-5 lg:col-start-1 lg:row-start-2 lg:self-stretch">
           <ListingDescription value={sanitizeListingDescription(car.description)} prepaymentWarning={mentionsPrepayment(car.description)} />
           {/* Hasar/boya görsel özeti */}
-          <DamageDiagram paintChange={car.paintChange} damageFlag={car.damageFlag} damageParts={car.damageParts} />
+          <DamageDiagram paintChange={car.paintChange} damageFlag={car.damageFlag} damageParts={car.damageParts} descDamage={car.descDamage} />
           {placed(columns.left)}
         </div>
       </div>

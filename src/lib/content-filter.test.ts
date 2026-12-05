@@ -76,8 +76,24 @@ describe("containsProfanity", () => {
     }
   });
 
+  // Aracı anlatan terimler: satıcı yalnızca "sürtük var" ya da "kaput yamuk" yazdığında da engellenmemeli (5 Ara 2026).
+  it("araç terimlerini hiçbir bağlamda küfür saymaz", () => {
+    for (const text of [
+      "sürtük", "Sürtük var", "SÜRTÜK", "sağ arka jantta sürtük var", "sürtüğü var", "sürtükler giderildi",
+      "sen tam bir sürtüksün", "sürtme izi", "tampon sürtmüş", "sürtünme sesi yok",
+      "yamuk", "kaput yamuk", "YAMUK", "şasi yamuk değil", "yamulmuş tampon", "yamukluk yok", "yamuk değil",
+      "ezik göçük çizik vuruk yok", "çatlak kırık patlak eğri bombe gamze",
+      "Şahinlerde en tutulan Piç motordur", "1.6 piç motormotor yeni yapılmıştır", "kara (piç) motordur",
+      "DERİ DİREKSİYON PADDLE SHİT F1 YOKUŞ KALKIŞ", "salak saçma fiyatlar",
+      "motor sikti revizyon yapildi", "vida siktim", "vida siktirmayacaktir",
+      "götürü fiyat", "amortisör amortisor", "sikintisiz sıkıntısız",
+    ]) {
+      expect(containsProfanity(text), text).toBe(false);
+    }
+  });
+
   it("bölünmüş ve ünlemle biten küfrü yakalamaya devam eder", () => {
-    for (const text of ["sik tir git", "or os pu", "amk!", "siktir!!", "sıktır git", "g0t", "4mk", "sen tam bir sürtüksün"]) {
+    for (const text of ["sik tir git", "or os pu", "amk!", "siktir!!", "sıktır git", "g0t", "4mk", "siktirip git", "piç kurusu", "salak herif"]) {
       expect(containsProfanity(text), text).toBe(true);
     }
   });
@@ -127,6 +143,8 @@ describe("checkListingText", () => {
       "Araç 2.0 TDI, 1.6 motor, km 85.000. Servis kayıtları mevcut.",
       "Boya yok, değişen yok. Tramer kaydı 0 TL.",
       "Tavan camı, deri döşeme, ısıtmalı koltuk.",
+      "Kaput yamuk, sağ çamurlukta sürtük var, ezik çizik yok.",
+      "%30 peşinat ile kredi kullanılabilir, senet yapılır.",
     ]) {
       expect(checkListingText([text]).ok, text).toBe(true);
     }

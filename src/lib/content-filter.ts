@@ -94,7 +94,7 @@ const EXACT_TOKENS = new Set(
     "gotlek", "gotveren", "ibne", "ibnelik", "ibneler", "sikim", "sikimi", "sikime", "sikimde", "sikerim",
     "sikeyim", "siktir", "siktirgit", "siktirin", "siktim", "sikti", "sikik", "sikiklik", "sikismek", "sikis",
     "amcik", "amciklar", "yarrak", "yarragim", "yarrakli", "dalyarrak", "dalyarak", "salak", "aptal", "gerzek",
-    "dangalak", "andaval", "angut", "pust", "gavat", "kahpe", "surtuk", "haysiyetsiz", "serefsiz",
+    "dangalak", "andaval", "angut", "pust", "gavat", "kahpe", "haysiyetsiz", "serefsiz",
     "gerizekali", "pezevenk", "orospu", "orospular", "fuck", "fucker", "fucking", "shit", "bitch", "asshole",
     "bastard", "motherfucker",
   ].map(normalizeWord)
@@ -103,7 +103,7 @@ const EXACT_TOKENS = new Set(
 // Önek olarak eşleşenler (uzun ve belirgin kökler; ek almış hâllerini de yakalar).
 const PREFIX_STEMS = [
   "orospu", "pezevenk", "yarrak", "aminakoy", "amina", "amcik", "siktir", "sikeyim", "sikerim", "gotunu",
-  "gotveren", "ibne", "kahpe", "dalyarak", "dalyarrak", "fuck", "motherfuck", "gerizekali", "serefsiz", "surtuk",
+  "gotveren", "ibne", "kahpe", "dalyarak", "dalyarrak", "fuck", "motherfuck", "gerizekali", "serefsiz",
 ].map(normalizeWord);
 
 // Kısa parçalara bölünerek gizlenenler ("sik tir", "or.os.pu") için parçaların birleşiminde aranan uzun kökler.
@@ -114,22 +114,37 @@ const TOKEN_SPLIT = /[^\p{L}\p{N}@$!]+/u;
 /** Bölünmüş yazımda birleştirilen parçaların en uzun boyu: "değişik tir" gibi gerçek sözcükler birleşmesin. */
 const FRAGMENT_MAX = 3;
 
-/**
- * İlanlarda kaporta hasarı anlamında geçen "sürtük" ("ezik, çizik, sürtük yoktur"; 50 bin ilanda 13 kez) küfür
- * sayılmaz; yanında hasar sözcüğü yoksa hakaret olarak yakalanır.
+/*
+ * Aracı anlatan sözcükler HİÇBİR bağlamda küfür sayılmaz, bu yüzden sözlüklerde yoklar: "sürtük" (sürtme izi:
+ * "ezik, çizik, sürtük yoktur", "jant sürtük"), "yamuk" ("kaput yamuk"), "sürtme", "ezik", "göçük", "vuruk"…
+ * Eskiden "sürtük" yanında hasar sözcüğü yoksa hakaret sayılıyordu; satıcı yalnızca "sürtük var" yazınca ilanı
+ * reddediliyordu (5 Ara 2026). Liste content-filter.test.ts'teki "araç terimleri" testinde.
  */
-const SCUFF_CONTEXT = /(ezik|cizik|gocuk|gamze|boya|tampon|jant|kapi|kaput|camurluk|kaporta|rutus|rotus|hasar|darbe|cizi|ayna)/;
 
-/** Araç dilinde başka anlamı olan kısa sözcükler: "piç motor" (başka modelden takılmış motor), "öç parça" (üç parça yazım hatası), parça kodu. */
-function benignInContext(token: string, raw: string, next: string | undefined, folded: string): boolean {
-  if (token.startsWith("surtuk")) return SCUFF_CONTEXT.test(folded);
-  if (token === "pic") return next === "motor" || next === "motorlu";
-  if (token === "oc") return raw.includes("ö") || /^\d/.test(next ?? ""); // "Mahle OC 574" yağ filtresi kodu
+/** Metinde aracın durumunu anlatan, küfre benzeyebilen bir terim var mı (yapay zeka denetiminin yanlış alarmı için). */
+const CAR_CONDITION_TERM = /(^|[^\p{L}])(surtu[kg]|surtm|surtun|yamu[kl]|ezik|gocuk|cizik|vuruk|catlak|pic\s+motor|paddle\s+shit)/u;
+export function mentionsCarConditionTerm(text: string): boolean {
+  return CAR_CONDITION_TERM.test(foldForFilter(text));
+}
+
+/** Sıkmak/sıktırmak fiilinin nesnesi olan parçalar: "motor sikti" (motor sıktı), "vida siktim" Türkçe karaktersiz yazımda. */
+const SQUEEZE_OBJECT = /^(motor|piston|vida|civata|somun|bijon|yag|sprey|silikon|kelepce|hortum|conta)/;
+
+/** Araç dilinde başka anlamı olan sözcükler; komşu sözcüğe bakarak karar verilir. */
+function benignInContext(token: string, raw: string, prev: string | undefined, next: string | undefined): boolean {
+  // "piç motor(dur)" başka modelden takılmış motor demek
+  if (token === "pic") return Boolean(next?.startsWith("motor"));
+  if (token === "oc") return raw.includes("ö") || /^\d/.test(next ?? ""); // "öç parça" yazım hatası, "Mahle OC 574" filtre kodu
+  if (token === "salak") return next === "sacma"; // "salak saçma fiyatlar" deyimi kişiye hakaret değil
+  if (token === "shit") return prev === "paddle" || prev === "padle" || prev === "gear" || next === "paddle"; // "paddle shift" yazım hatası
+  if ((token === "sikti" || token === "siktim") && SQUEEZE_OBJECT.test(prev ?? "")) return true;
+  // Türkçe karaktersiz "sıktırmayacak" → "siktirmayacak": ünlü uyumu gereği kalın ünlüyle (a, o, u) süren ek "sık-" fiilinindir.
+  if (token.startsWith("siktir") && /^[^aeiou]*[aou]/.test(token.slice(6))) return true;
   return false;
 }
 
 const SCAM_PATTERNS: RegExp[] = [
-  /\bkapora\b|\bkaparo\b|\bpesinat\b/,
+  /\bkapora\b|\bkaparo\b/, // taksitli/kredili satıştaki "peşinat" görmeden para göndermek değildir, engellenmez
   /\bon\s*odeme\b|\bonden\s*odeme\b/,
   /\biban\b|\btr\d{2}\s?\d{4}/,
   /\bwestern\s*union\b|\bpapara\b|\bmoneygram\b/,
@@ -158,18 +173,18 @@ const isProfaneToken = (token: string) =>
 export function containsProfanity(text: string): boolean {
   const lowered = lowerForFilter(text);
   if (!lowered.trim()) return false;
-  const folded = foldLetters(lowered);
 
   const raws = lowered.split(TOKEN_SPLIT).filter(Boolean);
   const tokens = raws.map((raw) => squash(deLeet(foldLetters(raw))));
 
   for (let i = 0; i < tokens.length; i++) {
     const raw = raws[i];
+    const prev = tokens[i - 1];
     const next = tokens[i + 1];
     // Noktasız "sık" ailesi (sıktım, sıktırmak, sıkıntı) küfür değildir; "sıktır git" yine yakalanır.
     if (raw.startsWith("sık") && !(tokens[i] === "siktir" && next === "git")) continue;
     for (const token of new Set([tokens[i], tokens[i].replace(/i+$/, "")])) {
-      if (token && isProfaneToken(token) && !benignInContext(token, raw, next, folded)) return true;
+      if (token && isProfaneToken(token) && !benignInContext(token, raw, prev, next)) return true;
     }
   }
 

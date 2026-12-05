@@ -12,8 +12,9 @@ import { CompareButton } from "@/components/CompareButton";
 import { CarPriceHistoryChart } from "@/components/CarPriceHistoryChart";
 import { PriceHistogram } from "@/components/PriceHistogram";
 import { PricePredictionBadge } from "@/components/PricePredictionBadge";
-import { getSimilarCars } from "@/lib/recommendations";
+import { getSimilarCarIds, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
 import { CarCard } from "@/components/CarCard";
+import { SimilarListingsMore } from "@/components/SimilarListingsMore";
 import { serializeCarListItem } from "@/lib/serialize-car-list-item";
 import { SourceBadge } from "@/components/SourceBadge";
 import { Icon } from "@/components/Icon";
@@ -90,7 +91,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
   const isInactive = carDoc.status === "removed" || carDoc.status === "sold";
   const status = carDoc.moderationStatus;
 
-  const { brand, model, year, price } = carDoc;
+  const { brand, model, year } = carDoc;
   // Fiyat skalası kartı yalnızca yöneticiye gösterilir (kullanıcı için bilgi katmaz); fiyat analizindeki emsal medyanı herkese açık kalır.
 
 
@@ -98,8 +99,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
   // Tek ölçü: üstteki gösterge, fiyat analizi ve listelerdeki kart aynı adil değere bakar (bkz. lib/market-fair.ts;
   // anlık sonuç kayıttan farklıysa ilanın üstüne yazılır).
   // Fiyat skalası ve ilan sahibi de aynı grupta: ardışık beklemek soğuk sunucuda saniyeleri ekliyordu.
-  const targetPrice = carDoc.market?.fair || price;
-  const [marketMap, { prediction, fields: fair }, segment, favoriteCount, fuelCost, priceScale, owner, similarCars] = await Promise.all([
+  const [marketMap, { prediction, fields: fair }, segment, favoriteCount, fuelCost, priceScale, owner, similar] = await Promise.all([
     getMarketMap([{ brand, model, year, vehicleClass: carDoc.vehicleClass }]),
     liveFairValue(carDoc),
     cached(`segment:${brand}|${model}|${carDoc.vehicleClass || "otomobil"}`, CACHE_TTL.medium, () => loadSegmentPrices(brand, model, carDoc.vehicleClass)),
@@ -110,12 +110,17 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
     loadPriceScale(carDoc._id.toString(), carDoc),
     // Üye ilanına özel: ilanı veren kişinin adı. Derlenen (arabam/otomerkezi) ilanlarda karşılığı yok, sorgu çalıştırılmaz.
     carDoc.sourceSite === "user" && carDoc.ownerId ? User.findById(carDoc.ownerId).select("name").lean<{ name?: string }>() : Promise.resolve(null),
-    cached(
-      `similar:${carDoc._id.toString()}|${brand}|${model}|${year}|${carDoc.mileage}|${Math.round(targetPrice / 50000)}`,
-      CACHE_TTL.medium,
-      () => getSimilarCars(carDoc._id.toString(), brand, model, price, 12, carDoc.title, carDoc.year, carDoc.mileage, targetPrice, carDoc.vehicleClass, carDoc)
-    ),
+    // Benzer ilanlar: ilk sayfa HTML'de, devamı "Daha fazlasını gör" ile /api/cars/[id]/similar'dan (aynı sıralama).
+    cached(`similar:v2:${carDoc._id.toString()}|${brand}|${model}|${year}|${carDoc.mileage}`, CACHE_TTL.medium, async () => {
+      const ids = await getSimilarCarIds(
+        carDoc._id.toString(),
+        { brand, model, year: carDoc.year, mileage: carDoc.mileage, vehicleClass: carDoc.vehicleClass },
+        carDoc
+      );
+      return { total: ids.length, cars: await loadCarsInOrder(ids.slice(0, SIMILAR_PAGE_SIZE)) };
+    }),
   ]);
+  const similarCars = similar.cars;
 
   const market = marketMap.get(segmentKey(brand, model, year, carDoc.vehicleClass));
   // Ortalama yalnızca dar bir kademeden (aynı yıl, km, hasar ya da donanım) gösterilir; aile genelinden gösterilmez.
@@ -549,7 +554,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
                 marketFamilyLabel: car.marketScope === "family" ? car.marketFamilyLabel : undefined,
               }}
               predictedPrice={prediction?.predictedPrice}
-              comparables={similarCars.map((c) => ({
+              comparables={similarCars.slice(0, 12).map((c) => ({
                 _id: c._id,
                 title: c.title,
                 brand: c.brand,
@@ -571,7 +576,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
         <div className="flex flex-col gap-5 lg:col-start-1 lg:row-start-2 lg:self-stretch">
           <ListingDescription value={sanitizeListingDescription(car.description)} prepaymentWarning={mentionsPrepayment(car.description)} />
           {/* Hasar/boya görsel özeti */}
-          <DamageDiagram paintChange={car.paintChange} damageFlag={car.damageFlag} damageParts={car.damageParts} />
+          <DamageDiagram paintChange={car.paintChange} damageFlag={car.damageFlag} damageParts={car.damageParts} descDamage={car.descDamage} />
           {placed(columns.left)}
         </div>
       </div>
@@ -610,7 +615,9 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
           {/* Paket adı ilanın başlığındaki serbest metin: yapısal veri değil, eşleşmede kullanılmaz. Not başlığın hemen yanında;
               dokununca sayfa akışında açılır (sağ kenarda kalıp taşmaz). Yerel açılır bölüm: sunucu bileşeninde de çalışır. */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h2 className="font-display text-xl font-semibold">Benzer ilanlar</h2>
+            <h2 className="font-display text-xl font-semibold">
+              Benzer ilanlar <span className="text-base font-normal text-slate-400">· {similar.total.toLocaleString("tr-TR")} ilan</span>
+            </h2>
             <details className="group">
               <summary className="inline-flex cursor-pointer list-none items-center gap-2.5 text-sm font-semibold text-amber-300 [&::-webkit-details-marker]:hidden">
                 <span>Paket adı farklı olabilir</span>
@@ -624,9 +631,10 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
             </details>
           </div>
           <div className="listing-grid">
-            {similarCars.map((similar) => (
-              <CarCard key={similar._id} car={serializeCarListItem(similar)} />
+            {similarCars.map((similarCar) => (
+              <CarCard key={similarCar._id} car={serializeCarListItem(similarCar)} />
             ))}
+            <SimilarListingsMore carId={car._id} shownIds={similarCars.map((c) => c._id)} total={similar.total} pageSize={SIMILAR_PAGE_SIZE} />
           </div>
         </div>
       )}

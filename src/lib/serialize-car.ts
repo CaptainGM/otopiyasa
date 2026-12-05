@@ -34,6 +34,7 @@ export type LeanCarDoc = {
   listingDate?: string;
   sellerType?: string;
   paintChange?: string;
+  descDamage?: { v?: number; summary?: string; tramer?: number } | null;
   ownerId?: { toString(): string } | null;
   moderationStatus?: "approved" | "pending" | "rejected";
   rejectionReason?: string;
@@ -96,6 +97,8 @@ export function serializeCar(
     listingDate: doc.listingDate || "",
     sellerType: doc.sellerType || "",
     paintChange: doc.paintChange || "",
+    // Kanıt cümleleri sayfaya gönderilmez (sadeleştirilmiş metindir, iletişim bilgisi içerebilir); özet ve tramer yeter.
+    descDamage: doc.descDamage?.summary || doc.descDamage?.tramer !== undefined ? { summary: doc.descDamage?.summary, tramer: doc.descDamage?.tramer } : undefined,
     damageParts: doc.damageParts || [],
     ownerId: doc.ownerId ? doc.ownerId.toString() : undefined,
     moderationStatus: doc.moderationStatus,

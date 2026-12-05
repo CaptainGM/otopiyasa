@@ -10,6 +10,8 @@ import { groupWatcherEventsByHour, splitSecondsByHour, type WatcherEventHour } f
  *  - HomeWatcherHour: saat başına bir belge, o saatte kaç ilan kontrol edildiği ($inc ile).
  */
 export const HOME_WATCHER_ID = "arabam-home";
+/** Bekçi "Kaynakta kontrol et" kuyruğunu işliyorsa kalp atışında bunu bildirir (eski sürüm bilmez; bkz. verify-request.ts). */
+export const WATCHER_VERIFY_CAPABILITY = "verify-requests";
 
 export interface HomeWatcherStateDoc {
   watcherId: string;
@@ -23,6 +25,8 @@ export interface HomeWatcherStateDoc {
   lastBatchAt: Date | null;
   memoryMb: number;
   recentLogs: string[];
+  /** Çalışan sürümün desteklediği işler (ör. WATCHER_VERIFY_CAPABILITY). */
+  capabilities: string[];
 }
 
 const HomeWatcherStateSchema = new Schema<HomeWatcherStateDoc>(
@@ -38,6 +42,7 @@ const HomeWatcherStateSchema = new Schema<HomeWatcherStateDoc>(
     lastBatchAt: { type: Date, default: null },
     memoryMb: { type: Number, default: 0 },
     recentLogs: { type: [String], default: [] },
+    capabilities: { type: [String], default: [] },
   },
   { timestamps: true }
 );
@@ -246,6 +251,7 @@ export interface WatcherStateUpdate {
   startedAt?: Date;
   lastBatchAt?: Date;
   recentLogs?: string[];
+  capabilities?: string[];
 }
 
 /** Kalp atışı: bekçinin son sinyali ve ne yaptığı. */
@@ -263,6 +269,7 @@ export async function updateWatcherState(update: WatcherStateUpdate): Promise<vo
     if (update.startedAt) set.startedAt = update.startedAt;
     if (update.lastBatchAt) set.lastBatchAt = update.lastBatchAt;
     if (update.recentLogs) set.recentLogs = update.recentLogs.slice(-30);
+    if (update.capabilities) set.capabilities = update.capabilities;
     await HomeWatcherState.findOneAndUpdate({ watcherId: HOME_WATCHER_ID }, { $set: set }, { upsert: true });
   } catch (err) {
     console.error("[HomeWatcher] kalp atışı hatası:", err);

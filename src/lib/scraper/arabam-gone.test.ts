@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arabamNavigationVerdict, promoteRepeatedGone } from "./arabam-gone";
+import { arabamNavigationVerdict, promoteRepeatedGone, removedByArabamRedirect } from "./arabam-gone";
 
 describe("arabamNavigationVerdict", () => {
   it("yönlendirme döngüsü 'engel' değil, zayıf kanıtla 'kaldırılmış' sayılır (tek seferde arşivlenmez)", () => {
@@ -13,6 +13,29 @@ describe("arabamNavigationVerdict", () => {
     expect(verdict.status).toBe("blocked");
     expect(verdict.strong).toBeUndefined();
     expect(verdict.reason).toContain("ilan korunur");
+  });
+
+  it("döngüden önce model sayfasına redirectAdvertId ile yönlendiyse güçlü kanıttır", () => {
+    // 5 Ara 2026'da ölçülen zincir: ilan → model sayfası (redirectAdvertId) → Arabam'ın kendi slug döngüsü.
+    const chain = [
+      "https://www.arabam.com/ilan/galeriden-satilik-hyundai-ioniq-6-advance/ornek-ilan/40000001",
+      "https://www.arabam.com/ikinci-el/otomobil/hyundai-ioniq6-advan_ce?redirectAdvertId=40000001",
+      "https://www.arabam.com/ikinci-el/otomobil/hyundai-ioniq6-advance?redirectAdvertId=40000001",
+    ];
+    const verdict = arabamNavigationVerdict("page.goto: net::ERR_TOO_MANY_REDIRECTS at https://www.arabam.com/ilan/x", chain);
+    expect(verdict).toMatchObject({ status: "gone", strong: true });
+  });
+});
+
+describe("removedByArabamRedirect", () => {
+  it("yalnızca Arabam model/kategori sayfasına sayısal redirectAdvertId ile yönlendirmeyi kabul eder", () => {
+    expect(removedByArabamRedirect(["https://www.arabam.com/ikinci-el/otomobil/toyota-verso?redirectAdvertId=43900001"])).toBe(true);
+    expect(removedByArabamRedirect(["https://www.arabam.com/ilan/x/y/43900001"])).toBe(false);
+    expect(removedByArabamRedirect(["https://www.arabam.com/?redirectAdvertId=43900001"])).toBe(false);
+    expect(removedByArabamRedirect(["https://www.arabam.com/ikinci-el/otomobil?redirectAdvertId=abc"])).toBe(false);
+    expect(removedByArabamRedirect(["https://ornek.com/ikinci-el/otomobil?redirectAdvertId=43900001"])).toBe(false);
+    expect(removedByArabamRedirect(["bozuk adres"])).toBe(false);
+    expect(removedByArabamRedirect(undefined)).toBe(false);
   });
 });
 

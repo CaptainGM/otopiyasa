@@ -376,6 +376,7 @@ class CarListing {
     this.damageFlag = false,
     this.damageParts = const [],
     this.similarCars = const [],
+    this.similarTotal,
     this.mapPoint,
     this.quality,
     this.technicalSpecs,
@@ -441,6 +442,9 @@ class CarListing {
   final bool damageFlag;
   final List<DamagePart> damageParts;
   final List<CarListing> similarCars;
+
+  /// Benzer ilanların toplamı (ilan detayı ilk sayfayı taşır; kalanı /api/cars/:id/similar ile sayfa sayfa gelir).
+  final int? similarTotal;
 
   /// Haritada gösterilecek konum (yalnızca ilan detay yanıtında gelir).
   final MapPoint? mapPoint;
@@ -534,6 +538,7 @@ class CarListing {
           .whereType<Map<String, dynamic>>()
           .map(CarListing.fromJson)
           .toList(),
+      similarTotal: (json['similarTotal'] as num?)?.toInt(),
       mapPoint: MapPoint.fromJson(json['mapPoint']),
       quality: ListingCompleteness.fromJson(json['quality']),
       technicalSpecs: json['technicalSpecs'] is Map<String, dynamic>

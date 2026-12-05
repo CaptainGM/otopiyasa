@@ -414,11 +414,23 @@ export async function fetchPageHtmlWithBrowser(url: string, skipWait = false) {
   return (await fetchPageWithBrowser(url, skipWait)).html;
 }
 
-/** Sayfayı gerçek Chromium ile açar; HTML ile birlikte yönlendirme sonrası adresi ve HTTP kodunu döndürür. */
+/** Sonsuz yönlendirme döngüsü kararlıdır: tekrar denemek aynı döngüyü verir, art arda 20+ yönlendirme de Cloudflare doğrulamasını tetikler. */
+export function isRedirectLoopError(error: unknown): boolean {
+  return /ERR_TOO_MANY_REDIRECTS/.test(String((error as Error)?.message ?? error));
+}
+
+/** Sayfa açılamadığında hatayla birlikte o ana kadar gidilen adresler (yönlendirme zinciri) taşınır. */
+export type BrowserFetchError = Error & { navigationUrls?: string[] };
+
+/**
+ * Sayfayı gerçek Chromium ile açar; HTML ile birlikte yönlendirme sonrası adresi, HTTP kodunu ve ana çerçevenin gittiği
+ * adresleri (yönlendirme zinciri) döndürür. Zincir, döngüye giren sayfada da "ilan kaldırıldı" kanıtını görmeyi sağlar
+ * (bkz. arabam-gone.ts removedByArabamRedirect).
+ */
 export async function fetchPageWithBrowser(
   url: string,
   skipWait = false
-): Promise<{ html: string; finalUrl: string; status: number }> {
+): Promise<{ html: string; finalUrl: string; status: number; navigationUrls: string[] }> {
   const hostname = new URL(url).hostname;
   if (!skipWait) {
     await waitForSlot(hostname);
@@ -428,23 +440,28 @@ export async function fetchPageWithBrowser(
     async () => {
       const context = await getSharedContext(hostname);
       const page = await context.newPage();
+      const navigationUrls: string[] = [];
+      page.on("request", (request: import("playwright").Request) => {
+        if (navigationUrls.length < 30 && request.isNavigationRequest() && request.frame() === page.mainFrame()) navigationUrls.push(request.url());
+      });
       try {
         const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
         // Sadece DOM'un oturması için kısa bir bekleme (500-900ms)
         await page.waitForTimeout(500 + Math.random() * 400);
         const html = await page.content();
-        return { html, finalUrl: page.url() || url, status: response?.status() ?? 200 };
+        return { html, finalUrl: page.url() || url, status: response?.status() ?? 200, navigationUrls };
       } catch (err) {
         if (sharedBrowser && !sharedBrowser.isConnected()) {
           sharedBrowser = null;
           sharedContext = null;
         }
+        if (err instanceof Error) (err as BrowserFetchError).navigationUrls = navigationUrls;
         throw err;
       } finally {
         await page.close().catch(() => {});
       }
     },
-    { label: `browser fetch ${hostname}`, retries: 1 }
+    { label: `browser fetch ${hostname}`, retries: 1, shouldRetry: (error) => !isRedirectLoopError(error) }
   );
 }
 

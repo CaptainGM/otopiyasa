@@ -1,4 +1,6 @@
 import { parseDamageReport, damageLevelLabel, type DamageLevel } from "@/lib/damage-report";
+import { effectivePaintChange } from "@/lib/damage-effective";
+import type { DescDamageRecord } from "@/types";
 
 
 
@@ -37,14 +39,19 @@ export function DamageDiagram({
   paintChange,
   damageFlag,
   damageParts = [],
+  descDamage,
 }: {
   paintChange?: string;
   damageFlag?: boolean;
   
   damageParts?: { name: string; state: string }[] | null;
+  /** Açıklamadan okunan özet: kaynak şeması boşsa ya da işaretlenmemişse gösterilen bilgi buradan gelir. */
+  descDamage?: DescDamageRecord | null;
 }) {
-  const safeParts = Array.isArray(damageParts) ? damageParts : [];
-  const report = parseDamageReport(paintChange);
+  const effective = effectivePaintChange({ paintChange, descDamage });
+  // Açıklama kazandıysa kaynağın şeması boş ya da işaretlenmemiş ("tamamı orijinal") demektir: o şema gösterilmez, çelişki olmasın.
+  const safeParts = effective.fromDescription ? [] : Array.isArray(damageParts) ? damageParts : [];
+  const report = parseDamageReport(effective.paintChange);
   const hasDamageRecord = Boolean(damageFlag);
   // Eğer hasar kaydı bildirilmiş ama parça dökümü yazılmamışsa gri "bilgi yok" demek çelişkidir:
   const effectiveLevel = report.unknown && hasDamageRecord ? "heavy" : report.level;
@@ -56,7 +63,7 @@ export function DamageDiagram({
   );
   // Eski kayıtlarda şema 13 parçanın yalnızca 6'sını taşıyor (okuyucu hatası, 5 Ara 2026'da düzeltildi; ilan yeniden
   // okununca tamamlanır): özet "4 boyalı" derken şemada 1 parça görünüyorsa eksik kısım açıkça yazılır.
-  const missingParts = report.unknown ? 0 : Math.max(0, report.affected - affectedParts.length);
+  const missingParts = report.unknown || effective.fromDescription ? 0 : Math.max(0, report.affected - affectedParts.length);
 
   return (
     <div className={`card space-y-4 p-5`}>
@@ -132,9 +139,15 @@ export function DamageDiagram({
             </p>
           )}
 
+          {effective.fromDescription && (
+            <p className="rounded-lg border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs leading-relaxed text-sky-100">
+              Kaynak sitedeki hasar şeması boş ya da işaretlenmemiş; bu bilgi satıcının ilan açıklamasından okundu.
+            </p>
+          )}
+
           <p className="text-xs text-slate-500">
             Bilgi ilan sahibinin/kaynak sitenin beyanıdır.
-            {missingParts > 0
+            {effective.fromDescription ? " Parça bazlı yer bilgisi açıklamada olmadığı için yalnızca sayılar gösteriliyor." : missingParts > 0
               ? ` Özetteki ${missingParts} işlemli parçanın şemadaki yeri kaynaktan okunamadı; sayılar ilan özetinden.`
               : affectedParts.length === 0 &&
                 (safeParts.length > 0

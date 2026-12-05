@@ -190,19 +190,42 @@ export function AdminListingPanel({
   const [confirm, setConfirm] = useState<"archive" | "restore" | null>(null);
   const [busy, setBusy] = useState<AdminAction | null>(null);
   const [note, setNote] = useState<AdminNote | null>(null);
+  const [waited, setWaited] = useState(0);
   if (viewer?.role !== "admin") return null;
+
+  /**
+   * Arabam isteği evdeki bekçiye kuyruklanır (sunucu yurtdışında, Arabam'ı açamıyor); cevap 1,5 sn'de bir sorulur.
+   * Bekçi açıksa sonuç genelde 5-10 sn'de gelir.
+   */
+  async function waitForWatcher(requestId: string, waitMs: number) {
+    const started = Date.now();
+    while (Date.now() - started < waitMs) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      setWaited(Math.round((Date.now() - started) / 1000));
+      const res = await fetch(`/api/admin/listings/verify?requestId=${encodeURIComponent(requestId)}`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Kontrol durumu okunamadı.");
+      if (data.done) return data;
+    }
+    return {
+      status: "timeout",
+      reason: "Evdeki doğrulayıcı 90 sn içinde cevap vermedi (meşgul ya da kapanıyor olabilir). İstek kuyrukta kaldı; sonuç gelince ilana işlenir.",
+    };
+  }
 
   async function run(action: AdminAction) {
     setBusy(action);
     setNote(null);
+    setWaited(0);
     try {
       const res = await fetch("/api/admin/listings/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ carId, action }),
       });
-      const data = await res.json().catch(() => ({}));
+      let data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) throw new Error(data.error || data.message || "İşlem yapılamadı.");
+      if (action === "verify" && data.queued) data = await waitForWatcher(data.requestId, data.waitMs || 90_000);
       if (action === "archive") {
         setState({ status: "removed", manual: true });
         setNote({ tone: "ok", text: "İlan arşive alındı. Keşfet'te, aramalarda ve radarda artık görünmez." });
@@ -210,15 +233,19 @@ export function AdminListingPanel({
         setState({ status: "active", manual: false });
         setNote({ tone: "ok", text: "İlan yeniden yayında." });
       } else if (data.status === "active") {
-        setNote({ tone: "ok", text: "Kaynakta yayında; ilan doğrulandı." });
+        setNote({ tone: "ok", text: data.updated ? "Kaynakta yayında; fiyat/bilgi değişmişti, ilan güncellendi." : "Kaynakta yayında; ilan doğrulandı." });
       } else if (data.archived) {
         setState({ status: "removed", manual: false });
         setNote({ tone: "warn", text: `Kaynakta kaldırılmış, ilan arşive alındı. ${data.reason || ""}`.trim() });
+      } else if (data.held) {
+        setNote({ tone: "warn", text: "Kaynak sayfası yönlendirme döngüsüne giriyor (ilan kalkmış olabilir). Tek seferde arşivlenmedi; bir sonraki kontrolde de aynıysa arşivlenecek." });
+      } else if (data.status === "unavailable" || data.status === "inventory" || data.status === "timeout") {
+        setNote({ tone: "warn", text: data.reason });
       } else {
         setNote({ tone: "warn", text: `Kaynak kontrol edilemedi, ilan olduğu gibi bırakıldı. ${data.reason || ""}`.trim() });
       }
       setConfirm(null);
-      if (action !== "verify" || data.archived) router.refresh();
+      if (action !== "verify" || data.archived || data.updated) router.refresh();
     } catch (e) {
       setNote({ tone: "error", text: (e as Error).message });
     } finally {
@@ -233,6 +260,7 @@ export function AdminListingPanel({
       confirm={confirm}
       busy={busy}
       note={note}
+      waited={waited}
       canVerify={canVerify}
       onAsk={(action) => {
         setNote(null);
@@ -266,6 +294,7 @@ function AdminPanelBody({
   confirm,
   busy,
   note,
+  waited,
   canVerify,
   onAsk,
   onCancel,
@@ -276,6 +305,8 @@ function AdminPanelBody({
   confirm: "archive" | "restore" | null;
   busy: AdminAction | null;
   note: AdminNote | null;
+  /** Bekçinin cevabı beklenirken geçen saniye. */
+  waited: number;
   canVerify: boolean;
   onAsk: (action: "archive" | "restore") => void;
   onCancel: () => void;
@@ -341,7 +372,7 @@ function AdminPanelBody({
             {active && canVerify && (
               <button type="button" onClick={() => onRun("verify")} disabled={busy !== null} className={secondary}>
                 <Icon name="refresh" size={18} className={busy === "verify" ? "animate-spin" : undefined} />
-                {busy === "verify" ? "Kontrol ediliyor…" : "Kaynakta kontrol et"}
+                {busy === "verify" ? (waited > 0 ? `Kontrol ediliyor… ${waited} sn` : "Kontrol ediliyor…") : "Kaynakta kontrol et"}
               </button>
             )}
           </div>

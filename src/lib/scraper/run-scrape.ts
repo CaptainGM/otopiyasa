@@ -1,3 +1,4 @@
+import { buildDescDamage, descDamageOutdated } from "@/lib/damage-effective";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
@@ -192,6 +193,7 @@ export async function saveListing(
     const detailKept = isDetailSource(listing.sourceSite) && Boolean((existing as any).detailCheckedAt);
 
     const oldPrice = existing.price;
+    const descSummaryBefore = (existing as any).descDamage?.summary as string | undefined;
     // Ayrıştırma koruması: fiyat ancak makul bir değişimse kabul edilir (iki fiyatın yan yana okunması 905999885999 gibi
     // devasa değerler üretmişti). Reddedilen fiyat hem ilanı hem fiyat geçmişini değiştirmez.
     const priceAccepted =
@@ -307,7 +309,13 @@ export async function saveListing(
       shouldReplaceDetailDescription(existing.description, listing.description)
     ) {
       existing.description = listing.description;
+      (existing as any).descDamage = buildDescDamage(listing.description);
+    } else if (existing.description && descDamageOutdated((existing as any).descDamage)) {
+      // Açıklamadan hasar okuması eski sürümle yapılmış (ya da hiç yapılmamış): kayıt zaten yazılıyorken tazelenir.
+      (existing as any).descDamage = buildDescDamage(existing.description);
     }
+    // Açıklamadaki hasar beyanı değiştiyse etkin hasar da değişir: adil değer ve fırsat bayrağı bir sonraki saatlik turda yenilenir.
+    if (existing.isModified("descDamage") && (existing as any).descDamage?.summary !== descSummaryBefore) existing.set("market.fairAt", undefined);
 
     // Galeri hiçbir zaman küçülmez: liste sayfası tek fotoğraf verirken ilan sayfasından gelen galeri korunur.
     if (hasImages(listing) && (listing.images as string[]).length >= (existing.images?.length ?? 0)) {
@@ -456,6 +464,8 @@ export async function saveListing(
       featuresVerifiedAt: (listing.confirmedFeatures?.length ?? 0) > 0 ? now : undefined,
       verifiedFeatures: listing.confirmedFeatures?.length ? listing.confirmedFeatures : undefined,
       vehicleClass,
+      // Açıklamadaki "2 boyalı, 1 değişen", "tramer 7 bin" beyanı (kaynak şeması boşsa etkin hasar buradan gelir).
+      descDamage: buildDescDamage(toCreate.description),
     });
     // Adil değer hemen hesaplanır: kart saatlik tura kadar "veri az" demesin (emsal varsa). Arka planda; tarama beklemez.
     void computeListingFair(created._id).catch(() => {});

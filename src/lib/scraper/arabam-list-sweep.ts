@@ -74,15 +74,32 @@ const LIST_CATEGORIES: Record<string, string[]> = {
   motosiklet: ["motosiklet"],
 };
 
-/** Doğrulanmamış vites: ilan sayfasından da listeden de teyit edilmemiş. */
-const UNVERIFIED_GEAR_EXPR = {
-  $and: [
-    { $not: [{ $ifNull: ["$featuresVerifiedAt", false] }] },
-    { $not: [{ $in: ["transmission", { $ifNull: ["$verifiedFeatures", []] }] }] },
-  ],
-};
+/** Liste sayfasında görülmesi işe yarayan ilan: bu süreden uzun zamandır canlı teyit edilmemiş (ya da vitesi doğrulanmamış). */
+export const LIST_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Ailelerdeki aktif ve doğrulanmamış ilan sayılarını yeniler (bekçinin taranan sayfa durumu korunur). */
+/**
+ * Liste sayfasında görülmesi gereken ilan: vitesi ilan sayfasından da listeden de teyit edilmemiş YA DA 7 günden uzun süredir canlı
+ * teyit edilmemiş. 5 Ara 2026: ölçüt yalnızca vitesti; kasım ortasında bütün vitesler doğrulanınca liste taraması "verimli model
+ * kalmadı" deyip durmuştu (son tarama 24 Kas, 0 ilan). O sırada 49,5 bin aktif ilanın 46 bini 7+ gündür doğrulanmamıştı. Kaynakta
+ * 25 sayfadan az ilanı olan 286 ailenin tamamını gezmek ~2.000 istek tutuyor ve bizdeki ~16 bin ilanı doğruluyor (ilan sayfası
+ * kontrolünde istek başına 1 ilan). Canlı görülen ilan sıradan düşer; ilan sayfası kontrolü de görünmeyenlere (ölme ihtimali
+ * yüksek olanlara) kalır.
+ */
+export function needsListCheckExpr(now: Date) {
+  return {
+    $or: [
+      {
+        $and: [
+          { $not: [{ $ifNull: ["$featuresVerifiedAt", false] }] },
+          { $not: [{ $in: ["transmission", { $ifNull: ["$verifiedFeatures", []] }] }] },
+        ],
+      },
+      { $lt: [{ $ifNull: ["$lastVerifiedAt", new Date(0)] }, new Date(now.getTime() - LIST_STALE_MS)] },
+    ],
+  };
+}
+
+/** Ailelerdeki aktif ve liste sayfasında görülmesi gereken ilan sayılarını yeniler (bekçinin taranan sayfa durumu korunur). */
 export async function refreshListSweepPlan(now = new Date()): Promise<number> {
   const rows = await Car.aggregate<{ _id: { b: string; m: string; c?: string }; n: number; u: number }>([
     { $match: { sourceSite: "arabam", status: "active" } },
@@ -90,7 +107,7 @@ export async function refreshListSweepPlan(now = new Date()): Promise<number> {
       $group: {
         _id: { b: "$brand", m: "$model", c: "$vehicleClass" },
         n: { $sum: 1 },
-        u: { $sum: { $cond: [UNVERIFIED_GEAR_EXPR, 1, 0] } },
+        u: { $sum: { $cond: [needsListCheckExpr(now), 1, 0] } },
       },
     },
   ]).option({ maxTimeMS: 30000 });

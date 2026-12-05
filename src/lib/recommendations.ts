@@ -104,9 +104,62 @@ export async function getRecommendationsForUser(
 }
 
 /**
+ * Benzer ilan havuzu: en yeni bu kadar aday sıralanır. Eskiden 40'tı; popüler modellerde emsal penceresinde 120-310 ilan varken
+ * sayfa en fazla 12, mobil en fazla 40 gösterebiliyordu (5 Ara 2026). 300 adaylık dar sorgu 100-500 ms sürüyor.
+ */
+export const SIMILAR_POOL_LIMIT = 300;
+/** İlan sayfasında ilk açılışta gösterilen benzer ilan; "Daha fazlasını gör" her basışta bu kadar ekler. */
+export const SIMILAR_PAGE_SIZE = 24;
+
+type ScaleSource = Parameters<typeof toScaleCar>[0];
+type RankRow = ScaleSource & { _id: unknown; year: number; mileage?: number };
+/** Sıralama için gereken alanlar: tam kayıt (açıklama, fotoğraflar) yalnızca gösterilecek sayfa için okunur. */
+const RANK_FIELDS = "_id price year mileage damageFlag city model title features.engineSize features.fuelType features.transmission features.horsepower";
+
+export interface SimilarSubject {
+  brand: string;
+  model: string;
+  year?: number;
+  mileage?: number;
+  vehicleClass?: string;
+}
+
+/**
  * Benzer ilanlar: aynı marka ve model ailesi, yakın yıl (en fazla ±3, tercihen ±2) ve yakın kilometre. Fiyat burada emsal seçmez; eskiden
  * başlık eşleşmesi ve düşük ağırlıklı yıl farkı yüzünden 2025 modelin yanına 2001 modeller girebiliyordu. Kurallar lib/comparables.ts'te.
+ * Sıralı kimlik listesi döner: asıl benzer araçlar önce (aynı yıl, km, hasar, motor, yakıt ve vites: fiyat skalasının "tam"
+ * kademesi), geri kalanlar sonra; her grup kendi içinde yıl ve km yakınlığına göre.
  */
+export async function getSimilarCarIds(carId: string, subject: SimilarSubject, subjectDoc?: ScaleSource): Promise<string[]> {
+  const pool = (await Car.find({
+    ...PUBLIC_LISTING_FILTER,
+    ...similarQuery(subject),
+    _id: { $ne: carId },
+  })
+    .sort({ createdAt: -1 })
+    .limit(SIMILAR_POOL_LIMIT)
+    .select(RANK_FIELDS)
+    .lean()) as unknown as RankRow[];
+
+  const subjectScale = subjectDoc ? toScaleCar(subjectDoc) : null;
+  const subjectPackage = subjectScale ? packageKey(subjectScale) : null;
+  const isExact = (doc: RankRow) => Boolean(subjectScale && subjectPackage && matchesTier(SCALE_TIERS[0], subjectScale, subjectPackage, toScaleCar(doc)));
+  const exact = pool.filter(isExact);
+  const rest = pool.filter((doc) => !isExact(doc));
+  const near = { year: subject.year, mileage: subject.mileage };
+  return [...rankSimilar(exact, near, SIMILAR_POOL_LIMIT), ...rankSimilar(rest, near, SIMILAR_POOL_LIMIT)].map((doc) => String(doc._id));
+}
+
+/** Verilen sıradaki ilanları kart için okur (arada yayından kalkan atlanır). */
+export async function loadCarsInOrder(ids: string[]): Promise<CarType[]> {
+  if (ids.length === 0) return [];
+  const docs = (await Car.find({ ...PUBLIC_LISTING_FILTER, _id: { $in: ids } }).slice("images", 4).lean()) as unknown[];
+  const byId = new Map(docs.filter(isLeanCarDoc).map((doc) => [String(doc._id), doc]));
+  const ordered = ids.map((id) => byId.get(id)).filter((doc): doc is LeanCarDoc => Boolean(doc));
+  // Benzer ilan kartları piyasa ortalamalarını render etmez; gereksiz DB agregasyonunu atla
+  return attachMarketToCars(ordered, new Map());
+}
+
 export async function getSimilarCars(
   carId: string,
   brand: string,
@@ -118,33 +171,8 @@ export async function getSimilarCars(
   mileage?: number,
   _targetPrice?: number,
   vehicleClass?: string,
-  subjectDoc?: Parameters<typeof toScaleCar>[0]
+  subjectDoc?: ScaleSource
 ): Promise<CarType[]> {
-  const subject = { brand, model, year, mileage, vehicleClass };
-  const candidates = await Car.find({
-    ...PUBLIC_LISTING_FILTER,
-    ...similarQuery(subject),
-    _id: { $ne: carId },
-  })
-    .sort({ createdAt: -1 })
-    .limit(40)
-    .slice("images", 4)
-    .lean();
-
-  const pool = (candidates as unknown[]).filter(isLeanCarDoc) as LeanCarDoc[];
-  // Asıl benzer araçlar önce: aynı yıl, km, hasar, motor, yakıt ve vites (fiyat skalasının "tam" kademesi). Geri kalanlar
-  // onlardan sonra gelir; her grup kendi içinde yıl ve km yakınlığına göre sıralanır.
-  const subjectScale = subjectDoc ? toScaleCar(subjectDoc) : null;
-  const subjectPackage = subjectScale ? packageKey(subjectScale) : null;
-  const isExact = (doc: LeanCarDoc) =>
-    Boolean(subjectScale && subjectPackage && matchesTier(SCALE_TIERS[0], subjectScale, subjectPackage, toScaleCar(doc as Parameters<typeof toScaleCar>[0])));
-  const exact = pool.filter(isExact);
-  const rest = pool.filter((doc) => !isExact(doc));
-  const picked = [
-    ...rankSimilar(exact, { year, mileage }, limit),
-    ...rankSimilar(rest, { year, mileage }, limit),
-  ].slice(0, limit);
-
-  // Benzer ilan kartları piyasa ortalamalarını render etmez; gereksiz DB agregasyonunu atla
-  return attachMarketToCars(picked, new Map());
+  const ids = await getSimilarCarIds(carId, { brand, model, year, mileage, vehicleClass }, subjectDoc);
+  return loadCarsInOrder(ids.slice(0, limit));
 }

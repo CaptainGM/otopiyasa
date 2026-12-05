@@ -38,7 +38,7 @@ export interface DescriptionDamage {
 }
 
 /** Ayrıştırıcı sürümü: kurallar değişince artırılır, geri doldurma bu sürümden eski kayıtları yeniden hesaplar. */
-export const DESC_DAMAGE_VERSION = 1;
+export const DESC_DAMAGE_VERSION = 2;
 
 const NUMBER_WORDS: Record<string, number> = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10 };
 const NUM = String.raw`(\d{1,2}|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on)`;
@@ -143,7 +143,8 @@ function findStates(clause: string): StateHit[] {
   return hits.sort((a, b) => a.index - b.index);
 }
 
-const NEGATION = /\b(yok|yoktur|yoktu|bulunmamaktadir|bulunmuyor|bulunmaz|mevcut\s+degil\w*|olmayan|dahi\s+yok\w*|kesinlikle\s+yok\w*|yoktir)\b/;
+const NEGATION_WORDS = String.raw`yok|yoktur|yoktu|bulunmamaktadir|bulunmuyor|bulunmaz|mevcut\s+degil\w*|olmayan|dahi\s+yok\w*|kesinlikle\s+yok\w*|yoktir`;
+const NEGATION = new RegExp(String.raw`\b(${NEGATION_WORDS})\b`);
 const UNKNOWN = /(bilgi(m|miz)?\s+(yok|bulunma)|bilinmiyor|emin\s+degil|hatirl|kesin\s+bilgi|olabilir|tahmin|cikabilir)/;
 /**
  * "İşaretli olanlar haricinde hatasız boyasız", "bunun haricinde değişen ve boya yoktur": temiz beyanı yalnızca KALAN parçalar
@@ -152,6 +153,19 @@ const UNKNOWN = /(bilgi(m|miz)?\s+(yok|bulunma)|bilinmiyor|emin\s+degil|hatirl|k
  */
 const EXCEPTION_REF = /\b(haric\w*|disinda\w*|isaretl\w*|isaretlen\w*|sablon\w*)\b/;
 const POSITIVE = /\b(var|vardir|mevcut|mevcuttur|bulunmaktadir|bulunuyor|yapilmistir|yapildi|olup)\b/;
+/** Durum sözcüğünün hemen ardındaki olumsuzluk (aradaki "kesinlikle", "hiç", "işlemi" gibi dolgu sözcükleri dışında başka isim yok). */
+const IMMEDIATE_NEGATION = new RegExp(String.raw`^[\s,:;=-]*(?:(?:kesinlikle|kesin|hic|hicbir|islem\w*|parca\w*)[\s,:;=-]+)*(?:${NEGATION_WORDS}|degil\w*)\b`);
+
+/**
+ * Durum sözcüğü bir iddia mı ("boyalı", "boyanmış", "değişmiş", "lokal", "lokal boyalı")? Çıplak isimler ("boya", "lokal boya",
+ * "değişen") olumsuz listelerde de geçer ("boya veya değişen yoktur"); onlarda yakındaki olumsuzluk parçaya uygulanır.
+ */
+function isAssertedState(state: StateHit, clause: string): boolean {
+  const word = clause.slice(state.index, state.end).trim();
+  if (state.state === "Değişmiş") return word !== "degisen";
+  if (state.state === "Lokal Boyanmış") return !/boya$/.test(word);
+  return word !== "boya";
+}
 
 /** Bir "değiş" fiili kaporta değil de bakım parçası için mi (yağ, lastik, akü, kayış, cam, plaka, km…)? */
 const MECHANICAL = /(yag|filtre|lastik|aku|kayis|triger|balata|amortisor|rulman|salincak|rot\b|buji|cam\b|camlar|plaka|zincir|disli|debriyaj|baski|disk|egzoz|radyator|conta|takoz|sanziman|turbo|enjektor|pompa|kampana|fren|silecek|ampul|ekran|koltuk|doseme|kilometre|km\b|fiyat|kosul|renk|alt\s+takim|motor|mazot|akis|tesisat|kafa|kumanda|anahtar|sensor|teyp|jant|devirdaim|marsi?\b|sarj|kablo|hortum|kampanya|sahib|sahip|isim|is\b|isimiz|plan|sehir|adres|program|degisebilir|degiskenlik)/;
@@ -213,7 +227,6 @@ export function parseDescriptionDamage(description: string | null | undefined): 
     const parts = findParts(clause);
     const states = findStates(clause);
     if (parts.length > 0 && states.length > 0) {
-      const negated = NEGATION.test(clause);
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         // Parçadan sonraki ilk durum (araya başka parça girebilir: "kaput ve tavan boyalı"); yoksa hemen önündeki ("boyalı: kaput").
@@ -225,8 +238,12 @@ export function parseDescriptionDamage(description: string | null | undefined): 
         if (/haric|disinda/.test(between)) continue;
         // "değiş" fiili bakım parçası için olabilir: araya bakım sözcüğü girmişse sayılmaz
         if (state.state === "Değişmiş" && MECHANICAL.test(between)) continue;
-        // "kaput boyası yok" gibi olumsuz cümle: parça orijinal
-        if (negated && state.state !== "Orijinal" && NEGATION.test(clause.slice(state.end, state.end + 25))) {
+        // Olumsuz cümle: "kaput boya yok", "sağ çamurluk boyalı değil", "hiçbir parçasında boya veya değişen yoktur" → parça orijinal. Durum bir İDDİA ise
+        // ("boyalı", "değişmiş", "lokal") ve olumsuzluk hemen ardında değilse olumsuzluk araya giren isme aittir: "kaput lokal boyalı,
+        // başka işlem yok", "sol kapı boyalı değişen yok" (5 Ara 2026: bu cümlelerde parça orijinal sayılıp araç temiz görünüyordu).
+        const after = clause.slice(state.end, state.end + 40);
+        const negatedHere = IMMEDIATE_NEGATION.test(after) || (!isAssertedState(state, clause) && NEGATION.test(after.slice(0, 25)));
+        if (state.state !== "Orijinal" && negatedHere) {
           partStates.set(part.name, "Orijinal");
           continue;
         }

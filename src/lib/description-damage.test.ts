@@ -109,6 +109,25 @@ describe("parseDescriptionDamage — tuzaklar", () => {
     expect(parseDescriptionDamage("Sanal gösterge paneli, önceki sahibinde değişen multimedya ekranı boyalı değil").parts).toEqual([]);
     expect(parseDescriptionDamage("Sağ arka panel boyalı").parts).toEqual([{ name: "Sağ Arka Panel", state: "Boyanmış" }]);
   });
+
+  it("işlemli parçadan sonra gelen 'başka işlem yok', 'değişen yok' olumsuzluğunu parçaya uygulamaz", () => {
+    const summary = (text: string) => descriptionDamageSummary(parseDescriptionDamage(text));
+    expect(summary("Kaput lokal boyalı, başka işlem yok.")).toBe("1 lokal boyalı");
+    expect(summary("Sol ön kapı boyalı değişen yok tramer yok")).toBe("1 boyalı");
+    expect(summary("Sol ön kapı değişen sol ön çamurluk boyalı tramer: yok")).toBe("1 değişen, 1 boyalı");
+    expect(summary("Sağ arka kapı sürtmeden dolayı lokal boyalı değişen parça yok")).toBe("1 lokal boyalı");
+    expect(summary("Kaputu çatıdan buz düşmesi sebebiyle değişmiştir, büyük bir kazası yoktur")).toBe("1 değişen");
+  });
+
+  it("parça sayılan olumsuz listede ve doğrudan olumsuzlukta parçayı boyalı saymaz", () => {
+    const summary = (text: string) => descriptionDamageSummary(parseDescriptionDamage(text));
+    expect(summary("Kaporta, çamurluklar ve kapılar dahil hiçbir parçasında boya veya değişen yoktur")).toBeUndefined();
+    expect(summary("Ekspertiz durumu boya: tamponlar dahil yok / değişen: yok")).toBeUndefined();
+    expect(summary("Sol arka çamurlukta kuru çekiç var bir avuç, hasar boya değişen yok")).toBeUndefined();
+    expect(summary("Tavanda boya atması olmayan model")).toBeUndefined();
+    expect(parseDescriptionDamage("Kaput boya yok").parts).toEqual([]);
+    expect(parseDescriptionDamage("Sağ çamurluk boyalı değil").parts).toEqual([]);
+  });
 });
 
 describe("parseDescriptionDamage — tramer", () => {

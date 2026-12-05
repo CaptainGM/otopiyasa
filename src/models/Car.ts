@@ -1,5 +1,6 @@
 import mongoose, { Schema, models, model } from "mongoose";
 import { isPlausibleListingPrice, isPlausibleMileage } from "@/lib/price-plausibility";
+import { addDescDamageToUpdate, buildDescDamage } from "@/lib/damage-effective";
 
 const PricePointSchema = new Schema(
   {
@@ -243,6 +244,15 @@ CarSchema.pre("save", function (next) {
   if (this.isNew || this.isModified("mileage")) {
     this.mileageSuspect = !isPlausibleMileage(this.mileage, this.vehicleClass);
   }
+  // Açıklamadan hasar özeti (bkz. lib/damage-effective.ts): açıklamayı yazan her yol özeti de yazar. Özeti kendisi hesaplayan
+  // çağıran (saveListing) aynı kayıtta descDamage'i de değiştirdiği için dokunulmaz.
+  const description = typeof this.description === "string" ? this.description : "";
+  if (description && !this.isModified("descDamage")) {
+    if (this.isNew ? !(this as any).descDamage?.v : this.isModified("description")) {
+      (this as any).descDamage = buildDescDamage(description);
+      if (!this.isNew) this.set("market.fairAt", undefined);
+    }
+  }
   next();
 });
 CarSchema.pre(["updateOne", "updateMany", "findOneAndUpdate"], function (next) {
@@ -254,6 +264,7 @@ CarSchema.pre(["updateOne", "updateMany", "findOneAndUpdate"], function (next) {
   if (set && set.mileage !== undefined) {
     set.mileageSuspect = !isPlausibleMileage(Number(set.mileage), set.vehicleClass);
   }
+  addDescDamageToUpdate(update);
   next();
 });
 

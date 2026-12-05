@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDescDamage, descDamageOutdated, effectivePaintChange } from "./damage-effective";
+import { addDescDamageToUpdate, buildDescDamage, descDamageOutdated, effectivePaintChange } from "./damage-effective";
 import { DESC_DAMAGE_VERSION } from "./description-damage";
 
 describe("effectivePaintChange", () => {
@@ -49,5 +49,30 @@ describe("buildDescDamage", () => {
     expect(descDamageOutdated(undefined)).toBe(true);
     expect(descDamageOutdated({ v: DESC_DAMAGE_VERSION - 1 })).toBe(true);
     expect(descDamageOutdated({ v: DESC_DAMAGE_VERSION })).toBe(false);
+  });
+});
+
+describe("addDescDamageToUpdate", () => {
+  it("açıklamayı yazan güncellemeye özeti ekler ve adil değeri yeniden hesaplatır", () => {
+    const update: Record<string, any> = { $set: { description: "Sol ön kapı değişen, kaput boyalı.", detailCheckedAt: new Date() }, $unset: { detailCheckFailedAt: 1 } };
+    addDescDamageToUpdate(update);
+    expect(update.$set.descDamage).toMatchObject({ v: DESC_DAMAGE_VERSION, summary: "1 değişen, 1 boyalı" });
+    expect(update.$unset).toEqual({ detailCheckFailedAt: 1, "market.fairAt": 1 });
+  });
+
+  it("$set'siz düz güncellemede de özeti ekler", () => {
+    const update: Record<string, any> = { description: "Tamamı orijinal, boyasız değişensiz." };
+    addDescDamageToUpdate(update);
+    expect(update.descDamage).toMatchObject({ v: DESC_DAMAGE_VERSION, summary: "Tamamı orjinal" });
+  });
+
+  it("açıklama yazmayan ya da özeti kendisi veren güncellemeye dokunmaz", () => {
+    const priceOnly: Record<string, any> = { $set: { price: 1_000_000 } };
+    addDescDamageToUpdate(priceOnly);
+    expect(priceOnly).toEqual({ $set: { price: 1_000_000 } });
+    const explicit: Record<string, any> = { $set: { description: "Kaput boyalı.", descDamage: { v: DESC_DAMAGE_VERSION } } };
+    addDescDamageToUpdate(explicit);
+    expect(explicit).toEqual({ $set: { description: "Kaput boyalı.", descDamage: { v: DESC_DAMAGE_VERSION } } });
+    addDescDamageToUpdate(null);
   });
 });

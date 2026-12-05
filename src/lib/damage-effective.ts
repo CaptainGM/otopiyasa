@@ -40,3 +40,19 @@ export function buildDescDamage(description: string | null | undefined): DescDam
 export function descDamageOutdated(record: DescDamageRecord | null | undefined): boolean {
   return !record || record.v !== DESC_DAMAGE_VERSION;
 }
+
+/**
+ * Açıklamayı yazan sorgu güncellemesine açıklama özetini de ekler (Car modelinin updateOne/updateMany/findOneAndUpdate kancası).
+ * 5 Ara 2026: özet yalnızca saveListing'de hesaplanıyordu; Arabam detay tamamlama (ilan açılınca, G/D modları), kurumsal detay
+ * tamamlayıcı (VM) ve bakım betikleri açıklamayı yazıp özeti eski bırakıyordu. Aynı güncellemede özet açıkça verilmişse dokunulmaz.
+ * Etkin hasar değişmiş olabileceği için adil değer bir sonraki saatlik turda yeniden hesaplanır (market.fairAt silinir).
+ */
+export function addDescDamageToUpdate(update: Record<string, any> | null | undefined): void {
+  if (!update) return;
+  const set = (update.$set ?? update) as Record<string, any>;
+  if (typeof set.description !== "string" || !set.description || set.descDamage !== undefined) return;
+  set.descDamage = buildDescDamage(set.description);
+  if (update.$set && set["market.fairAt"] === undefined && set.market === undefined) {
+    update.$unset = { ...(update.$unset || {}), "market.fairAt": 1 };
+  }
+}

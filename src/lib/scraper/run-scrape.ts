@@ -193,6 +193,7 @@ export async function saveListing(
     const detailKept = isDetailSource(listing.sourceSite) && Boolean((existing as any).detailCheckedAt);
 
     const oldPrice = existing.price;
+    const descSummaryBefore = (existing as any).descDamage?.summary as string | undefined;
     // Ayrıştırma koruması: fiyat ancak makul bir değişimse kabul edilir (iki fiyatın yan yana okunması 905999885999 gibi
     // devasa değerler üretmişti). Reddedilen fiyat hem ilanı hem fiyat geçmişini değiştirmez.
     const priceAccepted =
@@ -313,6 +314,8 @@ export async function saveListing(
       // Açıklamadan hasar okuması eski sürümle yapılmış (ya da hiç yapılmamış): kayıt zaten yazılıyorken tazelenir.
       (existing as any).descDamage = buildDescDamage(existing.description);
     }
+    // Açıklamadaki hasar beyanı değiştiyse etkin hasar da değişir: adil değer ve fırsat bayrağı bir sonraki saatlik turda yenilenir.
+    if (existing.isModified("descDamage") && (existing as any).descDamage?.summary !== descSummaryBefore) existing.set("market.fairAt", undefined);
 
     // Galeri hiçbir zaman küçülmez: liste sayfası tek fotoğraf verirken ilan sayfasından gelen galeri korunur.
     if (hasImages(listing) && (listing.images as string[]).length >= (existing.images?.length ?? 0)) {

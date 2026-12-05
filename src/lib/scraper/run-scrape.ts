@@ -217,10 +217,13 @@ export async function saveListing(
     );
     // Hasar kaydı bayrağı ve boya/değişen özeti: eskiden yalnızca başka bir alan da değiştiyse yazılıyordu (bayrak), boya
     // özeti hiç güncellenmiyordu; kaynakta sonradan düzelen ya da eklenen kayıt sitede eski hâliyle kalıyordu.
-    // Bilinmeyen değer ("Belirtilmemiş") kayıtlı bilgiyi ezmez; detayı ilan sayfasından okunan ilanda detay kazanır.
-    const damageFlagChanged = listing.damageFlag !== undefined && !detailKept && Boolean(existing.damageFlag) !== listing.damageFlag;
+    // Bilinmeyen değer ("Belirtilmemiş") kayıtlı bilgiyi ezmez. Detay kaynaklarında (Otokoç, DOD, Otoplus, Carvak,
+    // Otomerkezi) liste verisinin bayrağı yer tutucudur (sabit false; enrichListing de boşu false yapar): hasar bilgisi
+    // yalnızca detay okuyucudan gelir, liste taraması onu tek başına değiştiremez.
+    const listOwnsDamage = !isDetailSource(listing.sourceSite);
+    const damageFlagChanged = listOwnsDamage && listing.damageFlag !== undefined && Boolean(existing.damageFlag) !== listing.damageFlag;
     const paintChanged = Boolean(
-      !detailKept &&
+      listOwnsDamage &&
       listing.paintChange &&
       !/belirtilmemi[şs]/i.test(listing.paintChange) &&
       listing.paintChange !== existing.paintChange

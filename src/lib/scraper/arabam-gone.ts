@@ -12,7 +12,30 @@ import type { VerifyListingResult } from "@/lib/scraper/verify-listing";
  *
  * Eskiden bu hata "engel" sayılıyordu: art arda engel molası 15 → 120 dk'ya çıkıp bekçiyi saatlerce durduruyordu.
  */
-export function arabamNavigationVerdict(message: string): VerifyListingResult {
+/**
+ * Arabam kaldırılan ilanı model sayfasına `?redirectAdvertId=<ilan no>` ile yönlendirir (301). Bu, döngünün ilk adımında
+ * görülür ve sitenin kendi "ilan yok" cevabıdır. 5 Ara 2026: bazı modellerde (ör. Hyundai Ioniq 6 Advance) Arabam'ın
+ * model sayfası kendi içinde döngüye giriyor (`hyundai-ioniq6-advance` ↔ `hyundai-ioniq6-advan_ce`); döngü hatası bu
+ * kanıtı gizlediği için 41 kaldırılmış ilan Ekim'den beri sıranın başında takılı kalıp bekçiye her açılışta "engel" molası
+ * verdiriyordu.
+ */
+export function removedByArabamRedirect(navigationUrls: readonly string[] | undefined): boolean {
+  return (navigationUrls || []).some((url) => {
+    try {
+      const parsed = new URL(url);
+      return /(^|\.)arabam\.com$/.test(parsed.hostname) && parsed.pathname.startsWith("/ikinci-el/") && /^\d+$/.test(parsed.searchParams.get("redirectAdvertId") || "");
+    } catch {
+      return false;
+    }
+  });
+}
+
+export const REMOVED_REDIRECT_REASON = "İlan kaldırılmış: Arabam ilanı model sayfasına yönlendiriyor (redirectAdvertId).";
+
+export function arabamNavigationVerdict(message: string, navigationUrls?: readonly string[]): VerifyListingResult {
+  if (removedByArabamRedirect(navigationUrls)) {
+    return { status: "gone", strong: true, reason: `${REMOVED_REDIRECT_REASON} Model sayfası Arabam'ın kendi tarafında döngüye giriyor.` };
+  }
   if (/ERR_TOO_MANY_REDIRECTS/.test(message)) {
     return {
       status: "gone",

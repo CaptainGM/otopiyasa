@@ -41,7 +41,7 @@ export async function waitForSlot(hostname: string) {
 
 export async function withRetry<T>(
   fn: () => Promise<T>,
-  options: { retries?: number; label?: string } = {}
+  options: { retries?: number; label?: string; shouldRetry?: (error: unknown) => boolean } = {}
 ): Promise<T> {
   const retries = options.retries ?? 2;
   let lastError: unknown;
@@ -51,6 +51,7 @@ export async function withRetry<T>(
       return await fn();
     } catch (error) {
       lastError = error;
+      if (options.shouldRetry && !options.shouldRetry(error)) break;
       if (attempt < retries) {
         const backoff = jitter(1000 * 2 ** attempt);
         // Nedeni de yazılır: "başarısız" tek başına zaman aşımı mı, yönlendirme döngüsü mü, ağ hatası mı ayırt ettirmiyordu.

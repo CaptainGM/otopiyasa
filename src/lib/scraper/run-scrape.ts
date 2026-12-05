@@ -49,6 +49,7 @@ import { normalizeCity } from "@/lib/normalize-city";
 import { verifiedCityUpdate } from "@/lib/scraper/city-merge";
 import { normalizeVehicleTransmission } from "@/lib/vehicle-attrs";
 import { isIncompleteRemoval, lacksGallery } from "@/lib/scraper/listing-quality";
+import { isDamagePartsUpgrade } from "@/lib/scraper/browser-scrape";
 import { ListingSource } from "@/types";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { invalidateMarketSegments, SEGMENT_TARGET_SAMPLE, selectSparseMarketSegments } from "@/lib/market-price";
@@ -209,11 +210,14 @@ export async function saveListing(
       listing.description.length > 20 &&
       shouldReplaceDetailDescription(existing.description, listing.description)
     );
+    // Eski 6 parçalı şemanın 13 parçaya tamamlanması (okuma düzeltmesi) kaydedilir ama "hasar değişti" sayılmaz.
+    const partsUpgrade = isDamagePartsUpgrade(existing.damageParts, listing.damageParts || []);
     const damageChanged = Boolean(
       listing.damageParts &&
       listing.damageParts.length > 0 &&
       listing.damageParts.length >= (existing.damageParts?.length ?? 0) &&
-      JSON.stringify(listing.damageParts) !== JSON.stringify(existing.damageParts)
+      JSON.stringify(listing.damageParts) !== JSON.stringify(existing.damageParts) &&
+      !partsUpgrade
     );
     // Hasar kaydı bayrağı ve boya/değişen özeti: eskiden yalnızca başka bir alan da değiştiyse yazılıyordu (bayrak), boya
     // özeti hiç güncellenmiyordu; kaynakta sonradan düzelen ya da eklenen kayıt sitede eski hâliyle kalıyordu.
@@ -254,7 +258,7 @@ export async function saveListing(
       : !(existing as any).vehicleClass;
 
     const hasAnyChange =
-      priceChanged || mileageChanged || descChanged || damageChanged || damageFlagChanged || paintChanged || imagesEnriched ||
+      priceChanged || mileageChanged || descChanged || damageChanged || partsUpgrade || damageFlagChanged || paintChanged || imagesEnriched ||
       statusReactivated || urlChanged || featuresChanged || needsVerifyFlag || classChanged || identityChanged;
     const anyChange = hasAnyChange || Boolean(nextCity);
 

@@ -5,7 +5,7 @@ import {
   isGeminiConfigured,
 } from "@/lib/gemini";
 import { checkPriceFloor, median, type ListingInput } from "@/lib/listing-validation";
-import { checkListingText } from "@/lib/content-filter";
+import { checkListingText, containsProfanity, mentionsCarConditionTerm } from "@/lib/content-filter";
 import { turkishSearchRegex, levenshtein } from "@/lib/utils";
 
 
@@ -83,7 +83,8 @@ export async function moderateNewListing(
   // 1. Katman: kural tabanlı içerik filtresi. Yapay zekadan bağımsız çalışır; Gemini yanıt
   // vermese de (anahtar yok, kota bitti, zaman aşımı) küfür/kapora/dış bağlantı geçemez.
   // Marka/model/şehir gibi serbest metin alanları da taranır: ilan başlığı bunlardan üretilir.
-  const textCheck = checkListingText([input.brand, input.model, input.city, input.district, input.color, input.description]);
+  const textFields = [input.brand, input.model, input.city, input.district, input.color, input.description].filter((v): v is string => Boolean(v));
+  const textCheck = checkListingText(textFields);
   if (!textCheck.ok) {
     return { status: "rejected", reason: textCheck.reason || "İlan içeriği yayın kurallarına uygun bulunmadı." };
   }
@@ -120,7 +121,11 @@ export async function moderateNewListing(
       city: input.city,
       description: input.description || "",
     });
-    if (ai && !ai.approved) {
+    // Yapay zeka "sürtük var", "kaput yamuk" gibi araç dilini hakaret sanıp reddederse: metinde böyle bir terim varsa ve
+    // kural tabanlı filtre (bkz. content-filter.ts "araç terimleri") küfür bulmadıysa ilan reddedilmez.
+    const text = textFields.join("\n");
+    const profanityFalseAlarm = ai?.category === "kufur" && mentionsCarConditionTerm(text) && !containsProfanity(text);
+    if (ai && !ai.approved && !profanityFalseAlarm) {
       return {
         status: "rejected",
         reason: ai.reason || "İlan içeriği yayın kurallarına uygun bulunmadı.",

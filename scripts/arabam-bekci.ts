@@ -133,6 +133,38 @@ async function browserEnvironmentLine(): Promise<string> {
   return bits.join(" | ");
 }
 
+/** Bekçinin çalıştırdığı kod bu yollarda; bunlardan birini değiştiren yeni commit gelince süreç kendini yeniler. */
+const CODE_PATHS = ["scripts/", "src/lib/", "src/models/", "package.json"];
+
+function gitHead(): string | null {
+  try {
+    return child_process.execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bekçi günlerce açık kalıyor ve kodunu yalnızca başlarken okuyor: düzeltmeler elle yeniden başlatılana kadar devreye
+ * girmiyordu (5 Ara 2026: "Kaynakta kontrol et" kuyruğu eski kopya yüzünden işlenmedi). Yeni commit bekçinin kodunu
+ * değiştirdiyse yeni sürümün kısa adını döndürür.
+ */
+function codeUpdatedSince(startHead: string | null, seen: { head: string | null }): string | null {
+  if (!startHead) return null;
+  const head = gitHead();
+  if (!head || head === seen.head) return null;
+  seen.head = head;
+  try {
+    const files = child_process
+      .execSync(`git diff --name-only ${startHead} ${head}`, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split(/\s+/)
+      .filter(Boolean);
+    return files.some((file) => CODE_PATHS.some((prefix) => file.startsWith(prefix))) ? head.slice(0, 7) : null;
+  } catch {
+    return null;
+  }
+}
+
 function releaseLock() {
   try {
     const existing = JSON.parse(fs.readFileSync(LOCK_FILE, "utf8")) as { pid?: number };
@@ -150,7 +182,7 @@ async function main() {
   }
   const { connectDB } = await import("@/lib/mongodb");
   const { Car } = await import("@/models/Car");
-  const { recordWatcherBatch, recordWatcherDiscovery, recordWatcherListSweep, updateWatcherState } = await import("@/models/HomeWatcher");
+  const { recordWatcherBatch, recordWatcherDiscovery, recordWatcherListSweep, updateWatcherState, WATCHER_VERIFY_CAPABILITY } = await import("@/models/HomeWatcher");
   const os = await import("node:os");
 
   // Yönetim ekranı için kalp atışı: durum, ne yaptığı, son satırlar. Dakikada bir ve her olayda yazılır.
@@ -168,6 +200,7 @@ async function main() {
           host: os.hostname(),
           startedAt,
           recentLogs: recentLines,
+          capabilities: [WATCHER_VERIFY_CAPABILITY],
           ...beat,
           ...extra,
         })
@@ -223,6 +256,9 @@ async function main() {
   log(`Arabam bekçisi başladı (parti ${batchSize} ilan, ${initialPacing.isWeekend ? "hafta sonu 10-14" : "hafta içi 8-11.5"} sn dinamik aralık).`);
   await setBeat("running", "Başladı", baseGap);
   log(`  tarayıcı ortamı: ${await browserEnvironmentLine()}`);
+  const startHead = gitHead();
+  const seenHead = { head: startHead };
+  log(`  sürüm: ${startHead ? startHead.slice(0, 7) : "git okunamadı (yeni sürümde kendini yenileme kapalı)"}`);
   // Uzun beklemelerde (engel molası, sırada ilan yok) de "yaşıyorum" sinyali gitsin.
   const timer = setInterval(() => void heartbeat(), 60 * 1000);
   timer.unref();
@@ -250,6 +286,35 @@ async function main() {
     Promise.race([heartbeat(), sleep(3000)]).finally(() => process.exit(1));
   }, 60 * 1000);
   watchdog.unref();
+
+  // YÖNETİCİ İSTEKLERİ: ilan sayfasındaki "Kaynakta kontrol et" kuyruğa yazılır (web sunucusu yurtdışında, Arabam'ı açamıyor).
+  // Toplu kontrolün partisi dakikalar sürdüğü için istek ayrı bir döngüde 3 sn'de bir alınır; molada da cevap verilir
+  // (tek sayfa engeli uzatmaz, yöneticiye de "engel var" bilgisi hemen döner).
+  const { claimVerifyRequest, runVerifyRequest, verifyOutcomeLabel } = await import("@/lib/scraper/verify-request");
+  let requestBusy = false;
+  const requestTimer = setInterval(async () => {
+    if (requestBusy) return;
+    requestBusy = true;
+    let handledRequest = false;
+    try {
+      await connectDB();
+      for (let i = 0; i < 3; i++) {
+        const request = await claimVerifyRequest();
+        if (!request) break;
+        const started = Date.now();
+        const { title, result } = await runVerifyRequest(request);
+        log(`  yönetici isteği: ${title.slice(0, 60)} → ${verifyOutcomeLabel(result)} (${((Date.now() - started) / 1000).toFixed(1)} sn)`);
+        handledRequest = true;
+      }
+      // Molada açılan tarayıcı molanın sonuna kadar boşuna bellek tutmasın.
+      if (handledRequest && Date.now() < quietUntil) await closeSharedBrowser().catch(() => {});
+    } catch (err) {
+      log(`  yönetici isteği işlenemedi: ${err instanceof Error ? err.message : err}`);
+    } finally {
+      requestBusy = false;
+    }
+  }, 3000);
+  requestTimer.unref();
 
   // Önceki kopya engel döngüsü yüzünden kendini yeniledi mi? Molası bitmeden Arabam'a gidilmez ("ısrar edilmez").
   let blockedPauses = 0;
@@ -285,6 +350,19 @@ async function main() {
       if (manualLogged) {
         log("Elle tarama bitti, bekçi devam ediyor.");
         manualLogged = false;
+      }
+      const update = singleRound ? null : codeUpdatedSince(startHead, seenHead);
+      if (update) {
+        log(`Yeni sürüm (${update}) bekçinin kodunu değiştirdi; süreç yenileniyor, 1 dk sonra yeni sürümle devam edecek.`);
+        while (requestBusy) await sleep(500);
+        await closeSharedBrowser().catch(() => {});
+        clearInterval(watchdog);
+        clearInterval(requestTimer);
+        releaseLock();
+        beat = { ...beat, status: "running", phase: `Yeni sürüme (${update}) geçiliyor` };
+        await Promise.race([heartbeat(), sleep(3000)]);
+        // 1: başlatıcı (arabam-bekci-gizli.vbs) 1 dk sonra yeni kodla başlatır.
+        process.exit(1);
       }
       await connectDB();
       if (day !== new Date().toDateString()) {
@@ -487,7 +565,9 @@ async function main() {
         process.exit(1);
       }
       if (plan.sleepMinutes > 0) {
-        await closeSharedBrowser(); // molada tarayıcı boşuna bellek tutmasın
+        // Molada tarayıcı boşuna bellek tutmasın; yönetici isteği sürüyorsa onun bitmesi beklenir (yarıda kesilmesin).
+        while (requestBusy) await sleep(500);
+        await closeSharedBrowser();
         const until = new Date(Date.now() + plan.sleepMinutes * 60 * 1000);
         const untilText = until.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
         const reasonText =

@@ -1,3 +1,4 @@
+import { buildDescDamage, descDamageOutdated } from "@/lib/damage-effective";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
@@ -307,6 +308,10 @@ export async function saveListing(
       shouldReplaceDetailDescription(existing.description, listing.description)
     ) {
       existing.description = listing.description;
+      (existing as any).descDamage = buildDescDamage(listing.description);
+    } else if (existing.description && descDamageOutdated((existing as any).descDamage)) {
+      // Açıklamadan hasar okuması eski sürümle yapılmış (ya da hiç yapılmamış): kayıt zaten yazılıyorken tazelenir.
+      (existing as any).descDamage = buildDescDamage(existing.description);
     }
 
     // Galeri hiçbir zaman küçülmez: liste sayfası tek fotoğraf verirken ilan sayfasından gelen galeri korunur.
@@ -456,6 +461,8 @@ export async function saveListing(
       featuresVerifiedAt: (listing.confirmedFeatures?.length ?? 0) > 0 ? now : undefined,
       verifiedFeatures: listing.confirmedFeatures?.length ? listing.confirmedFeatures : undefined,
       vehicleClass,
+      // Açıklamadaki "2 boyalı, 1 değişen", "tramer 7 bin" beyanı (kaynak şeması boşsa etkin hasar buradan gelir).
+      descDamage: buildDescDamage(toCreate.description),
     });
     // Adil değer hemen hesaplanır: kart saatlik tura kadar "veri az" demesin (emsal varsa). Arka planda; tarama beklemez.
     void computeListingFair(created._id).catch(() => {});

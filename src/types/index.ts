@@ -50,6 +50,14 @@ export interface EquipmentCategory {
   items: EquipmentItem[];
 }
 
+/** Car.descDamage: açıklamadan okunan boya/değişen özeti ("1 değişen, 2 boyalı", "Tamamı orjinal") ve tramer tutarı. */
+export interface DescDamageRecord {
+  v?: number;
+  summary?: string;
+  tramer?: number;
+  evidence?: string[];
+}
+
 export interface Car {
   _id: string;
   title: string;
@@ -73,7 +81,9 @@ export interface Car {
   listingDate?: string; 
   sellerType?: string; 
   paintChange?: string;
- 
+  /** Açıklamadan okunan hasar özeti (bkz. lib/description-damage.ts, lib/damage-effective.ts). */
+  descDamage?: DescDamageRecord;
+
   damageParts?: { name: string; state: string }[];
 
   ownerId?: string;

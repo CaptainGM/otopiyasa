@@ -1,4 +1,5 @@
 import { Car } from "@/models/Car";
+import { effectivePaintChange } from "@/lib/damage-effective";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { normalizeTransmission } from "@/lib/vehicle-attrs";
 import { normalizeFuelType } from "@/lib/normalize-fuel";
@@ -272,6 +273,7 @@ interface TrainingDoc {
   city?: string | null;
   damageFlag?: boolean;
   paintChange?: string;
+  descDamage?: { summary?: string } | null;
   features?: {
     engineSize?: number;
     horsepower?: number;
@@ -357,7 +359,7 @@ async function loadTrainingRows(
 ): Promise<TrainingRow[]> {
   const query = Car.find({ ...filter, ...UNMODERATED_EXCLUDED, ...NOT_SUSPECT })
     .sort({ updatedAt: -1 })
-    .select("year mileage price city damageFlag paintChange features")
+    .select("year mileage price city damageFlag paintChange descDamage.summary features")
     .limit(limit);
   if (filter.status !== undefined && typeof filter.brand === "object" && filter.brand !== null) query.hint(BRAND_INDEX_HINT);
   const docs = uniqueListings(await query.lean<TrainingDoc[]>());
@@ -369,7 +371,7 @@ async function loadTrainingRows(
       mileage: d.mileage,
       price: d.price,
       damaged: d.damageFlag ? 1 : 0,
-      painted: derivePainted(d.paintChange),
+      painted: derivePainted(effectivePaintChange(d).paintChange),
       engineSize: d.features?.engineSize ?? null,
       horsepower: d.features?.horsepower ?? null,
       automatic: gearIndicator(d.features?.transmission),
@@ -429,7 +431,7 @@ async function loadArchivedRows(identity: Record<string, unknown>, limit: number
   })
     // Sıralama yaşın kullandığı tarihle aynı: önce arşiv tarihi olanlar (yeniden eskiye), sonra tarihsizler (oluşturulmaya göre).
     .sort({ removedAt: -1, createdAt: -1 })
-    .select("year mileage price city damageFlag paintChange features removedAt createdAt")
+    .select("year mileage price city damageFlag paintChange descDamage.summary features removedAt createdAt")
     .limit(limit);
   // Marka filtresi varken planlayıcı updatedAt sıralama indeksini seçip nadir markada (3 kayıt) 28 bin arşiv kaydını tek tek
   // tarıyordu (2,4 sn); marka+model indeksi regex'i anahtarlar üzerinde süzer.
@@ -445,7 +447,7 @@ async function loadArchivedRows(identity: Record<string, unknown>, limit: number
       mileage: d.mileage,
       price: d.price,
       damaged: d.damageFlag ? 1 : 0,
-      painted: derivePainted(d.paintChange),
+      painted: derivePainted(effectivePaintChange(d).paintChange),
       engineSize: d.features?.engineSize ?? null,
       horsepower: d.features?.horsepower ?? null,
       automatic: gearIndicator(d.features?.transmission),

@@ -152,6 +152,16 @@ const CarSchema = new Schema(
      */
     verifyPriorityAt: { type: Date, default: undefined },
     /**
+     * Açıklamadan okunan boya/değişen/tramer (bkz. lib/description-damage.ts). Kaynak şeması boşsa ya da satıcı işaretlemeden
+     * "Tamamı orjinal" bırakmışsa etkin hasar bu özetten gelir (lib/damage-effective.ts). v: ayrıştırıcı sürümü, eskiyse yeniden hesaplanır.
+     */
+    descDamage: {
+      v: { type: Number, default: undefined },
+      summary: { type: String, default: undefined },
+      tramer: { type: Number, default: undefined },
+      evidence: { type: [String], default: undefined },
+    },
+    /**
      * Segmentin piyasa ortalaması (saatlik anlık görüntü, bkz. lib/market-snapshot.ts): kartlardaki ucuz/adil/pahalı
      * göstergesi her istekte hesaplanmasın diye. scope "family": aynı yılın tüm donanımları birlikte sayıldı.
      */

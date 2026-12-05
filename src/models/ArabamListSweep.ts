@@ -9,7 +9,7 @@ export interface ArabamListSweepDoc {
   key: string;
   brand: string;
   model: string;
-  /** Doğrulanmamış (vitesi tahmin) aktif ilanımız sayısı, plan anında. */
+  /** Liste sayfasında görülmesi gereken aktif ilanımız (vitesi doğrulanmamış ya da 7+ gündür canlı teyit edilmemiş), plan anında. */
   unverified: number;
   /** Ailedeki tüm aktif ilanlarımız, plan anında. */
   ours: number;

@@ -511,7 +511,7 @@ async function main() {
         let matched = 0;
         let corrected = 0;
         while (listCreditMs >= state.gapSeconds * 1000 && requests < 12) {
-          await setBeat("running", "Model liste sayfaları taranıyor (vites/yakıt/fiyat doğrulama)", state.gapSeconds);
+          await setBeat("running", "Model liste sayfaları taranıyor (canlılık/vites/fiyat doğrulama)", state.gapSeconds);
           const stepStarted = Date.now();
           const step = await runListSweepStep();
           listCreditMs = Math.max(0, listCreditMs - Math.max(1, Date.now() - stepStarted));

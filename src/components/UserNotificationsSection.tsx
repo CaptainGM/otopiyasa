@@ -21,6 +21,7 @@ const TYPE_BADGE: Record<string, { label: string; bg: string; text: string }> = 
   business: { label: "İşletme", bg: "bg-blue-500/15 border-blue-500/30", text: "text-blue-300" },
   report: { label: "Şikayet", bg: "bg-rose-500/15 border-rose-500/30", text: "text-rose-300" },
   system: { label: "Sistem", bg: "bg-slate-700/50 border-slate-600", text: "text-slate-300" },
+  radar: { label: "Radar", bg: "bg-amber-500/15 border-amber-500/30", text: "text-amber-300" },
 };
 
 export function UserNotificationsSection() {

@@ -193,6 +193,7 @@ export async function POST(request: Request) {
       await createNotification({
         userId: authUser.userId,
         type: "listing",
+        push: true,
         title: "İlanın yayınlandı",
         body: car.title,
         link: `/cars/${car._id.toString()}`,
@@ -211,6 +212,7 @@ export async function POST(request: Request) {
       await createNotification({
         userId: authUser.userId,
         type: "listing",
+        push: true,
         title: "İlanın yayınlanamadı",
         body: outcome.reason,
         link: "/profile",

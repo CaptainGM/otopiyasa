@@ -45,6 +45,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     await createNotification({
       userId: user._id.toString(),
       type: "report",
+      push: true,
       title: "Sohbet erişimin geçici olarak durduruldu",
       body:
         `Bir şikayet incelemesi sonrası ${days} gün boyunca teklif sohbetlerinde mesaj gönderemeyeceksin.` +
@@ -61,6 +62,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   await createNotification({
     userId: user._id.toString(),
     type: "report",
+    push: true,
     title: "Davranış uyarısı",
     body: "Bir şikayet incelendi. Lütfen sohbetlerde platform kurallarına dikkat et.",
     link: "/offers",

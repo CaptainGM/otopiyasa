@@ -24,7 +24,7 @@ interface StatusData {
   checkedAt: string;
 }
 
-const GROUP_ORDER = ["Veri toplama", "Site özellikleri", "Hesap", "Denetim"];
+const GROUP_ORDER = ["Veri toplama", "Bildirimler", "Site özellikleri", "Hesap", "Denetim"];
 
 function Mark({ ok, checking = false }: { ok: boolean; checking?: boolean }) {
   if (checking) {

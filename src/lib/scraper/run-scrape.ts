@@ -49,6 +49,7 @@ import { normalizeCity } from "@/lib/normalize-city";
 import { verifiedCityUpdate } from "@/lib/scraper/city-merge";
 import { normalizeVehicleTransmission } from "@/lib/vehicle-attrs";
 import { isIncompleteRemoval, lacksGallery } from "@/lib/scraper/listing-quality";
+import { isDamagePartsUpgrade } from "@/lib/scraper/browser-scrape";
 import { ListingSource } from "@/types";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { invalidateMarketSegments, SEGMENT_TARGET_SAMPLE, selectSparseMarketSegments } from "@/lib/market-price";
@@ -209,11 +210,27 @@ export async function saveListing(
       listing.description.length > 20 &&
       shouldReplaceDetailDescription(existing.description, listing.description)
     );
+    // Eski 6 parçalı şemanın 13 parçaya tamamlanması (okuma düzeltmesi) kaydedilir ama "hasar değişti" sayılmaz.
+    const partsUpgrade = isDamagePartsUpgrade(existing.damageParts, listing.damageParts || []);
     const damageChanged = Boolean(
       listing.damageParts &&
       listing.damageParts.length > 0 &&
       listing.damageParts.length >= (existing.damageParts?.length ?? 0) &&
-      JSON.stringify(listing.damageParts) !== JSON.stringify(existing.damageParts)
+      JSON.stringify(listing.damageParts) !== JSON.stringify(existing.damageParts) &&
+      !partsUpgrade
+    );
+    // Hasar kaydı bayrağı ve boya/değişen özeti: eskiden yalnızca başka bir alan da değiştiyse yazılıyordu (bayrak), boya
+    // özeti hiç güncellenmiyordu; kaynakta sonradan düzelen ya da eklenen kayıt sitede eski hâliyle kalıyordu.
+    // Bilinmeyen değer ("Belirtilmemiş") kayıtlı bilgiyi ezmez. Detay kaynaklarında (Otokoç, DOD, Otoplus, Carvak,
+    // Otomerkezi) liste verisinin bayrağı yer tutucudur (sabit false; enrichListing de boşu false yapar): hasar bilgisi
+    // yalnızca detay okuyucudan gelir, liste taraması onu tek başına değiştiremez.
+    const listOwnsDamage = !isDetailSource(listing.sourceSite);
+    const damageFlagChanged = listOwnsDamage && listing.damageFlag !== undefined && Boolean(existing.damageFlag) !== listing.damageFlag;
+    const paintChanged = Boolean(
+      listOwnsDamage &&
+      listing.paintChange &&
+      !/belirtilmemi[şs]/i.test(listing.paintChange) &&
+      listing.paintChange !== existing.paintChange
     );
     const imagesEnriched = Boolean(
       hasImages(listing) &&
@@ -241,8 +258,8 @@ export async function saveListing(
       : !(existing as any).vehicleClass;
 
     const hasAnyChange =
-      priceChanged || mileageChanged || descChanged || damageChanged || imagesEnriched || statusReactivated || urlChanged ||
-      featuresChanged || needsVerifyFlag || classChanged || identityChanged;
+      priceChanged || mileageChanged || descChanged || damageChanged || partsUpgrade || damageFlagChanged || paintChanged || imagesEnriched ||
+      statusReactivated || urlChanged || featuresChanged || needsVerifyFlag || classChanged || identityChanged;
     const anyChange = hasAnyChange || Boolean(nextCity);
 
     // GERÇEKTE HİÇBİR ŞEY DEĞİŞMEDİYSE içerik yazılmaz (updatedAt oynamaz);
@@ -298,6 +315,9 @@ export async function saveListing(
       existing.imageUrl = listing.imageUrl || (listing.images as string[])[0];
     }
     if (listing.damageFlag !== undefined && !detailKept) existing.damageFlag = listing.damageFlag;
+    if (paintChanged) existing.paintChange = listing.paintChange;
+    // Hasar durumu değiştiyse adil değer ve fırsat bayrağı 24 saati beklemeden bir sonraki saatlik turda yeniden hesaplanır.
+    if (damageFlagChanged || paintChanged) existing.set("market.fairAt", undefined);
 
     if (
       listing.damageParts &&
@@ -346,11 +366,12 @@ export async function saveListing(
       (existing as any).verifyPriorityAt = undefined;
     }
 
-    if (descChanged || mileageChanged || damageChanged || imagesEnriched) {
+    const damageInfoChanged = damageChanged || damageFlagChanged || paintChanged;
+    if (descChanged || mileageChanged || damageInfoChanged || imagesEnriched) {
       const changedParts: string[] = [];
       if (descChanged) changedParts.push("Açıklama");
       if (mileageChanged) changedParts.push("Kilometre");
-      if (damageChanged) changedParts.push("Hasar/Ekspertiz");
+      if (damageInfoChanged) changedParts.push("Hasar/Ekspertiz");
       if (imagesEnriched) changedParts.push("Fotoğraflar");
 
       (existing as any).lastDetailChange = {

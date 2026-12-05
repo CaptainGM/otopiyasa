@@ -5,6 +5,7 @@ import { derivePainted, predictPrice, withPredictionMemo, type Condition } from 
 import { DEAL_MAX_MILEAGE, DEAL_MIN_YEAR, SUSPICIOUS_DISCOUNT } from "@/lib/deals";
 import { MIN_MARKET_COMPARABLES } from "@/lib/market-position";
 import { parseDamageReport } from "@/lib/damage-report";
+import { assertsHeavyDamage } from "@/lib/heavy-damage-text";
 
 /**
  * ADİL PİYASA DEĞERİ: her ilan için ilan sayfasındaki fiyat analiziyle AYNI hesap (predictPrice: model yılı, km,
@@ -24,8 +25,11 @@ const STALE_MS = 24 * 60 * 60 * 1000;
  * kartlarda "PİYASA VERİSİ AZ" yazıyordu (13 Ekim 2026: aktif ilanların %24,6'sı; bunların %95'i bugünkü mantıkla hesaplanabiliyordu).
  * Sürüm 3 (14 Ekim 2026): arşiv yaşı, arşiv tarihi olmayan eski kayıtlarda güncelleme tarihi yerine oluşturulma tarihinden sayılır
  * (bkz. archiveAgeDays); bu kayıtların ağırlığı önceden hep tam (1,0) kalıyordu.
+ * Sürüm 4 (5 Aralık 2026): ilan kendi adil değerinin eğitiminden, emsallerinden ve emsal sayısından çıkarılır (predictPrice
+ * excludeId). Az satırlı pakette regresyon ilanın fiyatını ezberliyor, adil değer fiyata yapışıyordu; canlı sistem artık
+ * literatür çalışmasındaki birini-dışarıda-bırak (LOO) ölçümüyle aynı biçimde hesaplıyor.
  */
-export const FAIR_LOGIC_VERSION = 3;
+export const FAIR_LOGIC_VERSION = 4;
 
 /**
  * Fırsat bandı: adil değerin %10–%40 altı (üst sınır SUSPICIOUS_DISCOUNT, bkz. deals.ts). Adil değer tahmini olduğu için
@@ -39,14 +43,6 @@ export const DEAL_MIN_PRICE = 500_000;
 /** Fırsat şeridinde gösterilmeyen araç sınıfları: motosiklet ve karavan fiyat kıyasına uygun değil. */
 const DEAL_EXCLUDED_CLASSES = new Set(["motosiklet", "karavan"]);
 
-// Büyük harfli başlıklar ("PERTLİ", "AĞIR HASARLI") da yakalansın: Türkçe küçük harfe çevrilip ı→i yapılır
-// (JavaScript'in büyük/küçük harf duyarsız araması İ ile i'yi eşlemiyor).
-const trFold = (text: string) => text.toLocaleLowerCase("tr").replace(/ı/g, "i");
-const HEAVY_DAMAGE = new RegExp(
-  ["ağır hasar", "pert kayıt", "pertli", "tam ziyan", "çekme belge", "hurda belge", "ihale", "airbag aç", "airbag değiş", "hava yastığı aç", "hava yastığı değiş", "şase hasar", "taksi çıkma"]
-    .map(trFold)
-    .join("|")
-);
 
 export function conditionOf(car: { damageFlag?: boolean; paintChange?: string }): Condition {
   if (car.damageFlag) return "damaged";
@@ -93,7 +89,8 @@ export function isDealCandidate(car: DealInput, disc: number, fairN: number): bo
     if (affectedPartsCount > 4) return false;
   }
 
-  return !HEAVY_DAMAGE.test(trFold(`${car.title ?? ""} ${car.description ?? ""} ${car.paintChange ?? ""}`));
+  // Ağır hasar/pert/çekme belgesi beyanı; "ağır hasar kaydı yoktur" gibi olumsuz cümleler sayılmaz (bkz. heavy-damage-text.ts).
+  return !assertsHeavyDamage(`${car.title ?? ""}. ${car.description ?? ""}. ${car.paintChange ?? ""}`);
 }
 
 /** Bir ilanın adil değer alanları ($set için). Emsal yetersizse null. */
@@ -159,6 +156,7 @@ export async function computeListingFair(carId: unknown): Promise<boolean> {
     modelFromDb: true,
     vehicleClass: car.vehicleClass || "otomobil",
     features: car.features ?? undefined,
+    excludeId: String(carId),
   });
   const fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
   if (fields) {
@@ -240,6 +238,7 @@ export async function refreshFairValues(limit = 8000): Promise<{ scanned: number
             modelFromDb: true,
             vehicleClass: car.vehicleClass || "otomobil",
             features: car.features ?? undefined,
+            excludeId: String(car._id),
           });
           fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
         } catch {
@@ -349,13 +348,15 @@ export async function liveFairValue(car: LiveFairInput) {
   let prediction: import("./price-prediction").PricePrediction;
   try {
     prediction = await cached(
-      `predict:${car.brand}|${car.model}|${car.year}|${Math.round(car.mileage / 20000)}|${condition}|${(car.title ?? "").slice(0, 30)}|${car.features?.engineSize ?? ""}|${car.features?.horsepower ?? ""}|${car.features?.transmission ?? ""}|${car.features?.fuelType ?? ""}`,
+      // İlan kendi tahmininden çıkarıldığı için sonuç ilana özeldir: anahtar ilan kimliğini içerir.
+      `predict:${String(car._id)}|${car.brand}|${car.model}|${car.year}|${Math.round(car.mileage / 20000)}|${condition}|${(car.title ?? "").slice(0, 30)}|${car.features?.engineSize ?? ""}|${car.features?.horsepower ?? ""}|${car.features?.transmission ?? ""}|${car.features?.fuelType ?? ""}`,
       CACHE_TTL.medium,
       () =>
         Promise.race([
           predictPrice(car.brand, car.model, car.year, car.mileage, condition, car.title, {
             vehicleClass: car.vehicleClass || "otomobil",
             features: car.features ?? undefined,
+            excludeId: String(car._id),
           }),
           new Promise<import("./price-prediction").PricePrediction>((_, reject) =>
             setTimeout(() => reject(new Error("predict timeout")), 1500)

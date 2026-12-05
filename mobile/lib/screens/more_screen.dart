@@ -8,6 +8,7 @@ import 'package:otopiyasa/screens/nearby_screen.dart';
 import 'package:otopiyasa/screens/notifications_screen.dart';
 import 'package:otopiyasa/screens/offers_screen.dart';
 import 'package:otopiyasa/screens/profile_screen.dart';
+import 'package:otopiyasa/screens/radar_screen.dart';
 import 'package:otopiyasa/screens/sell_screen.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/data_saver.dart';
@@ -104,6 +105,12 @@ class MoreScreen extends StatelessWidget {
                 _Section('İlanlar'),
                 _Panel(
                   child: Column(children: [
+                    _Row(
+                      icon: Icons.radar,
+                      title: 'Radar',
+                      subtitle: 'Aradığın araç ilana düşünce bildirim',
+                      onTap: () => _push(context, const RadarScreen()),
+                    ),
                     _Row(icon: Icons.local_offer_outlined, title: 'Tekliflerim', onTap: () => _push(context, const OffersScreen())),
                     _Row(icon: Icons.list_alt, title: 'İlanlarım', onTap: () => _push(context, const MyListingsScreen())),
                     _Row(icon: Icons.add_box_outlined, title: 'İlan ver', onTap: () => _push(context, const SellScreen()), last: true),

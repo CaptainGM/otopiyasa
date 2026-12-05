@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:otopiyasa/models/account.dart';
 import 'package:otopiyasa/screens/admin_screen.dart';
 import 'package:otopiyasa/screens/devices_screen.dart';
+import 'package:otopiyasa/screens/radar_screen.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/update_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/widgets/avatar_picker_sheet.dart';
 import 'package:otopiyasa/widgets/user_avatar.dart';
 
-/// PROFİL — hesap bilgisi, şifre değiştirme ve kayıtlı aramalar (fiyat alarmı).
+/// PROFİL — hesap bilgisi, şifre değiştirme, e-posta, işletme başvurusu.
 ///
-/// Web'deki `/profile` + `/subscriptions` sayfalarının birleşimi; mobilde iki
-/// ayrı ekran yerine tek yerde toplandı çünkü ikisi de kısa.
+/// Kayıtlı aramalar (fiyat alarmı) radara taşındı (bkz. radar_screen.dart); burada yalnızca bağlantısı var.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -23,16 +22,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _api = ApiService();
   final _current = TextEditingController();
   final _next = TextEditingController();
-  final _searchBrand = TextEditingController();
-  final _searchModel = TextEditingController();
-  final _searchMaxPrice = TextEditingController();
-  final _searchTargetAvg = TextEditingController();
   final _businessName = TextEditingController();
   final _businessPhone = TextEditingController();
   final _newEmail = TextEditingController();
   final _emailCode = TextEditingController();
 
-  late Future<List<SavedSearch>> _searches;
   bool _busy = false;
   bool _businessBusy = false;
   bool _emailBusy = false;
@@ -44,7 +38,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _searches = _api.fetchSubscriptions().catchError((_) => <SavedSearch>[]);
     // businessStatus login anında gelmemiş olabilir — profil açılışında tazele.
     _api.me().then((user) {
       if (user != null && mounted) setState(() => _api.currentUser = user);
@@ -56,10 +49,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     for (final c in [
       _current,
       _next,
-      _searchBrand,
-      _searchModel,
-      _searchMaxPrice,
-      _searchTargetAvg,
       _businessName,
       _businessPhone,
       _newEmail,
@@ -73,10 +62,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  void _reloadSearches() {
-    setState(() => _searches = _api.fetchSubscriptions().catchError((_) => <SavedSearch>[]));
   }
 
   Future<void> _editAvatar() async {
@@ -109,40 +94,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _toast('Şifren güncellendi');
     } catch (e) {
       // Sunucu şifre politikasını da burada bildiriyor (8+ karakter, büyük/küçük…)
-      _toast(e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _addSearch() async {
-    final brand = _searchBrand.text.trim();
-    final email = _api.currentUser?['email']?.toString() ?? '';
-    final targetAvg = int.tryParse(_searchTargetAvg.text.replaceAll(RegExp(r'\D'), ''));
-    if (brand.isEmpty) {
-      _toast('Marka gir');
-      return;
-    }
-    if (targetAvg != null && brand.isEmpty) {
-      _toast('Ortalama fiyat alarmı için marka gerekli');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      await _api.createSubscription(
-        email: email,
-        brand: brand,
-        model: _searchModel.text.trim(),
-        maxPrice: int.tryParse(_searchMaxPrice.text.replaceAll(RegExp(r'\D'), '')),
-        targetAvgPrice: targetAvg,
-      );
-      _searchBrand.clear();
-      _searchModel.clear();
-      _searchMaxPrice.clear();
-      _searchTargetAvg.clear();
-      _reloadSearches();
-      _toast('Kayıtlı arama eklendi');
-    } catch (e) {
       _toast(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -340,98 +291,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _appVersionSection(),
         const SizedBox(height: 32),
 
-          const SizedBox(height: 32),
-          const Text('Kayıtlı aramalar', style: TextStyle(fontWeight: FontWeight.bold)),
-          const Text(
-            'Aradığın araç yayına girdiğinde e-posta göndeririz.',
-            style: TextStyle(fontSize: 12, color: Colors.white54),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchBrand,
-                  decoration: const InputDecoration(labelText: 'Marka'),
-                ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.radar),
+              title: const Text('Radar ve fiyat alarmları'),
+              subtitle: const Text(
+                'Aradığın araç ilana düşünce ya da piyasa ortalaması hedefine inince bildirim al',
+                style: TextStyle(fontSize: 12),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _searchModel,
-                  decoration: const InputDecoration(labelText: 'Model (opsiyonel)'),
-                ),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const RadarScreen()),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _searchMaxPrice,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Bu tutarın altında yeni ilan gelince haber ver (₺)'),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _searchTargetAvg,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Piyasa ortalaması bu tutarın altına düşünce haber ver (₺)',
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'İkinci alan segment fiyat alarmıdır: markanın (model verirsen o modelin) '
-            'güncel piyasa ortalaması bu tutarın altına inince e-posta gönderilir.',
-            style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5)),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              onPressed: _busy ? null : _addSearch,
-              icon: const Icon(Icons.add),
-              label: const Text('Alarm ekle'),
-            ),
-          ),
-          const SizedBox(height: 8),
-          FutureBuilder<List<SavedSearch>>(
-            future: _searches,
-            builder: (context, snapshot) {
-              final items = snapshot.data ?? [];
-              if (items.isEmpty) {
-                return const Text('Kayıtlı araman yok.',
-                    style: TextStyle(fontSize: 12, color: Colors.white54));
-              }
-              return Column(
-                children: items
-                    .map(
-                      (s) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text([
-                          s.brand,
-                          if (s.model.isNotEmpty) s.model,
-                          if (s.targetAvgPrice != null)
-                            'ortalama ≤ ${s.targetAvgPrice} ₺'
-                          else if (s.maxPrice != null)
-                            '≤ ${s.maxPrice} ₺',
-                        ].join(' • ')),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            try {
-                              await _api.deleteSubscription(s.id);
-                              _reloadSearches();
-                            } catch (e) {
-                              _toast(e.toString().replaceFirst('Exception: ', ''));
-                            }
-                          },
-                        ),
-                      ),
-                    )
-                    .toList(),
-              );
-            },
           ),
         ],
       ),

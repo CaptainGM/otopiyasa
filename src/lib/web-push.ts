@@ -27,6 +27,8 @@ export interface PushPayload {
   title: string;
   body: string;
   url?: string;
+  /** Uygulama içi bildirimin kimliği (bkz. lib/notify.ts): tarayıcıda aynı etiketli bildirim üst üste binmez. */
+  tag?: string;
 }
 
 export async function sendPushToUsers(

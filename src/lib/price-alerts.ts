@@ -3,7 +3,6 @@ import { User } from "@/models/User";
 import { FavoriteMeta } from "@/models/FavoriteMeta";
 import { appBaseUrl } from "@/lib/app-url";
 import { isMailerConfigured, sendPriceDropEmail } from "@/lib/mailer";
-import { isPushConfigured, sendPushToUsers } from "@/lib/web-push";
 import { createNotification } from "@/lib/notify";
 import { alertChannels, toMetaDTO } from "@/lib/favorite-meta";
 import { formatPrice } from "@/lib/utils";
@@ -71,23 +70,9 @@ export async function notifyFavoritePriceDrop(car: {
     }
   }
 
-  if (isPushConfigured() && pushTo.length > 0) {
-    try {
-      const sent = await sendPushToUsers(
-        pushTo.map((u) => u._id),
-        {
-          title: "Fiyat düştü 📉",
-          body: `${car.title}: ${formatPrice(oldPrice)} → ${formatPrice(car.price)}`,
-          url: `/cars/${car._id.toString()}`,
-        }
-      );
-      if (sent > 0) console.log(`Fiyat düşüşü push: ${sent} cihaza gönderildi.`);
-    } catch (error) {
-      console.error("Fiyat düşüşü push gönderilemedi:", error);
-    }
-  }
-
-  // Bildirimler ekranında da görünsün (push gitmese ya da kapalı olsa bile).
+  // Bildirimler ekranında her zaman görünür; mobil bildirim seçen kullanıcıya push (web + telefon) da gider.
+  // Eskiden push yalnızca tarayıcı anahtarı (VAPID) tanımlıysa deneniyordu: yalnızca FCM kurulu sunucuda telefona hiç gitmiyordu.
+  const pushIds = new Set(pushTo.map((u) => u._id.toString()));
   for (const user of inApp) {
     await createNotification({
       userId: user._id.toString(),
@@ -95,6 +80,7 @@ export async function notifyFavoritePriceDrop(car: {
       title: "Favori ilanının fiyatı düştü",
       body: `${car.title}: ${formatPrice(oldPrice)} → ${formatPrice(car.price)}`,
       link: `/cars/${car._id.toString()}`,
+      push: pushIds.has(user._id.toString()),
     });
   }
 

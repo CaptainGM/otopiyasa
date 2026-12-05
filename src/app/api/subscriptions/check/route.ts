@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkSubscriptions } from "@/lib/subscriptions";
 
+/** Radar taramasını ve ortalama alarmlarını dışarıdan tetikler (gizli anahtarla). Normalde sunucudaki motor dakikada bir çalıştırır. */
 export async function POST(request: Request) {
   try {
     // SUBSCRIPTIONS_RUN_SECRET zorunlu: tanımlı değilse endpoint tamamen kapalı (fail-closed).

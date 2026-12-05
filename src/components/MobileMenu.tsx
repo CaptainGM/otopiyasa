@@ -23,6 +23,7 @@ const PUBLIC_LINKS = [
 
 const MEMBER_LINKS = [
   { href: "/favorites", label: "Favoriler" },
+  { href: "/radar", label: "Radar" },
   { href: "/offers", label: "Tekliflerim" },
   { href: "/listings", label: "İlanlarım" },
   { href: "/sell", label: "İlan Ver" },

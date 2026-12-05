@@ -591,24 +591,75 @@ export interface DamagePart {
   state: string;
 }
 
+/**
+ * Şemadaki parça kodları (sayfanın "ExpertiseDetails" verisinden, 5 Ara 2026). SVG'de 13 parçanın hepsi `id` ve
+ * `uib-tooltip` taşıyor ama yalnızca 6'sının <title>'ı var; eskiden yalnız <title>'lı 6 parça okunuyordu ve kapılarla
+ * ön/sol çamurluklar hiç görünmüyordu ("4 boyalı" ilanın 4 boyalı parçası da sol taraftaysa şema boş kalıyordu).
+ */
+const ARABAM_PART_CODES: Record<string, string> = {
+  B0101: "Sağ Arka Çamurluk",
+  B0201: "Arka Kaput",
+  B0301: "Sol Arka Çamurluk",
+  B0401: "Sağ Arka Kapı",
+  B0501: "Sağ Ön Kapı",
+  B0601: "Tavan",
+  B0701: "Sol Arka Kapı",
+  B0801: "Sol Ön Kapı",
+  B0901: "Sağ Ön Çamurluk",
+  B01001: "Motor Kaputu",
+  B01101: "Sol Ön Çamurluk",
+  B01201: "Ön Tampon",
+  B01301: "Arka Tampon",
+};
+
+/** JSON metnindeki "\\u011f" gibi kaçışları çözer (sayfa veriyi kaçışlı da basabilir). */
+const unescapeJson = (value: string) => {
+  try {
+    return JSON.parse(`"${value}"`) as string;
+  } catch {
+    return value;
+  }
+};
+
+/** Şema durum adı; "Ön Tampon: Boyanmış" gibi başlıktaki durum eki parça adından ayrılır. */
+export const cleanPartName = (name: string) => name.replace(/\s+/g, " ").replace(/\s*:\s*(Orijinal|Boyanmış|Lokal Boyanmış|Değişmiş|Belirtilmemiş)\s*$/i, "").trim();
+
+/**
+ * Eski 6 parçalı şema kaydının 13 parçalıya tamamlanması mı? Eski parçaların hepsi aynı durumla yenisinde varsa bu
+ * satıcının yaptığı bir değişiklik değil, okuma düzeltmesidir: "Hasar/Ekspertiz güncellendi" kaydı düşülmez.
+ */
+export function isDamagePartsUpgrade(oldParts: readonly DamagePart[] | undefined | null, newParts: readonly DamagePart[]): boolean {
+  const old = oldParts || [];
+  if (old.length === 0 || newParts.length <= old.length) return false;
+  const next = new Set(newParts.map((p) => `${cleanPartName(p.name)}=${p.state}`));
+  return old.every((p) => next.has(`${cleanPartName(p.name)}=${p.state}`));
+}
+
 export function extractArabamDamageParts(html: string): DamagePart[] {
   const parts: DamagePart[] = [];
   const seen = new Set<string>();
-
- 
-  const re = /<path\b[^>]*?uib-tooltip="([^"]*)"[^>]*?>[\s\S]{0,200}?<title>([^<]*)<\/title>/g;
-  let match: RegExpExecArray | null;
-
-  while ((match = re.exec(html)) !== null) {
-    const state = match[1].trim();
-    const name = match[2].replace(/\s+/g, " ").trim();
-    if (!name || !state) continue;
-   
-    if (seen.has(name)) continue;
+  const add = (rawName: string, rawState: string) => {
+    const name = cleanPartName(rawName);
+    const state = rawState.trim();
+    if (!name || !state || seen.has(name)) return;
     seen.add(name);
     parts.push({ name, state });
-  }
+  };
 
+  // 1) Sayfanın kendi verisi: {"Code":"B0101","Name":"Sağ Arka Çamurluk","Value":"1",…,"ValueDescription":"Orijinal",…}
+  const jsonRe = /\{"Code":"(B\d+)","Name":"([^"]+)"[^{}]*?"ValueDescription":"([^"]*)"/g;
+  for (const m of html.matchAll(jsonRe)) add(unescapeJson(m[2]), unescapeJson(m[3]));
+  if (parts.length > 0) return parts;
+
+  // 2) Veri yoksa SVG: her parça `id` + `uib-tooltip`; ad kendi <title>'ından ya da koddan.
+  const pathRe = /<path\b([^>]*?)>(\s*<title>([^<]*)<\/title>)?/g;
+  for (const m of html.matchAll(pathRe)) {
+    const attrs = m[1];
+    const state = attrs.match(/uib-tooltip="([^"]*)"/)?.[1];
+    if (state === undefined) continue;
+    const code = attrs.match(/\bid="(B\d+)"/)?.[1];
+    add(m[3] || (code ? ARABAM_PART_CODES[code] : "") || "", state);
+  }
   return parts;
 }
 

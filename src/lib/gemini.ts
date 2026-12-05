@@ -451,6 +451,8 @@ export interface ModerationResult {
   approved: boolean;
   
   reason: string;
+  /** Red gerekçesinin türü: küfür kararında kural tabanlı filtre esas alınır (bkz. listing-moderation.ts). */
+  category?: "kufur" | "dolandiricilik" | "spam" | "yonlendirme" | "diger";
 }
 
 
@@ -472,8 +474,14 @@ REDDET eğer: küfür/hakaret/nefret söylemi varsa; açıkça dolandırıcılı
 ("kapora iste", "önden ödeme", "yurt dışında") ifadeler varsa; araçla ilgisiz/spam
 metinse; açıklama tamamen alakasız ya da anlamsızsa; başka platforma/siteye
 yönlendiriyorsa. ONAYLA: normal, gerçekçi bir araç ilanıysa (eksik bilgi olması
-tek başına red sebebi DEĞİL). Türkçe düşün. Kararı JSON döndür: approved (boolean)
-ve reason (reddedilirse KISA, kibar Türkçe sebep; onaylanırsa boş string).`;
+tek başına red sebebi DEĞİL).
+
+ARAÇ DİLİ KÜFÜR DEĞİLDİR: aracın durumunu anlatan "sürtük" (sürtme izi), "sürtme", "yamuk",
+"ezik", "göçük", "çizik", "vuruk", "çatlak", "piç motor" (başka modelden takılmış motor) gibi
+sözcükler hakaret değildir; bunlar yüzünden ASLA reddetme. Taksitli/kredili satıştaki "peşinat"
+dolandırıcılık değildir. Türkçe düşün. Kararı JSON döndür: approved (boolean), reason
+(reddedilirse KISA, kibar Türkçe sebep; onaylanırsa boş string) ve category (reddedilirse
+"kufur", "dolandiricilik", "spam", "yonlendirme" ya da "diger"; onaylanırsa "diger").`;
 
   // Kullanıcı metni ayraçlarla çevrelenir; ayraç taklidi yapılmasın diye metindeki ayraçlar temizlenir.
   const clean = (v: string) => v.replace(/<\/?ilan_metni>/gi, " ").slice(0, 5000);
@@ -505,6 +513,7 @@ Açıklama: ${clean(input.description) || "(boş)"}
             properties: {
               approved: { type: "boolean" },
               reason: { type: "string" },
+              category: { type: "string", enum: ["kufur", "dolandiricilik", "spam", "yonlendirme", "diger"] },
             },
             required: ["approved", "reason"],
           },
@@ -519,9 +528,11 @@ Açıklama: ${clean(input.description) || "(boş)"}
     const text: unknown = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (typeof text !== "string") return null;
     const parsed = JSON.parse(text);
+    const categories = ["kufur", "dolandiricilik", "spam", "yonlendirme", "diger"] as const;
     return {
       approved: Boolean(parsed.approved),
       reason: typeof parsed.reason === "string" ? parsed.reason : "",
+      category: categories.find((c) => c === parsed.category),
     };
   } catch (error) {
     if ((error as Error)?.name !== "AbortError") {

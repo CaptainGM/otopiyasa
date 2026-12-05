@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:otopiyasa/models/car.dart';
 import 'package:otopiyasa/models/account.dart';
+import 'package:otopiyasa/models/radar.dart';
 import 'package:otopiyasa/models/nearby_page.dart';
 import 'package:otopiyasa/models/offer.dart';
 import 'package:otopiyasa/models/price_scale.dart';
@@ -1078,58 +1079,97 @@ class ApiService {
   }
 
   // ---------------------------------------------------------------------------
-  // KAYITLI ARAMALAR (fiyat alarmı)
+  // RADAR (kriterine uyan ilan düşünce bildirim) ve ortalama fiyat alarmı
   // ---------------------------------------------------------------------------
 
-  Future<List<SavedSearch>> fetchSubscriptions() async {
-    final response = await _http.get(
-      _uri('/api/subscriptions'),
-      headers: _headers,
-    );
+  Future<List<Radar>> fetchRadars() async {
+    final response = await _http.get(_uri('/api/radar'), headers: _headers);
     if (response.statusCode != 200) {
-      throw Exception(_errorOf(response, 'Kayıtlı aramalar yüklenemedi'));
+      throw Exception(_errorOf(response, 'Radarlar yüklenemedi'));
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return (body['subscriptions'] as List<dynamic>? ??
-            body['items'] as List<dynamic>? ??
-            [])
+    return (body['radars'] as List<dynamic>? ?? [])
         .whereType<Map<String, dynamic>>()
-        .map(SavedSearch.fromJson)
+        .map(Radar.fromJson)
         .toList();
   }
 
-  Future<void> createSubscription({
-    required String email,
-    required String brand,
-    String model = '',
-    int? maxPrice,
+  /// [filters]: marka, model, fiyat/yıl/km aralığı, yakıt, vites, şehir, market ("below" | "deal")...
+  /// Ortalama alarmı için kind: "avg" ve targetAvgPrice verilir.
+  Future<Radar> createRadar({
+    required Map<String, dynamic> filters,
+    String kind = 'radar',
+    String name = '',
     int? targetAvgPrice,
+    bool notifyPush = true,
+    bool notifyEmail = false,
+    bool includePriceDrops = true,
   }) async {
     final response = await _http.post(
-      _uri('/api/subscriptions'),
+      _uri('/api/radar'),
       headers: _headers,
       body: jsonEncode({
-        'email': email,
-        'brand': brand,
-        'model': model,
-        'maxPrice': ?maxPrice,
+        'kind': kind,
+        'filters': filters,
+        'name': name,
         'targetAvgPrice': ?targetAvgPrice,
+        'notifyPush': notifyPush,
+        'notifyEmail': notifyEmail,
+        'includePriceDrops': includePriceDrops,
       }),
     );
     if (response.statusCode != 200) {
-      throw Exception(_errorOf(response, 'Kayıtlı arama eklenemedi'));
+      throw Exception(_errorOf(response, 'Radar kurulamadı'));
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return Radar.fromJson(body['radar'] as Map<String, dynamic>);
+  }
+
+  /// Aç/kapat ve kanal seçimi (notifyPush, notifyEmail, includePriceDrops, active).
+  Future<Radar> updateRadar(String id, Map<String, dynamic> change) async {
+    final response = await _http.patch(
+      _uri('/api/radar/$id'),
+      headers: _headers,
+      body: jsonEncode(change),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'Radar güncellenemedi'));
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return Radar.fromJson(body['radar'] as Map<String, dynamic>);
+  }
+
+  Future<void> deleteRadar(String id) async {
+    final response = await _http.delete(_uri('/api/radar/$id'), headers: _headers);
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'Radar silinemedi'));
     }
   }
 
-  Future<void> deleteSubscription(String id) async {
-    final response = await _http.delete(
-      _uri('/api/subscriptions'),
-      headers: _headers,
-      body: jsonEncode({'id': id}),
-    );
+  /// Radarın yakaladığı ilanlar (en yeni önce) ve yayından kalkan eşleşme sayısı.
+  Future<(List<RadarHit>, int)> fetchRadarHits(String id) async {
+    final response = await _http.get(_uri('/api/radar/$id/hits'), headers: _headers);
     if (response.statusCode != 200) {
-      throw Exception(_errorOf(response, 'Kayıtlı arama silinemedi'));
+      throw Exception(_errorOf(response, 'Eşleşmeler yüklenemedi'));
     }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final items = (body['items'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(RadarHit.fromJson)
+        .whereType<RadarHit>()
+        .toList();
+    return (items, (body['removed'] as num?)?.toInt() ?? 0);
+  }
+
+  /// Formdaki ölçüte şu an uyan ve son 7 günde düşen ilan sayısı.
+  Future<RadarPreview> previewRadar(Map<String, dynamic> filters) async {
+    final query = <String, String>{
+      for (final entry in filters.entries)
+        if (entry.value != null && entry.value.toString().isNotEmpty) entry.key: entry.value.toString(),
+    };
+    final response = await _http.get(_uri('/api/radar/preview', query), headers: _headers);
+    if (response.statusCode != 200) return const RadarPreview(ok: false);
+    return RadarPreview.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
   // ---------------------------------------------------------------------------

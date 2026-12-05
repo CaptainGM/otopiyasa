@@ -13,6 +13,7 @@ self.addEventListener("push", (event) => {
     badge: "/icon.svg",
     data: { url: data.url || "/" },
   };
+  if (data.tag) options.tag = String(data.tag);
   event.waitUntil(self.registration.showNotification(title, options));
 });
 

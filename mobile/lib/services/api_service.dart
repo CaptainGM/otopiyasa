@@ -376,6 +376,18 @@ class ApiService {
     }
   }
 
+  /// Benzer ilanların sonraki sayfası (web'deki "Daha fazlasını gör" ile aynı uç ve sıra). Hata olursa istisna fırlatır:
+  /// ekran düğmeyi "Tekrar dene"ye çevirir.
+  Future<List<CarListing>> fetchSimilarCars(String id, {required int offset, int limit = 24}) async {
+    final response = await _http.get(_uri('/api/cars/$id/similar?offset=$offset&limit=$limit'), headers: _headers);
+    if (response.statusCode != 200) throw Exception('Benzer ilanlar yüklenemedi');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return (body['items'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(CarListing.fromJson)
+        .toList();
+  }
+
   Future<CarListing> fetchCar(String id) async {
     final response = await _http.get(_uri('/api/cars/$id'), headers: _headers);
     if (response.statusCode != 200) {

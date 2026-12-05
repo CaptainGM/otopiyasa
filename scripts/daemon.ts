@@ -241,7 +241,7 @@ async function main() {
       // Birikmiş iş varsa (hesap mantığı sürümü artınca tüm ilanlar) aynı saatte birkaç parti: kartlar bir günü beklemesin.
       for (let batch = 0; batch < 6; batch++) {
         const fair = await refreshFairValues(8000);
-        log(`📊 [ADİL DEĞER] ${fair.scanned} ilan; ${fair.updated} hesaplandı, ${fair.cleared} emsalsiz${fair.failed ? `, ${fair.failed} hata` : ""} (${Math.round(fair.ms / 1000)} sn).`);
+        log(`📊 [ADİL DEĞER] ${fair.scanned} ilan; ${fair.updated} hesaplandı, ${fair.cleared} emsalsiz${fair.failed ? `, ${fair.failed} hata` : ""}${fair.descFilled ? `, ${fair.descFilled} açıklama özeti tamamlandı` : ""} (${Math.round(fair.ms / 1000)} sn).`);
         if (fair.scanned < 8000) break;
       }
       const { recomputeDealFlags } = await import("@/lib/market-fair");

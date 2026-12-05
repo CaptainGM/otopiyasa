@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:otopiyasa/models/car.dart';
 import 'package:otopiyasa/models/damage_report.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 
 const Map<DamageLevel, Color> _levelColor = {
   DamageLevel.original: Color(0xFF10B981),
@@ -46,6 +47,10 @@ class DamageDiagram extends StatelessWidget {
   Widget build(BuildContext context) {
     final report = parseDamageReport(paintChange);
     final tone = _levelColor[report.level]!;
+    // Renkler temadan: eskiden sabit beyazdı, açık temada ipuçları ve parça adları beyaz kartta görünmüyordu.
+    final colors = AppColors.of(context);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final affectedParts = damageParts
         .where((p) => p.state == 'Değişmiş' || p.state == 'Boyanmış' || p.state == 'Lokal Boyanmış')
         .toList();
@@ -56,10 +61,11 @@ class DamageDiagram extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Dar ekranda (320 px) başlık ile rozet yan yana sığmıyordu (17 px taşma): başlık alt satıra kayar, rozet sağda kalır.
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Hasar / boya durumu', style: Theme.of(context).textTheme.titleMedium),
+                Expanded(child: Text('Hasar / boya durumu', style: Theme.of(context).textTheme.titleMedium)),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
@@ -78,43 +84,48 @@ class DamageDiagram extends StatelessWidget {
               height: 200,
               width: double.infinity,
               child: CustomPaint(
-                painter: _CarDamagePainter(color: tone, report: report, affectedParts: affectedParts),
+                painter: _CarDamagePainter(
+                  color: tone,
+                  report: report,
+                  affectedParts: affectedParts,
+                  labelColor: isDark ? const Color(0xFFE2E8F0) : onSurface,
+                ),
               ),
             ),
             const SizedBox(height: 12),
             Text(report.summary, style: TextStyle(color: tone, fontSize: 13)),
             if (!report.unknown && !report.allOriginal) ...[
               const SizedBox(height: 8),
-              if (report.changed > 0) _row('${report.changed} parça değişmiş', 'Orijinal parça sökülüp yenisi takılmış — en ciddi müdahale.'),
-              if (report.painted > 0) _row('${report.painted} parça boyanmış', 'Parçanın tamamı yeniden boyanmış.'),
+              if (report.changed > 0) _row(colors, '${report.changed} parça değişmiş', 'Orijinal parça sökülüp yenisi takılmış — en ciddi müdahale.'),
+              if (report.painted > 0) _row(colors, '${report.painted} parça boyanmış', 'Parçanın tamamı yeniden boyanmış.'),
               if (report.localPainted > 0)
-                _row('${report.localPainted} parça lokal boyalı', 'Parçanın yalnızca küçük bir bölümü boyanmış (çizik/ufak darbe).'),
+                _row(colors, '${report.localPainted} parça lokal boyalı', 'Parçanın yalnızca küçük bir bölümü boyanmış (çizik/ufak darbe).'),
             ],
             if (affectedParts.isNotEmpty) ...[
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 'İŞLEM GÖRMÜŞ PARÇALAR',
-                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 0.6, color: Colors.white38),
+                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 0.6, color: colors.faint),
               ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: affectedParts.map((part) {
-                  final c = _partStateColor[part.state] ?? Colors.white54;
+                  final stateColor = _partStateColor[part.state] ?? colors.muted;
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                     decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                      border: Border.all(color: colors.border),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: RichText(
-                      text: TextSpan(
+                    child: Text.rich(
+                      TextSpan(
                         style: const TextStyle(fontSize: 11.5),
                         children: [
-                          TextSpan(text: part.name, style: const TextStyle(color: Colors.white)),
-                          const TextSpan(text: ' — ', style: TextStyle(color: Colors.white38)),
-                          TextSpan(text: _partStateLabel[part.state] ?? part.state, style: TextStyle(color: c)),
+                          TextSpan(text: part.name, style: TextStyle(color: onSurface)),
+                          TextSpan(text: ' — ', style: TextStyle(color: colors.faint)),
+                          TextSpan(text: _partStateLabel[part.state] ?? part.state, style: TextStyle(color: stateColor)),
                         ],
                       ),
                     ),
@@ -142,7 +153,7 @@ class DamageDiagram extends StatelessWidget {
             Text(
               'Bilgi ilan sahibinin/kaynak sitenin beyanıdır.'
               '${affectedParts.isEmpty ? (damageParts.isNotEmpty ? ' Kaynak ${damageParts.length} parçayı tek tek kontrol edip işlem görmüş parça bildirmiyor.' : ' Bu ilan için parça bazlı ayrıntı kaynakta bulunmadığından yalnızca sayılar gösteriliyor.') : ''}',
-              style: const TextStyle(fontSize: 10.5, color: Colors.white38),
+              style: TextStyle(fontSize: 10.5, color: colors.faint),
             ),
           ],
         ),
@@ -150,29 +161,33 @@ class DamageDiagram extends StatelessWidget {
     );
   }
 
-  Widget _row(String title, String hint) => Container(
+  Widget _row(AppColors colors, String title, String hint) => Container(
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          border: Border.all(color: colors.border),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-            Text(hint, style: const TextStyle(fontSize: 11, color: Colors.white38)),
+            Text(hint, style: TextStyle(fontSize: 11, color: colors.muted)),
           ],
         ),
       );
 }
 
 class _CarDamagePainter extends CustomPainter {
-  _CarDamagePainter({required this.color, required this.report, required this.affectedParts});
+  _CarDamagePainter({required this.color, required this.report, required this.affectedParts, required this.labelColor});
 
   final Color color;
   final DamageReport report;
   final List<DamagePart> affectedParts;
+  final Color labelColor;
+
+  /// Araç ortalandığı için sağda kalan ek boşluk (viewBox biriminde); etiketler buraya kadar uzayabilir.
+  double _rightSlack = 0;
 
   // Web'deki 260x220 SVG viewBox'ıyla aynı koordinat sistemi — araç 6px sağa
   // kaydırılmış, viewBox'a orantılı ölçeklenir.
@@ -184,6 +199,7 @@ class _CarDamagePainter extends CustomPainter {
     final scale = size.width / _vbW < size.height / _vbH ? size.width / _vbW : size.height / _vbH;
     final dx = (size.width - _vbW * scale) / 2;
     final dy = (size.height - _vbH * scale) / 2;
+    _rightSlack = dx / scale;
     canvas.save();
     canvas.translate(dx, dy);
     canvas.scale(scale);
@@ -257,11 +273,16 @@ class _CarDamagePainter extends CustomPainter {
     }
   }
 
-  void _label(Canvas canvas, String text, Offset at, Color c, {double fontSize = 12}) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(color: const Color(0xFFE2E8F0), fontSize: fontSize, fontWeight: FontWeight.bold)),
-      textDirection: TextDirection.ltr,
-    )..layout();
+  void _label(Canvas canvas, String text, Offset at, {double fontSize = 12}) {
+    TextPainter build(double size) => TextPainter(
+          text: TextSpan(text: text, style: TextStyle(color: labelColor, fontSize: size, fontWeight: FontWeight.bold)),
+          textDirection: TextDirection.ltr,
+        )..layout();
+    // Sağdaki boşluğa sığmayan etiket kesilmez, küçültülür: dar ekranda (320 px) "+2 parça daha (aşağıdaki listede)" gibi
+    // uzun etiketler kartın dışına taşıyordu.
+    final room = _vbW + _rightSlack - at.dx - 2;
+    var painter = build(fontSize);
+    if (room > 0 && painter.width > room) painter = build(fontSize * room / painter.width);
     painter.paint(canvas, at);
   }
 
@@ -284,10 +305,10 @@ class _CarDamagePainter extends CustomPainter {
 
       _drawDashedLine(canvas, Offset(bodyX, pos.y), Offset(140, labelY), tone);
       canvas.drawCircle(Offset(bodyX, pos.y), 3.5, Paint()..color = tone);
-      _label(canvas, part.name, Offset(146, labelY - 6), tone, fontSize: 11);
+      _label(canvas, part.name, Offset(146, labelY - 6), fontSize: 11);
     }
     if (extra > 0) {
-      _label(canvas, '+$extra parça daha (aşağıdaki listede)', const Offset(146, bottom + 10), const Color(0xFF64748B), fontSize: 10);
+      _label(canvas, '+$extra parça daha (aşağıdaki listede)', const Offset(146, bottom + 10), fontSize: 10);
     }
   }
 
@@ -311,11 +332,14 @@ class _CarDamagePainter extends CustomPainter {
       final (text, tone) = labels[i];
       _drawDashedLine(canvas, Offset(102, y), Offset(140, y), tone);
       canvas.drawCircle(Offset(102, y), 3.5, Paint()..color = tone);
-      _label(canvas, text, Offset(146, y - 6), tone);
+      _label(canvas, text, Offset(146, y - 6));
     }
   }
 
   @override
   bool shouldRepaint(covariant _CarDamagePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.report != report || oldDelegate.affectedParts != affectedParts;
+      oldDelegate.color != color ||
+      oldDelegate.report != report ||
+      oldDelegate.affectedParts != affectedParts ||
+      oldDelegate.labelColor != labelColor;
 }

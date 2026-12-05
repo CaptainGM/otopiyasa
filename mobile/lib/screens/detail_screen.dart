@@ -55,8 +55,15 @@ class _DetailScreenState extends State<DetailScreen> {
   Map<String, dynamic>? _fuelCost;
   PriceScale? _priceScale;
   bool _inCompare = false;
-  static const _similarStep = 6;
+  /// Benzer ilanlar: web'deki gibi ilk 24 gösterilir, "Daha fazlasını gör" her basışta 24 ekler (ilan detayındaki ilk sayfa
+  /// bitince sonrakiler sunucudan sayfa sayfa gelir). Satırlar listenin kendi elemanları olduğu için ekrana yaklaşmayanın
+  /// küçük resmi inmez; eskiden tek sütunun içindeydi ve ilan açılınca hepsi indiği için 6 ile sınırlanmıştı.
+  static const _similarStep = 24;
   int _similarShown = _similarStep;
+  List<CarListing>? _similarItems;
+  bool _similarLoading = false;
+  bool _similarFailed = false;
+  bool _similarExhausted = false;
 
   @override
   void initState() {
@@ -715,56 +722,108 @@ class _DetailScreenState extends State<DetailScreen> {
                 listingPrice: car.price,
                 isActive: car.isActive,
               ),
-              if (car.similarCars.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    const Icon(Icons.auto_awesome, size: 18, color: AppTheme.accent),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Benzer İlanlar',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
-                      ),
-                      child: Text(
-                        '${car.similarCars.length} İlan',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.accent,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Sunucu 50 benzer ilan gönderiyor; hepsini birden çizmek 50 küçük resim indiriyordu (açılışta ~1–2 MB).
-                // İlk birkaçı gösterilir, kalanı kullanıcı isterse açılır.
-                for (final similar in car.similarCars.take(_similarShown)) ...[
-                  _buildSimilarCarRow(context, similar),
-                  const SizedBox(height: 10),
-                ],
-                if (car.similarCars.length > _similarShown)
-                  Center(
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _similarShown += _similarStep),
-                      icon: const Icon(Icons.expand_more),
-                      label: Text('Daha fazla göster (${car.similarCars.length - _similarShown})'),
-                    ),
-                  ),
-              ],
             ],
           ),
         ),
+        ..._buildSimilarSection(car),
       ],
     );
+  }
+
+  /// Benzer ilanlar bölümü: başlık, satırlar ve "Daha fazlasını gör" ListView'un ayrı elemanlarıdır (bkz. _similarStep).
+  List<Widget> _buildSimilarSection(CarListing car) {
+    final items = _similarItems ?? car.similarCars;
+    if (items.isEmpty) return const [];
+    final shown = _similarShown < items.length ? _similarShown : items.length;
+    final total = _similarExhausted ? items.length : ((car.similarTotal ?? 0) > items.length ? car.similarTotal! : items.length);
+    final remaining = total - shown;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Row(
+          children: [
+            const Icon(Icons.auto_awesome, size: 18, color: AppTheme.accent),
+            const SizedBox(width: 8),
+            const Text(
+              'Benzer İlanlar',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppTheme.accent.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
+              ),
+              child: Text(
+                '$total İlan',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).brightness == Brightness.dark ? AppTheme.accent : const Color(0xFF9A6A0C),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      for (final similar in items.take(shown))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: _buildSimilarCarRow(context, similar),
+        ),
+      if (remaining > 0)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Center(
+            child: _similarLoading
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                : TextButton.icon(
+                    onPressed: () => _showMoreSimilar(car),
+                    icon: Icon(_similarFailed ? Icons.refresh : Icons.expand_more),
+                    label: Text(_similarFailed ? 'Yüklenemedi, tekrar dene' : 'Daha fazlasını gör ($remaining ilan daha)'),
+                  ),
+          ),
+        )
+      else
+        const SizedBox(height: 16),
+    ];
+  }
+
+  /// Önce elde olanlardan 24 daha açar; bitince sonraki sayfayı sunucudan ister (aynı ilan iki kez eklenmez).
+  Future<void> _showMoreSimilar(CarListing car) async {
+    final items = _similarItems ?? car.similarCars;
+    if (_similarShown < items.length) {
+      setState(() => _similarShown += _similarStep);
+      return;
+    }
+    setState(() {
+      _similarLoading = true;
+      _similarFailed = false;
+    });
+    try {
+      final page = await _api.fetchSimilarCars(car.id, offset: items.length, limit: _similarStep);
+      final seen = items.map((c) => c.id).toSet();
+      final fresh = page.where((c) => seen.add(c.id)).toList();
+      if (!mounted) return;
+      setState(() {
+        _similarItems = [...items, ...fresh];
+        _similarShown = items.length + fresh.length;
+        _similarLoading = false;
+        // Sunucu boş sayfa döndürdüyse (arada ilanlar yayından kalktıysa) düğme gizlenir.
+        if (fresh.isEmpty) _similarExhausted = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _similarLoading = false;
+        _similarFailed = true;
+      });
+    }
   }
 
   static const _unknownFeatureValues = {'', '-', 'bilinmiyor', 'belirtilmemiş', 'belirtilmemis', 'otomobil'};
@@ -782,7 +841,10 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
+  /// Benzer ilan satırı. Renkler temadan gelir (eskiden sabit koyu kart + beyaz yazıydı, açık temada başlık okunmuyordu).
   Widget _buildSimilarCarRow(BuildContext context, CarListing similar) {
+    final c = AppColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(
@@ -793,9 +855,9 @@ class _DetailScreenState extends State<DetailScreen> {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: AppTheme.card,
+          color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          border: Border.all(color: c.border),
         ),
         child: Row(
           children: [
@@ -805,9 +867,9 @@ class _DetailScreenState extends State<DetailScreen> {
                 width: 105,
                 height: 78,
                 child: similar.imageUrl.isEmpty
-                    ? Container(
-                        color: Colors.white10,
-                        child: const Icon(Icons.directions_car, color: Colors.white30),
+                    ? ColoredBox(
+                        color: c.surface2,
+                        child: Icon(Icons.directions_car, color: c.faint),
                       )
                     : ListingImage(
                         url: similar.imageUrl,
@@ -821,10 +883,10 @@ class _DetailScreenState extends State<DetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Başlık tam yazılır, alt satıra kayar: paket adı çoğunlukla sonda ("... SportTourer Icon"); eskiden iki
+                  // satırda "..." ile kesildiği için dar ekranda görünmüyordu.
                   Text(
                     similar.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -834,34 +896,35 @@ class _DetailScreenState extends State<DetailScreen> {
                   const SizedBox(height: 5),
                   Text(
                     '${similar.year} • ${NumberFormat.decimalPattern('tr_TR').format(similar.mileage)} km • ${similar.city}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.white.withValues(alpha: 0.55),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: c.muted),
                   ),
                   const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      Text(
-                        _formatPrice(similar.price),
-                        style: const TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.accent,
+                  // Uzun fiyat ve kaynak adı dar ekrana sığmazsa kaynak alt satıra iner (taşma olmaz).
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          _formatPrice(similar.price),
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w900,
+                            color: isDark ? AppTheme.accent : const Color(0xFF9A6A0C),
+                          ),
                         ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        similar.sourceSite.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white.withValues(alpha: 0.38),
+                        Text(
+                          similar.sourceSite.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: c.faint,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),

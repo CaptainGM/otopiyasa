@@ -45,7 +45,7 @@ import { getFuelCostForCar } from "@/lib/fuel-cost-data";
 import { resolvePlacement } from "@/lib/district-coords";
 import { isManualArchive, publicRemovedReason } from "@/lib/archive-reason";
 import {
-  AdminListingActions,
+  AdminListingPanel,
   AdminPriceScaleIsland,
   FavoriteOrLogin,
   SellerPhoneNote,
@@ -294,21 +294,25 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
     ));
 
   return (
-    <div className="space-y-8 pb-10">
+    <div className="relative space-y-8 pb-10">
       <ScrollToTop id={car._id} />
       <RecentlyViewedTracker carId={car._id} />
       <ViewCounter carId={car._id} />
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/" className="btn btn-ghost -ml-2 text-sm">
-            <Icon name="arrowLeft" size={16} />
-            Keşfet
-          </Link>
-          {/* Yalnızca yöneticide görünür (tarayıcıda karar verilir; sayfa herkes için aynı önbellekte). */}
-          <AdminListingActions carId={car._id} status={carDoc.status || "active"} manualArchive={isManualArchive(carDoc.removedReason)} />
-        </div>
+        <Link href="/" className="btn btn-ghost -ml-2 text-sm">
+          <Icon name="arrowLeft" size={16} />
+          Keşfet
+        </Link>
         {isInactive && <span className="badge badge-danger">Arşiv kaydı</span>}
       </div>
+
+      {/* Yalnızca yöneticide görünür (tarayıcıda karar verilir; sayfa herkes için aynı önbellekte). Geniş ekranda sol boşlukta. */}
+      <AdminListingPanel
+        carId={car._id}
+        status={carDoc.status || "active"}
+        manualArchive={isManualArchive(carDoc.removedReason)}
+        canVerify={!isUserListing && Boolean(carDoc.listingUrl)}
+      />
 
       {/* Arşivdeki / Satılan İlan Uyarısı & Orijinal Link Doğrulama */}
       {isInactive && (

@@ -54,6 +54,9 @@ export function DamageDiagram({
   const affectedParts = safeParts.filter(
     (p) => p.state === "Değişmiş" || p.state === "Boyanmış" || p.state === "Lokal Boyanmış"
   );
+  // Eski kayıtlarda şema 13 parçanın yalnızca 6'sını taşıyor (okuyucu hatası, 5 Ara 2026'da düzeltildi; ilan yeniden
+  // okununca tamamlanır): özet "4 boyalı" derken şemada 1 parça görünüyorsa eksik kısım açıkça yazılır.
+  const missingParts = report.unknown ? 0 : Math.max(0, report.affected - affectedParts.length);
 
   return (
     <div className={`card space-y-4 p-5`}>
@@ -131,10 +134,12 @@ export function DamageDiagram({
 
           <p className="text-xs text-slate-500">
             Bilgi ilan sahibinin/kaynak sitenin beyanıdır.
-            {affectedParts.length === 0 &&
-              (safeParts.length > 0
-                ? ` Kaynak ${safeParts.length} parçayı tek tek kontrol edip işlem görmüş parça bildirmiyor.`
-                : " Bu ilan için parça bazlı ayrıntı kaynakta bulunmadığından yalnızca sayılar gösteriliyor.")}
+            {missingParts > 0
+              ? ` Özetteki ${missingParts} işlemli parçanın şemadaki yeri kaynaktan okunamadı; sayılar ilan özetinden.`
+              : affectedParts.length === 0 &&
+                (safeParts.length > 0
+                  ? ` Kaynak ${safeParts.length} parçayı tek tek kontrol edip işlem görmüş parça bildirmiyor.`
+                  : " Bu ilan için parça bazlı ayrıntı kaynakta bulunmadığından yalnızca sayılar gösteriliyor.")}
           </p>
         </div>
       </div>

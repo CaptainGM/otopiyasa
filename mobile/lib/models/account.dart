@@ -107,30 +107,3 @@ class AppNotification {
       );
 }
 
-/// Kayıtlı arama / fiyat alarmı.
-class SavedSearch {
-  const SavedSearch({
-    required this.id,
-    required this.brand,
-    required this.model,
-    required this.maxPrice,
-    this.targetAvgPrice,
-  });
-
-  final String id;
-  final String brand;
-  final String model;
-  final int? maxPrice;
-
-  /// Dolu olduğunda bu bir "yeni ilan" değil, "segment ortalaması bu tutarın
-  /// altına düşünce haber ver" alarmıdır (bkz. web lib/segment-alert.ts).
-  final int? targetAvgPrice;
-
-  factory SavedSearch.fromJson(Map<String, dynamic> json) => SavedSearch(
-        id: (json['_id'] ?? json['id'])?.toString() ?? '',
-        brand: json['brand']?.toString() ?? '',
-        model: json['model']?.toString() ?? '',
-        maxPrice: (json['maxPrice'] as num?)?.toInt(),
-        targetAvgPrice: (json['targetAvgPrice'] as num?)?.toInt(),
-      );
-}

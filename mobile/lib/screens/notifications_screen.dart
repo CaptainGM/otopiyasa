@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:otopiyasa/models/account.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
 import 'package:otopiyasa/screens/offer_thread_screen.dart';
+import 'package:otopiyasa/screens/radar_screen.dart';
+import 'package:otopiyasa/utils/deep_link.dart';
 import 'package:otopiyasa/services/api_service.dart';
 
 /// BİLDİRİMLER — web'deki zil simgesinin mobil karşılığı.
@@ -36,6 +38,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   /// "/offers/123" → teklif kanalı, "/cars/456" veya "http.../cars/456" → ilan detayı.
   void _open(AppNotification n) {
     if (n.link.isEmpty) return;
+    // Radar: birden çok eşleşmede "/radar?r=<id>" gelir, o radarın eşleşmeleri açılır.
+    final radarId = radarIdFromDeepLink(n.link);
+    if (radarId != null) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => RadarScreen(focusId: radarId)));
+      return;
+    }
     Uri? uri;
     try {
       uri = Uri.parse(n.link);
@@ -61,6 +69,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         'offer' => Icons.local_offer_outlined,
         'question' => Icons.help_outline,
         'business' => Icons.storefront_outlined,
+        'radar' => Icons.radar,
         _ => Icons.campaign_outlined,
       };
 

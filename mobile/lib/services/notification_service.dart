@@ -27,8 +27,9 @@ class NotificationService {
   static const _shownKey = 'last_shown_notification_id';
   String? _lastShownId;
 
-  /// Bildirime dokunulduğunda ilgili ilanı açmak için main.dart tarafından bağlanır.
-  void Function(String carId)? onOpenCar;
+  /// Bildirime dokunulduğunda ilgili ekranı (ilan, radar eşleşmeleri) açmak için main.dart tarafından bağlanır.
+  /// Bildirimin web yolunu (`/cars/<id>`, `/radar?r=<id>`) alır.
+  void Function(String link)? onOpenLink;
 
   /// Yeni okunmamış bildirim sayısı değiştiğinde tetiklenir (rozet için).
   final unreadStream = StreamController<int>.broadcast();
@@ -80,11 +81,15 @@ class NotificationService {
 
       if (unread.isEmpty) return;
       final prefs = await SharedPreferences.getInstance();
-      _lastShownId ??= prefs.getString(_shownKey);
+      // FCM'in arka plan işleyicisi (ayrı isolate) telefona düşen bildirimin kimliğini diske yazar; yeniden okunmazsa
+      // uygulamaya dönülünce aynı bildirim yoklamadan ikinci kez gösterilirdi.
+      await prefs.reload();
+      _lastShownId = prefs.getString(_shownKey) ?? _lastShownId;
       final latest = unread.first;
       if (latest.id == _lastShownId) return;
       // İlk kurulumda (hiç kayıt yokken) birikmiş eski bildirimler telefona düşürülmez.
-      if (_lastShownId != null) await _show(latest.title, latest.body);
+      // Bağlantı da taşınır: eskiden yoklamayla gelen bildirime dokununca uygulama açılıyor ama ilana gitmiyordu.
+      if (_lastShownId != null) await _show(latest.title, latest.body, link: latest.link);
       _lastShownId = latest.id;
       await prefs.setString(_shownKey, latest.id);
     } catch (_) {
@@ -92,13 +97,13 @@ class NotificationService {
     }
   }
 
-  Future<void> _show(String title, String body, {String? carId}) async {
+  Future<void> _show(String title, String body, {String? link}) async {
     if (!_ready) await init();
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
         'otopiyasa_general',
         'OtoPiyasa bildirimleri',
-        channelDescription: 'Teklif, soru ve ilan durumu bildirimleri',
+        channelDescription: 'Radar, teklif, soru ve ilan durumu bildirimleri',
         importance: Importance.high,
         priority: Priority.high,
       ),
@@ -108,19 +113,48 @@ class NotificationService {
       title: title,
       body: body,
       notificationDetails: details,
-      // Dokunulduğunda hangi ilanın açılacağını taşır (aşağıdaki _onTap okur).
-      payload: carId,
+      // Dokunulduğunda açılacak web yolunu taşır (aşağıdaki _onTap okur). Eski sürümlerde yalnızca ilan kimliğiydi;
+      // main.dart ikisini de çözer.
+      payload: link,
     );
   }
 
   void _onTap(NotificationResponse response) {
-    final carId = response.payload;
-    if (carId == null || carId.isEmpty) return;
-    onOpenCar?.call(carId);
+    final link = response.payload;
+    if (link == null || link.isEmpty) return;
+    onOpenLink?.call(link);
   }
 
   /// PushService'in (FCM ön plan mesajları) aynı bildirim kanalını kullanması
   /// için dışa açık — iki ayrı bildirim gösterim yolu olmasın diye.
-  Future<void> showRaw(String title, String body, {String? carId}) =>
-      _show(title, body, carId: carId);
+  Future<void> showRaw(String title, String body, {String? link}) =>
+      _show(title, body, link: link);
+
+  /// Bildirim kimlikleri MongoDB ObjectId: ilk 8 onaltılık hane oluşturma zamanı, metin karşılaştırması zaman sırasını verir.
+  /// Yalnızca daha yeni kimlik yazılır; sayaç hiçbir yoldan geriye gitmez.
+  static bool isNewerId(String candidate, String? current) =>
+      current == null || current.isEmpty || candidate.compareTo(current) > 0;
+
+  /// FCM ile gösterilen bildirimin kimliği: yoklama aynı bildirimi ikinci kez göstermesin.
+  Future<void> markShown(String? notificationId) async {
+    if (notificationId == null || notificationId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final current = prefs.getString(_shownKey) ?? _lastShownId;
+      if (!isNewerId(notificationId, current)) return;
+      _lastShownId = notificationId;
+      await prefs.setString(_shownKey, notificationId);
+    } catch (_) {}
+  }
+
+  /// Arka plan isolate'inden (FCM işleyicisi) çağrılır: servis örneği olmadan yalnızca diske yazar.
+  static Future<void> markShownInBackground(String? notificationId) async {
+    if (notificationId == null || notificationId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (!isNewerId(notificationId, prefs.getString(_shownKey))) return;
+      await prefs.setString(_shownKey, notificationId);
+    } catch (_) {}
+  }
 }

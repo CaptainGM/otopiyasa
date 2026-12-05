@@ -58,8 +58,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
         });
       }
     } catch (e) {
-      if (mounted && _data == null)
+      if (mounted && _data == null) {
         setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      }
     }
   }
 
@@ -100,8 +101,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
     final now = DateTime.now().toUtc().add(const Duration(hours: 3));
     String fmt(DateTime d) => DateFormat('dd.MM.yyyy').format(d);
     if (dateStr == fmt(now)) return '$dateStr (bugün)';
-    if (dateStr == fmt(now.subtract(const Duration(days: 1))))
+    if (dateStr == fmt(now.subtract(const Duration(days: 1)))) {
       return '$dateStr (dün)';
+    }
     return dateStr;
   }
 

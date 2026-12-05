@@ -184,10 +184,11 @@ export async function computeListingFair(carId: unknown): Promise<boolean> {
 /**
  * Açıklama özeti eksik ya da ayrıştırıcı sürümü eskiyse yenisi (değilse null). Özeti kayıt anında Car modelinin kancaları
  * yazar; ama kancasız eski kodla çalışan bir süreç (yeniden başlatılmamış bekçi gibi) ilan eklerse ya da DESC_DAMAGE_VERSION
- * artarsa saatlik tur bunu tamamlar: her yayındaki ilan günde en az bir kez buradan geçer (STALE_MS).
+ * artarsa bir sonraki saatlik tur bunu tamamlar (aday sorgusu özeti eksik/eski yayındaki ilanları da seçer).
  */
 export function staleDescDamage(car: { description?: string; descDamage?: DescDamageRecord | null }): DescDamageRecord | null {
-  if (typeof car.description !== "string" || !car.description.trim()) return null;
+  // Boşluktan ibaret açıklamaya da kayıt yazılır (özetsiz): yoksa aday sorgusu onu her saat yeniden seçerdi.
+  if (typeof car.description !== "string" || !car.description) return null;
   if (car.descDamage?.v === DESC_DAMAGE_VERSION) return null;
   return buildDescDamage(car.description);
 }
@@ -224,6 +225,9 @@ export async function refreshFairValues(
             { "market.fairAt": { $lt: staleBefore } },
             { "market.fairV": { $ne: FAIR_LOGIC_VERSION } },
             { $expr: { $ne: ["$market.fp", "$price"] } },
+            // Açıklama özeti eksik/eski: adil değeri kayıt anında hesaplanmış olsa da bu turda özet tamamlanıp yeniden hesaplanır.
+            // Ek maliyet yok: $expr yüzünden sorgu zaten tüm yayındaki ilanları geziyor.
+            { description: { $type: "string", $ne: "" }, "descDamage.v": { $ne: DESC_DAMAGE_VERSION } },
           ],
         })
           .select(select)

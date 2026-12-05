@@ -50,6 +50,8 @@ describe("refreshFairValues", () => {
     // İkinci sorgu, birincide gelenleri dışarıda bırakır ve sürüm farkını da ister.
     expect(finds[1]._id).toEqual({ $nin: ["a"] });
     expect(JSON.stringify(finds[1].$or)).toContain("market.fairV");
+    // Açıklama özeti eksik/eski ilanlar da aday (adil değeri kayıt anında hesaplanmış olsa bile).
+    expect(JSON.stringify(finds[1].$or)).toContain("descDamage.v");
   });
 
   it("ilan kendi adil değerinin eğitiminden çıkarılır (excludeId)", async () => {

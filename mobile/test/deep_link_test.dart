@@ -32,4 +32,25 @@ void main() {
       expect(carIdFromDeepLink('https://otopiyasa.app/cars/$id$id'), isNull);
     });
   });
+
+  group('radarIdFromDeepLink', () {
+    test('radar bağlantısından kimliği çözer', () {
+      expect(radarIdFromDeepLink('/radar?r=$id'), id);
+      expect(radarIdFromDeepLink('https://otopiyasa.app/radar?r=$id'), id);
+      expect(radarIdFromDeepLink('otopiyasa://radar?r=$id'), id);
+    });
+
+    test('kimliksiz radar bağlantısı listeyi açar (boş metin)', () {
+      expect(radarIdFromDeepLink('https://otopiyasa.app/radar'), '');
+      expect(radarIdFromDeepLink('/radar?r=bozuk'), '');
+    });
+
+    test('radar olmayan bağlantılarda null döner', () {
+      expect(radarIdFromDeepLink(null), isNull);
+      expect(radarIdFromDeepLink('/cars/$id'), isNull);
+      expect(radarIdFromDeepLink('https://otopiyasa.app/'), isNull);
+      // Radar bağlantısı ilan sanılmaz.
+      expect(carIdFromDeepLink('/radar?r=$id'), isNull);
+    });
+  });
 }

@@ -13,6 +13,8 @@ export const AUDIT_ACTIONS = [
   "user_warned",
   "user_muted",
   "request_updated",
+  "listing_archived",
+  "listing_restored",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

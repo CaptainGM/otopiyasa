@@ -17,7 +17,7 @@ import { formatRelativeTr } from "@/lib/utils";
  * çalışır; aradaki sorgular son sonucu verir. Bir kontrolün hata vermesi diğerlerini bozmaz.
  */
 
-export type ProbeGroup = "Veri toplama" | "Site özellikleri" | "Hesap" | "Denetim";
+export type ProbeGroup = "Veri toplama" | "Bildirimler" | "Site özellikleri" | "Hesap" | "Denetim";
 
 export interface ProbeOutcome {
   ok: boolean;
@@ -162,6 +162,36 @@ export const PROBES: ProbeDefinition[] = [
     async run() {
       const active = await Car.countDocuments({ status: "active" }).hint({ status: 1, createdAt: -1 }).maxTimeMS(8000);
       return active > 0 ? { ok: true, detail: `${active.toLocaleString("tr-TR")} aktif ilan okunuyor` } : { ok: false, detail: "Aktif ilan bulunamadı" };
+    },
+  },
+
+  // ---- Bildirimler
+  {
+    key: "push",
+    label: "Anlık bildirim (web + mobil push)",
+    group: "Bildirimler",
+    ttlMs: 0,
+    async run() {
+      const [{ isPushConfigured }, { isFcmConfigured }] = await Promise.all([import("@/lib/web-push"), import("@/lib/fcm")]);
+      const missing = [!isPushConfigured() && "tarayıcı (VAPID)", !isFcmConfigured() && "mobil (FCM)"].filter(Boolean);
+      return missing.length === 0
+        ? { ok: true, detail: "Tarayıcı ve mobil push anahtarları tanımlı" }
+        : { ok: false, detail: `Anahtar eksik: ${missing.join(", ")}; bu kanaldan bildirim gitmez` };
+    },
+  },
+  {
+    key: "radar",
+    label: "Radar taraması",
+    group: "Bildirimler",
+    ttlMs: 0,
+    async run() {
+      const { radarSweepState } = await import("@/lib/radar");
+      const state = await radarSweepState();
+      const stats = (state?.lastStats ?? {}) as { radars?: number; notified?: number };
+      if (!state?.lastSweepAt) return { ok: false, detail: "Henüz hiç çalışmadı (sunucu motoru dakikada bir çalıştırır)" };
+      const fresh = Date.now() - new Date(state.lastSweepAt).getTime() < 10 * MINUTE;
+      const detail = `son tarama ${ago(state.lastSweepAt)} · ${stats.radars ?? 0} etkin radar`;
+      return fresh ? { ok: true, detail: `Çalışıyor · ${detail}` } : { ok: false, detail: `Gecikiyor · ${detail}` };
     },
   },
 

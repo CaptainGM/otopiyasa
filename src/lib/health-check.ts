@@ -197,14 +197,9 @@ async function notifyAdmins(items: Array<HealthIssue & { resolved?: boolean }>):
   const body = items.map((i) => `${i.title}: ${i.detail}`).join("\n");
 
   const { createNotification } = await import("@/lib/notify");
+  // push: bildirim kimliği push'a da konur, mobil uygulama aynı uyarıyı yoklamadan ikinci kez göstermez.
   for (const admin of admins) {
-    await createNotification({ userId: String(admin._id), type: "system", title, body: body.slice(0, 500), link: "/admin" });
-  }
-  try {
-    const { sendPushToUsers } = await import("@/lib/web-push");
-    await sendPushToUsers(admins.map((a) => String(a._id)), { title, body: body.slice(0, 180), url: "/admin" });
-  } catch (error) {
-    console.error("Sağlık bildirimi (push) gönderilemedi:", error);
+    await createNotification({ userId: String(admin._id), type: "system", title, body: body.slice(0, 500), link: "/admin", push: true });
   }
   try {
     const { isMailerConfigured, sendEmail, escapeHtml } = await import("@/lib/mailer");

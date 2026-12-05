@@ -261,6 +261,34 @@ async function main() {
   setTimeout(() => void runMarketSnapshot(), 5 * 60 * 1000);
   setInterval(() => void runMarketSnapshot(), 60 * 60 * 1000);
 
+  // RADAR: kriterine uyan ilan düşünce kullanıcıya bildirim (bkz. lib/radar.ts). Dakikada bir; ilan tarama turundan bağımsız,
+  // böylece başka makinenin (ya da üye ilanı onayının) yazdığı ilan da en geç bir dakikada bildirilir. Ortalama fiyat
+  // alarmları saatte bir yeter.
+  let radarRunning = false;
+  let lastAvgAlertAt = 0;
+  const runRadar = async () => {
+    if (radarRunning) return;
+    radarRunning = true;
+    try {
+      const { runRadarSweep, checkAverageAlerts } = await import("@/lib/radar");
+      const res = await runRadarSweep({ host: HOST_LABEL });
+      if (res.notified > 0) {
+        log(`📡 [RADAR] ${res.notified} radar bildirdi: ${res.matched} eşleşme, ${res.pushed} push${res.emailed ? `, ${res.emailed} e-posta` : ""} (${res.candidates} aday, ${res.ms} ms).`);
+      }
+      if (Date.now() - lastAvgAlertAt >= 60 * 60 * 1000) {
+        lastAvgAlertAt = Date.now();
+        const avg = await checkAverageAlerts();
+        if (avg.notified > 0) log(`📡 [RADAR] ${avg.notified} ortalama fiyat alarmı gönderildi.`);
+      }
+    } catch (err: unknown) {
+      console.warn(`[RADAR] ${(err as Error)?.message || err}`);
+    } finally {
+      radarRunning = false;
+    }
+  };
+  setTimeout(() => void runRadar(), 30 * 1000);
+  setInterval(() => void runRadar(), 60 * 1000);
+
   // Keşfet akışının CDN ısıtıcısı: ziyaretçinin rastgele seçtiği dilim önbellekte yoksa ilk liste saniyelerce gelmiyordu (bkz. lib/feed-warm.ts).
   // Dönem başına bir tur: şimdiki dönem hemen, bir sonraki dönem de değişmesine ~4 dk kala. Dakikalık kontrol ağ isteği yapmaz,
   // yalnızca ısıtılmamış dönem varsa 24 dilimi ister.

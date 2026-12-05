@@ -7,6 +7,7 @@ import { revalidateListing } from "@/lib/revalidate-listing";
 import { computeListingFair } from "@/lib/market-fair";
 import { logAudit } from "@/lib/audit-log";
 import { createNotification } from "@/lib/notify";
+import { notifyRadarsForListing } from "@/lib/radar";
 
 export const dynamic = "force-dynamic";
 
@@ -138,11 +139,14 @@ export async function POST(request: Request) {
         await createNotification({
           userId: car.ownerId.toString(),
           type: "listing",
+          push: true,
           title: "İlanın onaylandı ve yayında",
           body: car.title,
           link: `/cars/${car._id.toString()}`,
         }).catch(() => {});
       }
+      // İlan saatler önce eklenmiş olabilir; dakikalık radar taraması yalnızca yeni eklenenlere baktığı için burada tetiklenir.
+      await notifyRadarsForListing(car._id);
     } else {
       await logAudit({
         action: "listing_rejected",
@@ -155,6 +159,7 @@ export async function POST(request: Request) {
         await createNotification({
           userId: car.ownerId.toString(),
           type: "listing",
+          push: true,
           title: "İlanın reddedildi",
           body: `${car.title}: ${car.rejectionReason}`,
           link: `/listings`,

@@ -56,6 +56,7 @@ export async function POST(request: Request) {
     await createNotification({
       userId: user._id.toString(),
       type: "business",
+      push: true,
       title: approved ? "İşletme hesabın onaylandı" : "İşletme başvurun onaylanmadı",
       body: approved
         ? `${user.businessName} işletme hesabın aktif.`

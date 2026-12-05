@@ -43,7 +43,9 @@ import { formatListingDescription } from "@/lib/listing-description";
 import { assignColumns, FUEL_CARD, leftBaseHeight, MAP_BLOCK, rightBaseHeight, specsHeight } from "@/lib/detail-layout";
 import { getFuelCostForCar } from "@/lib/fuel-cost-data";
 import { resolvePlacement } from "@/lib/district-coords";
+import { isManualArchive, publicRemovedReason } from "@/lib/archive-reason";
 import {
+  AdminListingPanel,
   AdminPriceScaleIsland,
   FavoriteOrLogin,
   SellerPhoneNote,
@@ -292,7 +294,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
     ));
 
   return (
-    <div className="space-y-8 pb-10">
+    <div className="relative space-y-8 pb-10">
       <ScrollToTop id={car._id} />
       <RecentlyViewedTracker carId={car._id} />
       <ViewCounter carId={car._id} />
@@ -303,6 +305,14 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
         </Link>
         {isInactive && <span className="badge badge-danger">Arşiv kaydı</span>}
       </div>
+
+      {/* Yalnızca yöneticide görünür (tarayıcıda karar verilir; sayfa herkes için aynı önbellekte). Geniş ekranda sol boşlukta. */}
+      <AdminListingPanel
+        carId={car._id}
+        status={carDoc.status || "active"}
+        manualArchive={isManualArchive(carDoc.removedReason)}
+        canVerify={!isUserListing && Boolean(carDoc.listingUrl)}
+      />
 
       {/* Arşivdeki / Satılan İlan Uyarısı & Orijinal Link Doğrulama */}
       {isInactive && (
@@ -326,7 +336,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
               {carDoc.removedAt && (
                 <p className="mt-1 text-[11px] text-rose-200/80">
                   Arşive taşındı: {new Date(carDoc.removedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
-                  {carDoc.removedReason ? ` — ${carDoc.removedReason}` : ""}
+                  {publicRemovedReason(carDoc.removedReason) ? ` — ${publicRemovedReason(carDoc.removedReason)}` : ""}
                 </p>
               )}
             </div>

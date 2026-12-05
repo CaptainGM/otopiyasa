@@ -6,7 +6,7 @@ const NotificationSchema = new Schema(
     user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     type: {
       type: String,
-      enum: ["comment", "business", "listing", "offer", "question", "report", "system"],
+      enum: ["comment", "business", "listing", "offer", "question", "report", "system", "radar"],
       required: true,
     },
     title: { type: String, required: true },

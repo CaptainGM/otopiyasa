@@ -18,6 +18,7 @@ import 'package:otopiyasa/screens/nearby_screen.dart';
 import 'package:otopiyasa/screens/main_shell.dart';
 import 'package:otopiyasa/screens/login_screen.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
+import 'package:otopiyasa/screens/radar_screen.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/data_saver.dart';
 import 'package:otopiyasa/services/notification_service.dart';
@@ -56,6 +57,27 @@ void _openCar(String carId) {
   navigator.push(MaterialPageRoute(builder: (_) => DetailScreen(carId: carId)));
 }
 
+/// Bildirimin bağlantısını açar: `/cars/<id>` → ilan, `/radar?r=<id>` → o radarın eşleşmeleri.
+/// Eski yerel bildirimlerin yükü yalnızca ilan kimliğiydi; carIdFromDeepLink onu da çözer.
+void _openLink(String link) {
+  final carId = carIdFromDeepLink(link);
+  if (carId != null) {
+    _openCar(carId);
+    return;
+  }
+  final radarId = radarIdFromDeepLink(link);
+  if (radarId != null) {
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) return;
+    final key = 'radar:$radarId';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _recentlyOpened[key];
+    if (last != null && now - last < _duplicateOpenWindowMs) return;
+    _recentlyOpened[key] = now;
+    navigator.push(MaterialPageRoute(builder: (_) => RadarScreen(focusId: radarId)));
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Optimize image cache for smooth list scrolling and avoid re-downloading images
@@ -91,8 +113,8 @@ Future<void> _initializeSessionAndNotifications() async {
 Future<void> _startNotifications() async {
   try {
     await NotificationService.instance.init();
-    // Yoklama kanalıyla gelen bildirime dokunmak da ilanı açsın.
-    NotificationService.instance.onOpenCar = _openCar;
+    // Yoklama kanalıyla gelen bildirime dokunmak da ilanı / radarı açsın.
+    NotificationService.instance.onOpenLink = _openLink;
     NotificationService.instance.startPolling();
   } catch (error) {
     debugPrint('Bildirimler başlatılamadı: $error');
@@ -101,11 +123,11 @@ Future<void> _startNotifications() async {
   try {
     await PushService.instance.init();
     // FCM kanalı: uygulama açıkken/arkada plandayken gelen bildirime dokunma.
-    PushService.instance.onOpenCar = _openCar;
-    // Uygulama tamamen kapalıyken gelen bildirime dokunulup açıldıysa ilan kimliği
+    PushService.instance.onOpenLink = _openLink;
+    // Uygulama tamamen kapalıyken gelen bildirime dokunulup açıldıysa bağlantı
     // init sırasında saklanmıştı; burada açılır.
-    final pending = PushService.instance.consumePendingCarId();
-    if (pending != null) _openCar(pending);
+    final pending = PushService.instance.consumePendingLink();
+    if (pending != null) _openLink(pending);
   } catch (error) {
     debugPrint('Push bildirimleri başlatılamadı: $error');
   }
@@ -144,6 +166,13 @@ class OtoPiyasaApp extends StatelessWidget {
               settings: settings,
             );
           }
+          final radarId = radarIdFromDeepLink(settings.name);
+          if (radarId != null) {
+            return MaterialPageRoute(
+              builder: (_) => RadarScreen(focusId: radarId),
+              settings: settings,
+            );
+          }
           return null;
         },
         routes: {
@@ -153,6 +182,7 @@ class OtoPiyasaApp extends StatelessWidget {
           '/listings': (_) => const MyListingsScreen(),
           '/sell': (_) => const SellScreen(),
           '/notifications': (_) => const NotificationsScreen(),
+          '/radar': (_) => const RadarScreen(),
           '/profile': (_) => const ProfileScreen(),
           '/predict': (_) => const PredictScreen(),
           '/assistant': (_) => const AssistantScreen(),

@@ -31,6 +31,8 @@ export interface FcmPayload {
   title: string;
   body: string;
   url?: string;
+  /** Uygulama içi bildirimin kimliği: mobil uygulama aynı bildirimi yoklamada tekrar göstermez. */
+  tag?: string;
 }
 
 export async function sendFcmToUsers(
@@ -50,7 +52,7 @@ export async function sendFcmToUsers(
   const response = await getMessaging(fcmApp).sendEachForMulticast({
     tokens: tokens.map((t) => t.token),
     notification: { title: payload.title, body: payload.body },
-    data: payload.url ? { url: payload.url } : undefined,
+    data: payload.url || payload.tag ? { ...(payload.url ? { url: payload.url } : {}), ...(payload.tag ? { nid: payload.tag } : {}) } : undefined,
   });
 
   const dead: string[] = [];

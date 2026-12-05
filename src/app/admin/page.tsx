@@ -45,10 +45,14 @@ const AUDIT_LABEL: Record<string, string> = {
   user_warned: "Kullanıcı uyarıldı",
   user_muted: "Kullanıcı susturuldu",
   request_updated: "Talep güncellendi",
+  listing_archived: "İlan arşive alındı",
+  listing_restored: "İlan arşivden geri alındı",
 };
 
 const AUDIT_TONE: Record<string, string> = {
   listing_approved: "text-emerald-300",
+  listing_restored: "text-emerald-300",
+  listing_archived: "text-rose-300",
   business_approved: "text-emerald-300",
   report_reviewed: "text-emerald-300",
   listing_rejected: "text-rose-300",
@@ -224,7 +228,7 @@ export default async function AdminPage() {
                       {AUDIT_LABEL[row.action] || row.action}
                     </span>
                     <span className="text-slate-300">{row.targetLabel}</span>
-                    {row.targetId && (row.action === "listing_approved" || row.action === "listing_rejected") && (
+                    {row.targetId && row.action.startsWith("listing_") && (
                       <a
                         href={`/cars/${row.targetId}`}
                         target="_blank"

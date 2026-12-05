@@ -22,3 +22,18 @@ String? carIdFromDeepLink(String? link) {
 }
 
 String? _validId(String value) => _objectId.hasMatch(value) ? value : null;
+
+/// Radar bildirimi: `/radar?r=<id>` (birden çok eşleşme) → radar kimliği; `/radar` → boş metin (radar listesi);
+/// başka yol → null. Web bağlantısı (`https://otopiyasa.app/radar?r=…`), göreli yol ve özel şema
+/// (`otopiyasa://radar?r=…`, "radar" host kısmına düşer) desteklenir.
+String? radarIdFromDeepLink(String? link) {
+  if (link == null || link.trim().isEmpty) return null;
+  final uri = Uri.tryParse(link.trim());
+  if (uri == null) return null;
+  final segments = uri.pathSegments.where((segment) => segment.isNotEmpty).toList();
+  final isRadar = (segments.length == 1 && segments[0] == 'radar') ||
+      (segments.isEmpty && uri.host == 'radar');
+  if (!isRadar) return null;
+  final id = uri.queryParameters['r'] ?? '';
+  return _objectId.hasMatch(id) ? id : '';
+}

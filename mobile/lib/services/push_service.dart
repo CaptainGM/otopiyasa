@@ -7,7 +7,6 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/notification_service.dart';
-import 'package:otopiyasa/utils/deep_link.dart';
 
 /// FIREBASE CLOUD MESSAGING (FCM) — uygulama TAMAMEN KAPALIYKEN bildirim.
 ///
@@ -30,13 +29,13 @@ class PushService {
   final _api = ApiService();
   bool _initialized = false;
 
-  /// Bildirime dokunulduğunda ilanı açmak için main.dart tarafından bağlanır.
-  /// Servis Navigator'a doğrudan erişmediği için geri çağrı dışarıdan verilir.
-  void Function(String carId)? onOpenCar;
+  /// Bildirime dokunulduğunda ilgili ekranı (ilan, radar eşleşmeleri) açmak için main.dart tarafından bağlanır.
+  /// Servis Navigator'a doğrudan erişmediği için geri çağrı dışarıdan verilir; bildirimin bağlantısını alır.
+  void Function(String link)? onOpenLink;
 
   /// Uygulama tamamen kapalıyken gelen bildirime dokunulup açıldığında
-  /// getInitialMessage ile gelen ilan; arayüz kurulunca işlenir.
-  String? _pendingCarId;
+  /// getInitialMessage ile gelen bağlantı; arayüz kurulunca işlenir.
+  String? _pendingLink;
 
   Future<void> init() async {
     if (_initialized) return;
@@ -65,11 +64,9 @@ class PushService {
         final title = message.notification?.title;
         final body = message.notification?.body;
         if (title != null) {
-          NotificationService.instance.showRaw(
-            title,
-            body ?? '',
-            carId: carIdFromDeepLink(_linkOf(message)),
-          );
+          // Kimlik işaretlenir: 5 dakikalık yoklama aynı bildirimi ikinci kez göstermesin.
+          NotificationService.instance.markShown(_nidOf(message));
+          NotificationService.instance.showRaw(title, body ?? '', link: _linkOf(message));
         }
       });
 
@@ -78,9 +75,9 @@ class PushService {
       FirebaseMessaging.onMessageOpenedApp.listen((message) => _openFromMessage(message));
 
       // Uygulama tamamen kapalıyken dokunulup açıldıysa: arayüz henüz kurulmadığı
-      // için ilan kimliği saklanır, main.dart hazır olunca consumePendingCarId alır.
+      // için bağlantı saklanır, main.dart hazır olunca consumePendingLink alır.
       final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) _pendingCarId = carIdFromDeepLink(_linkOf(initial));
+      if (initial != null) _pendingLink = _linkOf(initial);
     } catch (error) {
       // Native Firebase yapılandırması yoksa buraya düşer — beklenen durum, sessizce devam.
       developer.log('PushService devre dışı (Firebase yapılandırılmamış): $error');
@@ -98,16 +95,24 @@ class PushService {
     return raw.startsWith('/') ? 'https://otopiyasa.app$raw' : 'https://otopiyasa.app/cars/$raw';
   }
 
-  void _openFromMessage(RemoteMessage message) {
-    final carId = carIdFromDeepLink(_linkOf(message));
-    if (carId != null) onOpenCar?.call(carId);
+  /// Sunucunun push yüküne koyduğu uygulama içi bildirim kimliği (bkz. src/lib/notify.ts).
+  static String? _nidOf(RemoteMessage message) {
+    final raw = message.data['nid'];
+    return raw is String && raw.isNotEmpty ? raw : null;
   }
 
-  /// Kapalıyken açılan bildirimin ilanı (bir kez döner).
-  String? consumePendingCarId() {
-    final id = _pendingCarId;
-    _pendingCarId = null;
-    return id;
+  // Dokunma yollarında kimlik işaretlenmez: tepside eski bir bildirime dokunmak sayacı geri alıp en yeni bildirimi
+  // yeniden düşürürdü. İşaretleme yalnızca alma yollarında (onMessage, arka plan işleyicisi) yapılır.
+  void _openFromMessage(RemoteMessage message) {
+    final link = _linkOf(message);
+    if (link != null) onOpenLink?.call(link);
+  }
+
+  /// Kapalıyken açılan bildirimin bağlantısı (bir kez döner).
+  String? consumePendingLink() {
+    final link = _pendingLink;
+    _pendingLink = null;
+    return link;
   }
 
   bool _wasLoggedIn = false;
@@ -135,7 +140,10 @@ class PushService {
 }
 
 /// FCM'in arka plan/kapalı-uygulama mesajları için üst düzey giriş noktası
-/// olarak kaydedilmesi ZORUNLU (plugin bunu bekliyor), fiilen boş — bildirim
-/// tipi mesajlarda işletim sistemi zaten kendi göstergesini çiziyor.
+/// olarak kaydedilmesi ZORUNLU (plugin bunu bekliyor). Bildirimi işletim sistemi
+/// zaten çiziyor; burada yalnızca kimliği işaretlenir: uygulamaya dönülünce
+/// yoklama aynı bildirimi telefona ikinci kez düşürmesin.
 @pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {}
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await NotificationService.markShownInBackground(PushService._nidOf(message));
+}

@@ -8,6 +8,8 @@ import type { ColorOption } from "@/lib/color-counts";
 import { FormattedNumberInput } from "@/components/FormattedNumberInput";
 import { VEHICLE_CLASSES } from "@/lib/vehicle-scope";
 import { Icon } from "@/components/Icon";
+import Link from "next/link";
+import { radarFiltersFromSearchParams } from "@/lib/radar-filters";
 
 
 export function CarFilters({
@@ -422,6 +424,15 @@ export function CarFilters({
         >
           Temizle
         </button>
+        {/* Uygulanan aramayı radara çevirir: bu ölçüte uyan yeni ilan düşünce bildirim gelir. */}
+        <Link
+          href={`/radar?${new URLSearchParams(radarFiltersFromSearchParams(searchParams)).toString()}`}
+          className="btn btn-ghost flex-1 justify-center sm:ml-auto sm:flex-none"
+          title="Bu aramaya uyan yeni ilan düşünce haber ver"
+        >
+          <Icon name="radar" size={16} />
+          Radara ekle
+        </Link>
       </div>
     </form>
   );

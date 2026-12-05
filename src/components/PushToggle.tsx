@@ -16,7 +16,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 
 type State = "loading" | "unsupported" | "off" | "on" | "denied" | "busy";
 
-export function PushToggle() {
+export function PushToggle({ description = "Favori araçlarının fiyatı düştüğünde anlık bildirim al." }: { description?: string } = {}) {
   const [state, setState] = useState<State>("loading");
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -134,9 +134,7 @@ export function PushToggle() {
         </span>
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Tarayıcı bildirimleri</h2>
-          <p className="text-sm text-slate-500">
-            Favori araçlarının fiyatı düştüğünde anlık bildirim al.
-          </p>
+          <p className="text-sm text-slate-500">{description}</p>
         </div>
       </div>
 

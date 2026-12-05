@@ -1,29 +1,19 @@
 import { NextResponse } from "next/server";
-import { Types } from "mongoose";
 import { readJson } from "@/lib/http";
-import { connectDB } from "@/lib/mongodb";
-import { Subscription } from "@/models/Subscription";
-import { User } from "@/models/User";
 import { getCurrentUser } from "@/lib/auth";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
+import { createRadar, deleteRadar, listRadars } from "@/lib/radar-store";
 
-/** Bir hesabın tutabileceği en fazla kayıtlı arama; her biri her taramada sorgu ve e-posta demek. */
-const MAX_SUBSCRIPTIONS = 20;
-
-const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-const amount = (v: unknown, min: number, max: number) => {
-  const n = Number(v);
-  return v !== null && v !== "" && Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : null;
-};
-
+/**
+ * ESKİ kayıtlı arama ucu: 1.0.63 ve öncesi mobil sürümler bunu kullanır ({brand, model, maxPrice, targetAvgPrice}).
+ * Kayıtlar artık radar olarak tutulur (bkz. /api/radar); yanıt eski alanları (_id, brand, model, maxPrice,
+ * targetAvgPrice) da taşır. Eski sürümlerden kurulanlar e-posta + push ile bildirir.
+ */
 export async function GET() {
   try {
     const auth = await getCurrentUser();
     if (!auth) return NextResponse.json({ subscriptions: [] });
-
-    await connectDB();
-    const rows = await Subscription.find({ user: auth.userId }).sort({ createdAt: -1 }).lean();
-    return NextResponse.json({ subscriptions: rows });
+    return NextResponse.json({ subscriptions: await listRadars(auth.userId) });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Abonelikler yüklenemedi." }, { status: 500 });
@@ -39,45 +29,20 @@ export async function POST(request: Request) {
     if (limited) return limited;
 
     const body = await readJson(request, { flat: true });
-    const brand = text(body.brand, 40);
-    const model = text(body.model, 60);
-    const yearMin = amount(body.yearMin, 1950, 2100);
-    const yearMax = amount(body.yearMax, 1950, 2100);
-    const maxPrice = amount(body.maxPrice, 1, 1_000_000_000);
-    const targetAvgPrice = amount(body.targetAvgPrice, 1, 1_000_000_000);
-    if (targetAvgPrice && !brand) {
-      return NextResponse.json(
-        { error: "Ortalama fiyat alarmı için marka seçmelisin." },
-        { status: 400 }
-      );
-    }
-
-    await connectDB();
-    // Uyarı hesabın kendi (doğrulanmış) adresine gider. Eskiden gövdedeki e-posta olduğu gibi
-    // kaydediliyordu; herkes başka birinin adresine bizim sunucumuzdan e-posta attırabiliyordu.
-    const user = await User.findById(auth.userId).select("email").lean<{ email?: string }>();
-    if (!user?.email) return NextResponse.json({ error: "Kullanıcı bulunamadı." }, { status: 404 });
-
-    const count = await Subscription.countDocuments({ user: auth.userId });
-    if (count >= MAX_SUBSCRIPTIONS) {
-      return NextResponse.json(
-        { error: `En fazla ${MAX_SUBSCRIPTIONS} kayıtlı arama tutabilirsin. Önce birini sil.` },
-        { status: 400 }
-      );
-    }
-
-    const created = await Subscription.create({
-      user: auth.userId,
-      email: user.email,
-      brand: brand || null,
-      model: model || null,
-      yearMin,
-      yearMax,
-      maxPrice,
-      targetAvgPrice,
-    });
-
-    return NextResponse.json({ subscription: created });
+    const res = await createRadar(
+      auth.userId,
+      {
+        brand: body.brand,
+        model: body.model,
+        yearMin: body.yearMin,
+        yearMax: body.yearMax,
+        maxPrice: body.maxPrice,
+        targetAvgPrice: body.targetAvgPrice,
+      },
+      { legacy: true }
+    );
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
+    return NextResponse.json({ subscription: res.radar });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Abonelik oluşturulamadı." }, { status: 500 });
@@ -90,12 +55,8 @@ export async function DELETE(request: Request) {
     if (!auth) return NextResponse.json({ error: "Giriş yapmalısınız." }, { status: 401 });
 
     const { id } = await readJson(request, { flat: true });
-    if (typeof id !== "string" || !Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ error: "id zorunludur." }, { status: 400 });
-    }
-
-    await connectDB();
-    await Subscription.deleteOne({ _id: id, user: auth.userId });
+    if (typeof id !== "string" || !id) return NextResponse.json({ error: "id zorunludur." }, { status: 400 });
+    await deleteRadar(auth.userId, id);
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error(err);

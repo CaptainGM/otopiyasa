@@ -10,6 +10,7 @@ import { validateListingFields, validateListingImages } from "@/lib/listing-vali
 import { moderateNewListing } from "@/lib/listing-moderation";
 import { validateMinOffer } from "@/lib/offers";
 import { logAudit } from "@/lib/audit-log";
+import { notifyRadarsForListing } from "@/lib/radar";
 import { normalizeFuelType } from "@/lib/normalize-fuel";
 import { loadSegmentCap } from "@/lib/segment-cap-data";
 import { segmentCapMessage } from "@/lib/segment-cap";
@@ -184,6 +185,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (input.price !== car.price) car.priceHistory.push({ price: input.price });
     car.price = input.price;
 
+    const wasApproved = car.moderationStatus === "approved";
     car.moderationStatus = outcome.status;
     car.rejectionReason = outcome.status === "rejected" ? outcome.reason : "";
     await car.save();
@@ -191,6 +193,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
     if (outcome.status === "approved") {
       await logAudit({ action: "listing_approved", targetLabel: car.title, targetId: car._id.toString() });
+      // Reddedilmiş/bekleyen ilan düzeltilip yayına girdiyse radarlara yeni ilan gibi düşer (eklenme tarihi eski).
+      if (!wasApproved && car.status === "active") await notifyRadarsForListing(car._id);
     } else if (outcome.status === "rejected") {
       await logAudit({ action: "listing_rejected", targetLabel: car.title, targetId: car._id.toString(), reason: outcome.reason });
     }

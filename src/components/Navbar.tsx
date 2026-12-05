@@ -72,6 +72,9 @@ export function Navbar() {
               <Link href="/favorites" className="nav-link">
                 Favoriler
               </Link>
+              <Link href="/radar" className="nav-link" title="Kriterine uyan ilan düşünce haber ver">
+                Radar
+              </Link>
               <Link href="/offers" className="nav-link">
                 Tekliflerim
               </Link>

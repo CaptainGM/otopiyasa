@@ -11,7 +11,7 @@ import { listingCompleteness, showsListingQuality } from "@/lib/listing-complete
 import { getCurrentUser, requireAdmin } from "@/lib/auth";
 import { logAudit } from "@/lib/audit-log";
 import { buildPriceBins } from "@/lib/price-bins";
-import { getSimilarCars } from "@/lib/recommendations";
+import { getSimilarCarIds, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
 import { serializeCarListItem } from "@/lib/serialize-car-list-item";
 import { enrichArabamCarIfNeeded } from "@/lib/scraper/enrich-arabam";
 import { cached, CACHE_TTL } from "@/lib/cache";
@@ -82,11 +82,16 @@ export async function GET(
       cached(`segment:${carDoc.brand}|${carDoc.model}`, CACHE_TTL.medium, () =>
         loadSegmentPrices(carDoc.brand, carDoc.model, carDoc.vehicleClass || "otomobil")
       ),
-      cached(
-        `similar:${carDoc.brand}|${carDoc.model}|${Math.round(carDoc.price / 100000)}|${carDoc.title.slice(0, 30)}`,
-        CACHE_TTL.medium,
-        () => getSimilarCars(carDoc._id.toString(), carDoc.brand, carDoc.model, carDoc.price, 40, carDoc.title, carDoc.year, carDoc.mileage, undefined, carDoc.vehicleClass)
-      ),
+      // Benzer ilanlar: web ilan sayfası ve /api/cars/:id/similar ile aynı sıra (aynı ilan belgesiyle); ilk sayfa burada,
+      // kalanı uygulamanın "Daha fazlasını gör" düğmesiyle sayfa sayfa. Toplam sayı başlıkta ve düğmede gösterilir.
+      cached(`similar:v2:${carDoc._id}|${carDoc.year}|${carDoc.mileage}|${carDoc.price}`, CACHE_TTL.medium, async () => {
+        const ids = await getSimilarCarIds(
+          carDoc._id.toString(),
+          { brand: carDoc.brand, model: carDoc.model, year: carDoc.year, mileage: carDoc.mileage, vehicleClass: carDoc.vehicleClass },
+          carDoc
+        );
+        return { total: ids.length, cars: await loadCarsInOrder(ids.slice(0, SIMILAR_PAGE_SIZE)) };
+      }),
       // Web ilan sayfasıyla aynı adil değer (mobildeki gösterge ve fiyat analizi kartı bunu kullanır).
       liveFairValue(carDoc).catch(() => null),
     ]);
@@ -126,7 +131,8 @@ export async function GET(
       fairMethod: live?.prediction.method ?? null,
       priceBins: buildPriceBins(segment.prices, car.price),
       segmentLabel: segment.label,
-      similarCars: similarCars.map((s) => ({
+      similarTotal: similarCars.total,
+      similarCars: similarCars.cars.map((s) => ({
         ...serializeCarListItem(s),
         brand: s.brand,
         model: s.model,

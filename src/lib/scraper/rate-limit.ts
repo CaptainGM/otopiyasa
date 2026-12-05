@@ -53,8 +53,10 @@ export async function withRetry<T>(
       lastError = error;
       if (attempt < retries) {
         const backoff = jitter(1000 * 2 ** attempt);
+        // Nedeni de yazılır: "başarısız" tek başına zaman aşımı mı, yönlendirme döngüsü mü, ağ hatası mı ayırt ettirmiyordu.
+        const reason = String((error as Error)?.message ?? error).split("\n")[0].slice(0, 160);
         console.warn(
-          `${options.label || "İstek"} başarısız (deneme ${attempt + 1}/${retries + 1}), ${Math.round(backoff)}ms sonra tekrar denenecek.`
+          `${options.label || "İstek"} başarısız (deneme ${attempt + 1}/${retries + 1}): ${reason}; ${Math.round(backoff)}ms sonra tekrar denenecek.`
         );
         await sleep(backoff);
       }

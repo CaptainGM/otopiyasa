@@ -43,7 +43,9 @@ import { formatListingDescription } from "@/lib/listing-description";
 import { assignColumns, FUEL_CARD, leftBaseHeight, MAP_BLOCK, rightBaseHeight, specsHeight } from "@/lib/detail-layout";
 import { getFuelCostForCar } from "@/lib/fuel-cost-data";
 import { resolvePlacement } from "@/lib/district-coords";
+import { isManualArchive, publicRemovedReason } from "@/lib/archive-reason";
 import {
+  AdminListingActions,
   AdminPriceScaleIsland,
   FavoriteOrLogin,
   SellerPhoneNote,
@@ -297,10 +299,14 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
       <RecentlyViewedTracker carId={car._id} />
       <ViewCounter carId={car._id} />
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <Link href="/" className="btn btn-ghost -ml-2 text-sm">
-          <Icon name="arrowLeft" size={16} />
-          Keşfet
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/" className="btn btn-ghost -ml-2 text-sm">
+            <Icon name="arrowLeft" size={16} />
+            Keşfet
+          </Link>
+          {/* Yalnızca yöneticide görünür (tarayıcıda karar verilir; sayfa herkes için aynı önbellekte). */}
+          <AdminListingActions carId={car._id} status={carDoc.status || "active"} manualArchive={isManualArchive(carDoc.removedReason)} />
+        </div>
         {isInactive && <span className="badge badge-danger">Arşiv kaydı</span>}
       </div>
 
@@ -326,7 +332,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
               {carDoc.removedAt && (
                 <p className="mt-1 text-[11px] text-rose-200/80">
                   Arşive taşındı: {new Date(carDoc.removedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
-                  {carDoc.removedReason ? ` — ${carDoc.removedReason}` : ""}
+                  {publicRemovedReason(carDoc.removedReason) ? ` — ${publicRemovedReason(carDoc.removedReason)}` : ""}
                 </p>
               )}
             </div>

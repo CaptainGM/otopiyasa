@@ -153,6 +153,75 @@ export function RestrictedListingGate({ carId }: { carId: string }) {
  * Fiyat skalası kartı yalnızca yöneticiye gösterilir. İlan sayfasını dinamik çerez kontrolünden
  * kurtarıp tam statik/ISR önbelleğe alınabilmesi için istemci adası olarak çizilir.
  */
+/**
+ * Yönetici: ilanı arşive al (sol üstte, "Keşfet"in yanında). Yalnızca yöneticide görünür; sunucu da requireAdmin ile
+ * denetler. Yanlışlıkla arşivlenen ilan aynı yerden geri alınabilir (yalnızca elle arşivlenenler; kaynakta kalkan ilanı
+ * geri açmak bekçinin işi).
+ */
+export function AdminListingActions({ carId, status, manualArchive }: { carId: string; status: string; manualArchive: boolean }) {
+  const { viewer } = useViewer();
+  const router = useRouter();
+  const [state, setState] = useState<{ status: string; manual: boolean }>({ status, manual: manualArchive });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (viewer?.role !== "admin") return null;
+
+  async function run(action: "archive" | "restore") {
+    const question =
+      action === "archive"
+        ? "Bu ilan arşive taşınsın mı? Keşfet'te, aramalarda ve radarda artık görünmez."
+        : "İlan arşivden çıkarılıp yeniden yayına alınsın mı?";
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/listings/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ carId, action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) throw new Error(data.error || data.message || "İşlem yapılamadı.");
+      setState(action === "archive" ? { status: "removed", manual: true } : { status: "active", manual: false });
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {state.status === "active" && (
+        <button
+          type="button"
+          onClick={() => run("archive")}
+          disabled={busy}
+          className="btn btn-secondary border-rose-500/40 px-3 py-1.5 text-sm text-rose-200 hover:bg-rose-500/15 disabled:opacity-60"
+          title="Yönetici: ilanı yayından kaldırıp arşive taşı"
+        >
+          <Icon name="archive" size={15} />
+          {busy ? "Taşınıyor…" : "İlanı arşive al"}
+        </button>
+      )}
+      {state.status === "removed" && state.manual && (
+        <button
+          type="button"
+          onClick={() => run("restore")}
+          disabled={busy}
+          className="btn btn-secondary px-3 py-1.5 text-sm disabled:opacity-60"
+          title="Yönetici: elle arşivlenen ilanı yeniden yayına al"
+        >
+          <Icon name="arrowLeft" size={15} />
+          {busy ? "Alınıyor…" : "Arşivden geri al"}
+        </button>
+      )}
+      {error && <span className="text-xs text-rose-300">{error}</span>}
+    </span>
+  );
+}
+
 export function AdminPriceScaleIsland({ scale }: { scale: PriceScale | null }) {
   const { viewer } = useViewer();
   if (viewer?.role !== "admin" || !scale) return null;

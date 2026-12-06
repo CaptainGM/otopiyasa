@@ -36,12 +36,53 @@ export interface ArabamListDoc {
   town: string | null;
 }
 
+/** Kaynağın kategori ağacındaki bir düğüm: 1 = kategori (Otomobil), 2 = marka, 3 = model. */
+export interface ArabamCategoryNode {
+  name: string;
+  /** Ör. "otomobil/ds-automobiles" ya da "arazi-suv-pick-up/hyundai-tucson". */
+  path: string;
+  level: number;
+  count: number | null;
+}
+
 export interface ArabamListPage {
   docs: ArabamListDoc[];
   total: number | null;
   totalPages: number | null;
   /** Kasa tipi filtre sayıları (kaynağın kendi yazımıyla). */
   bodyTypes: { value: string; count: number }[];
+  /** Kaynağın açtığı sayfanın kendi yolu: istenen model yolu değilse (sessiz yönlendirme) sayfa o model değildir. */
+  absolutePath?: string | null;
+  /** Sayfanın kategori filtresindeki ağaç (kategori sayfasında markalar, marka sayfasında modeller). */
+  categoryTree?: ArabamCategoryNode[];
+}
+
+/** Kategori filtresinin ağacını düz listeye çevirir (kaynak ağacı CategoryFacets[].MobileItems/Items altında verir). */
+function categoryTreeOf(model: Record<string, unknown>): ArabamCategoryNode[] {
+  const out: ArabamCategoryNode[] = [];
+  const seen = new Set<string>();
+  const walk = (items: unknown, depth: number) => {
+    if (!Array.isArray(items) || depth > 6) return;
+    for (const it of items as Record<string, any>[]) {
+      if (!it || typeof it !== "object") continue;
+      const raw = typeof it.AbsoluteUrl === "string" ? it.AbsoluteUrl : typeof it.Url === "string" ? it.Url : "";
+      const path = raw.replace(/^\/?(ikinci-el\/)?/, "").replace(/\/+$/, "").toLowerCase();
+      const name = typeof it.Name === "string" ? it.Name.trim() : "";
+      const level = Number(it.Level);
+      if (path && name && Number.isInteger(level) && !seen.has(path)) {
+        seen.add(path);
+        const count = Number(it.Count);
+        out.push({ name, path, level, count: Number.isFinite(count) ? count : null });
+      }
+      walk(it.SubCategories, depth + 1);
+    }
+  };
+  const facets = Array.isArray(model.CategoryFacets) ? (model.CategoryFacets as Record<string, unknown>[]) : [];
+  for (const facet of facets) {
+    walk(facet?.MobileItems, 0);
+    walk(facet?.Items, 0);
+  }
+  return out;
 }
 
 /** `start` konumundaki { veya [ ile açılan JSON değerinin bittiği konumu bulur (metin içindeki ayraçları saymaz). */
@@ -168,6 +209,9 @@ export function parseArabamListPage(html: string): ArabamListPage {
   const docs = (rawDocs || []).map(toDoc).filter((d): d is ArabamListDoc => d !== null);
   const total = Number(holder?.Total);
   const totalPages = Number(holder?.TotalPages);
+  const absolutePath = typeof model.AbsolutePath === "string" && model.AbsolutePath.trim()
+    ? model.AbsolutePath.trim().replace(/^\/+|\/+$/g, "").toLowerCase()
+    : null;
   return {
     docs,
     total: Number.isInteger(total) && total >= 0 ? total : null,
@@ -175,6 +219,8 @@ export function parseArabamListPage(html: string): ArabamListPage {
     bodyTypes: (bodyFacet?.Items || [])
       .map((it) => ({ value: String(it?.Value ?? it?.Name ?? "").trim(), count: Number(it?.Count) || 0 }))
       .filter((it) => it.value && it.count > 0),
+    absolutePath,
+    categoryTree: categoryTreeOf(model),
   };
 }
 

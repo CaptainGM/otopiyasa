@@ -6,7 +6,6 @@ import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
 import { escapeRegExp } from "@/lib/utils";
 import { familyModelNames } from "@/lib/model-family";
-import { derivePainted } from "@/lib/price-prediction";
 import {
   conditionCurves,
   conditionOfRow,
@@ -41,6 +40,9 @@ export async function GET(request: Request) {
   };
   const kmMin = numParam("kmMin");
   const kmMax = numParam("kmMax");
+  // Özet yanıt (ozet=1): yalnızca değer kaybı etkileri. Değerleme raporu 12 aylık projeksiyonu bu sayfayla aynı orandan kurar;
+  // marka/model listeleri ve örnek ilanlar gönderilmez.
+  const summaryOnly = url.searchParams.get("ozet") === "1";
 
   if ((brand && brand.length > 80) || (model && model.length > 80)) {
     return NextResponse.json({ error: "Marka ve model en fazla 80 karakter olabilir." }, { status: 400 });
@@ -77,7 +79,9 @@ export async function GET(request: Request) {
       model: { $in: modelNames },
       price: { $gte: 50_000, $lte: 40_000_000 },
     },
-    { year: 1, price: 1, mileage: 1, title: 1, imageUrl: 1, city: 1, damageFlag: 1, paintChange: 1 }
+    // Açıklamadaki hasar özeti ve kaynak da okunur: durum adil değerle aynı kuraldan gelir (bkz. conditionOfRow; kurumsal
+    // kaynakların tramer işareti ağır hasar sayılmaz).
+    { year: 1, price: 1, mileage: 1, title: 1, imageUrl: 1, city: 1, sourceSite: 1, damageFlag: 1, paintChange: 1, "descDamage.summary": 1 }
   )
     .sort({ createdAt: -1 })
     .limit(3000)
@@ -90,8 +94,10 @@ export async function GET(request: Request) {
       title?: string;
       imageUrl?: string;
       city?: string;
+      sourceSite?: string;
       damageFlag?: boolean;
       paintChange?: string;
+      descDamage?: { summary?: string } | null;
     }[]
   >();
 
@@ -102,7 +108,7 @@ export async function GET(request: Request) {
     year: c.year,
     mileage: c.mileage ?? 0,
     price: c.price,
-    condition: conditionOfRow(c, derivePainted),
+    condition: conditionOfRow(c),
   }));
   const cars = inKmRange.filter((c, i) => conditionFilter === "all" || rowsInRange[i].condition === conditionFilter);
   const conditionCounts = {
@@ -112,6 +118,10 @@ export async function GET(request: Request) {
   };
   const maxKm = allCars.reduce((m, c) => Math.max(m, c.mileage ?? 0), 0);
   const filters = { hasar: conditionFilter, kmMin, kmMax };
+
+  if (summaryOnly) {
+    return NextResponse.json({ brand, model, count: cars.length, effects: cars.length ? modelEffects(rowsInRange) : null }, { headers: MODEL_CACHE });
+  }
 
   if (cars.length === 0) {
     return NextResponse.json({
@@ -182,27 +192,6 @@ export async function GET(request: Request) {
     }))
     .sort((a, b) => a.year - b.year);
 
-  // Yıllık amortisman (değer kaybı) oranı tahmini
-  let totalDepreciationPct = 0;
-  let validSteps = 0;
-  for (let i = 1; i < yearlyData.length; i++) {
-    const prev = yearlyData[i - 1];
-    const curr = yearlyData[i];
-    if (curr.avgPrice > 0 && prev.avgPrice > 0 && curr.avgPrice > prev.avgPrice) {
-      const yearDiff = curr.year - prev.year;
-      if (yearDiff > 0) {
-        const dropPct =
-          (((curr.avgPrice - prev.avgPrice) / curr.avgPrice) * 100) / yearDiff;
-        totalDepreciationPct += dropPct;
-        validSteps += 1;
-      }
-    }
-  }
-  const annualDepreciationRate =
-    validSteps > 0
-      ? Math.round((totalDepreciationPct / validSteps) * 10) / 10
-      : 0;
-
   // 2. Kilometre vs Fiyat Dağılımı
   const mileageBuckets = [
     { label: "0 - 50 bin km", min: 0, max: 50000, count: 0, sumPrice: 0, prices: [] as number[] },
@@ -250,8 +239,10 @@ export async function GET(request: Request) {
     mileageData,
     stats: {
       overallAvgPrice,
-      // Yaş, km ve hasar birlikte ayrıştırılmış regresyon varsa o; yoksa eski ardışık yıl farkı ortalaması.
-      annualDepreciationRate: effects.annualLossPct ?? annualDepreciationRate,
+      // Yaş, km ve hasar birlikte ayrıştırılmış regresyonun yaş etkisi; örnek yetersizse null (arayüz "—" gösterir). Eskiden
+      // ardışık yıl ortalamalarının farkına düşülüyordu: yalnızca yeni yılın pahalı olduğu adımları sayıp oranı şişiriyor, hiç
+      // adım yoksa 0 yazıyordu. Güncel arayüzler bu alanı kullanmıyor; eski mobil sürümler null'ı 0 gösterir (önceki davranış).
+      annualDepreciationRate: effects.annualLossPct,
       minYear: yearlyData[0]?.year || null,
       maxYear: yearlyData[yearlyData.length - 1]?.year || null,
     },

@@ -1,11 +1,11 @@
 import { cached, CACHE_TTL } from "@/lib/cache";
 import { Car } from "@/models/Car";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
-import { derivePainted, predictPrice, withPredictionMemo, type Condition } from "@/lib/price-prediction";
+import { predictPrice, withPredictionMemo, type Condition } from "@/lib/price-prediction";
 import { DEAL_MAX_MILEAGE, DEAL_MIN_YEAR, SUSPICIOUS_DISCOUNT } from "@/lib/deals";
 import { MIN_MARKET_COMPARABLES } from "@/lib/market-position";
 import { parseDamageReport } from "@/lib/damage-report";
-import { buildDescDamage, effectivePaintChange } from "@/lib/damage-effective";
+import { buildDescDamage, effectivePaintChange, listingCondition } from "@/lib/damage-effective";
 import { DESC_DAMAGE_VERSION } from "@/lib/description-damage";
 import type { DescDamageRecord } from "@/types";
 import { assertsHeavyDamage } from "@/lib/heavy-damage-text";
@@ -33,8 +33,12 @@ const STALE_MS = 24 * 60 * 60 * 1000;
  * literatür çalışmasındaki birini-dışarıda-bırak (LOO) ölçümüyle aynı biçimde hesaplıyor.
  * Sürüm 5 (5 Aralık 2026): boya durumu "etkin hasar"dan gelir (bkz. damage-effective.ts): kaynak şeması boşsa ya da satıcı
  * işaretlemeden "Tamamı orjinal" bırakmışsa açıklamadaki "2 boyalı, 1 değişen" gibi beyan kullanılır.
+ * Sürüm 6 (6 Aralık 2026): emsal çıpası sürekli (sapma %15–%50 arası kademeli; eskiden %20/%25'te tek adımda atlıyordu), kurumsal
+ * kaynakların her tramer kaydında koyduğu işaret ağır hasar sayılmaz (bkz. heavyDamageRecord) ve ilanın kopyası da (aynı yıl, km
+ * ±800, fiyat ±%2) kendi adil değerinden çıkarılır. Geriye dönük test: ±%10 isabet %61,9 → %63,4 (rastgele 13.583 ilan), son 14
+ * günün ilanlarında %67,0 → %68,7.
  */
-export const FAIR_LOGIC_VERSION = 5;
+export const FAIR_LOGIC_VERSION = 6;
 
 /**
  * Fırsat bandı: adil değerin %10–%40 altı (üst sınır SUSPICIOUS_DISCOUNT, bkz. deals.ts). Adil değer tahmini olduğu için
@@ -49,12 +53,13 @@ export const DEAL_MIN_PRICE = 500_000;
 const DEAL_EXCLUDED_CLASSES = new Set(["motosiklet", "karavan"]);
 
 
-export function conditionOf(car: { damageFlag?: boolean; paintChange?: string; descDamage?: DescDamageRecord | null }): Condition {
-  if (car.damageFlag) return "damaged";
-  return derivePainted(effectivePaintChange(car).paintChange) ? "painted" : "clean";
+/** İlanın fiyat durumu; değer kaybı sayfasıyla aynı kural (bkz. listingCondition). */
+export function conditionOf(car: { damageFlag?: boolean; sourceSite?: string; paintChange?: string; descDamage?: DescDamageRecord | null }): Condition {
+  return listingCondition(car);
 }
 
 interface DealInput {
+  sourceSite?: string;
   year: number;
   mileage: number;
   price: number;
@@ -143,7 +148,7 @@ type FairCandidate = DealInput & {
  * her markadan sonra boşalır.
  */
 const LISTING_FAIR_SELECT =
-  "brand model year mileage price vehicleClass damageFlag paintChange descDamage.summary damageParts title description features";
+  "brand model year mileage price vehicleClass sourceSite damageFlag paintChange descDamage.summary damageParts title description features";
 
 type ListingFairDoc = DealInput & {
   brand?: string;
@@ -164,6 +169,7 @@ export async function computeListingFair(carId: unknown): Promise<boolean> {
     vehicleClass: car.vehicleClass || "otomobil",
     features: car.features ?? undefined,
     excludeId: String(carId),
+    selfPrice: car.price,
   });
   const fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
   if (fields) {
@@ -199,7 +205,7 @@ export async function refreshFairValues(
   const started = Date.now();
   const staleBefore = new Date(Date.now() - STALE_MS);
   const select =
-    "brand model year mileage price vehicleClass damageFlag paintChange descDamage.summary descDamage.v title description market.fairAt market.fp features.engineSize features.horsepower features.transmission features.fuelType";
+    "brand model year mileage price vehicleClass sourceSite damageFlag paintChange descDamage.summary descDamage.v title description market.fairAt market.fp features.engineSize features.horsepower features.transmission features.fuelType";
   // Sıralama yok: Atlas sıralamayı bellekte (32 MB) yapıyor, açıklamalarla birlikte 27 bin ilan sığmıyordu.
   // Sıra önemsiz: bu turda kalanlar bir sonraki saatte seçilir; yalnızca emsalsiz diye temizlenmiş olanlar öne alınır.
   // Önce eski mantıkla "emsalsiz" diye temizlenmiş ilanlar: kartlarda "PİYASA VERİSİ AZ" yazanlar bunlardır (bkz. FAIR_LOGIC_VERSION).
@@ -271,6 +277,7 @@ export async function refreshFairValues(
             vehicleClass: car.vehicleClass || "otomobil",
             features: car.features ?? undefined,
             excludeId: String(car._id),
+            selfPrice: car.price,
           });
           fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
         } catch {
@@ -381,7 +388,7 @@ export async function liveFairValue(car: LiveFairInput) {
   try {
     prediction = await cached(
       // İlan kendi tahmininden çıkarıldığı için sonuç ilana özeldir: anahtar ilan kimliğini içerir.
-      `predict:${String(car._id)}|${car.brand}|${car.model}|${car.year}|${Math.round(car.mileage / 20000)}|${condition}|${(car.title ?? "").slice(0, 30)}|${car.features?.engineSize ?? ""}|${car.features?.horsepower ?? ""}|${car.features?.transmission ?? ""}|${car.features?.fuelType ?? ""}`,
+      `predict:${String(car._id)}|${car.price}|${car.brand}|${car.model}|${car.year}|${Math.round(car.mileage / 20000)}|${condition}|${(car.title ?? "").slice(0, 30)}|${car.features?.engineSize ?? ""}|${car.features?.horsepower ?? ""}|${car.features?.transmission ?? ""}|${car.features?.fuelType ?? ""}`,
       CACHE_TTL.medium,
       () =>
         Promise.race([
@@ -389,6 +396,7 @@ export async function liveFairValue(car: LiveFairInput) {
             vehicleClass: car.vehicleClass || "otomobil",
             features: car.features ?? undefined,
             excludeId: String(car._id),
+            selfPrice: car.price,
           }),
           new Promise<import("./price-prediction").PricePrediction>((_, reject) =>
             setTimeout(() => reject(new Error("predict timeout")), 1500)

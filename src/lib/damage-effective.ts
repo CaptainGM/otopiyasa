@@ -25,6 +25,47 @@ export function effectivePaintChange(car: { paintChange?: string | null; descDam
   return { paintChange: source, fromDescription: false };
 }
 
+/** Boya/değişen özeti işlem bildiriyor mu (1) yoksa temiz ya da bilinmiyor mu (0). */
+export function derivePainted(paintChange?: string): number {
+  if (!paintChange) return 0;
+  const s = paintChange.toLocaleLowerCase("tr-TR");
+  // "Boya/değişen yok" boya kelimesini içeriyor ama temiz araçtır (kurumsal kaynakların yazımı).
+  if (/orijinal|orjinal|boyasız|boyasiz|değişensiz|degisensiz|değişen\s+yok/.test(s)) return 0;
+  return /boya|değişen|degisen|lokal/.test(s) ? 1 : 0;
+}
+
+/**
+ * `damageFlag`'i HER tramer (sigorta hasar) kaydında işaretleyen kurumsal kaynaklar. Arabam'da aynı alan "Ağır Hasarlı" demektir
+ * (ilanların %0,6'sı); bu kaynaklarda ise tramerli ilan oranı %2–41 (6 Ara 2026: Carvak 46/111, Otomerkezi 30/230, VavaCars 7/22,
+ * Otokoç 24/1.170). Fiyat modelinde "hasar kayıtlı" katsayısı ağır hasardan öğrenildiği için küçük bir tramer kaydı aracı pert gibi
+ * ucuzlatıyordu; bu kaynaklarda tramer kaydı ağır hasar sayılmaz, boya/değişen durumu ekspertizden gelir. Üye ilanında soru "tramer
+ * veya ağır hasar" diye soruluyor ve boya bilgisi boş kalıyor: ağır hasar sayılmaya devam eder (güvenli taraf).
+ * Geriye dönük test (scratch/backtest-g.ts, 96 kurumsal tramerli ilan): ±%20 içinde %88,5 → %93,8, medyan hata %8,4 → %7,5.
+ */
+export const TRAMER_FLAG_SOURCES: ReadonlySet<string> = new Set(["carvak", "otomerkezi", "otokoc", "vavacars"]);
+
+/** Kayıtta ağır hasar (pert/ağır hasar kaydı) var mı; kurumsal kaynakların tramer işareti sayılmaz (bkz. TRAMER_FLAG_SOURCES). */
+export function heavyDamageRecord(car: { damageFlag?: boolean | null; sourceSite?: string | null }): boolean {
+  return Boolean(car.damageFlag) && !TRAMER_FLAG_SOURCES.has(car.sourceSite ?? "");
+}
+
+export type ListingCondition = "clean" | "painted" | "damaged";
+
+/**
+ * İlanın fiyat durumu: ağır hasar kaydı varsa "damaged", etkin boya/değişen özeti (açıklamadaki beyan dahil) işlem bildiriyorsa
+ * "painted", değilse "clean". Adil değer (market-fair conditionOf), fiyat modelinin eğitim satırları ve değer kaybı sayfası
+ * (depreciation conditionOfRow) aynı sonucu versin diye tek yerde; eskiden değer kaybı yalnızca kaynağın ham özetine bakıyordu.
+ */
+export function listingCondition(car: {
+  damageFlag?: boolean | null;
+  sourceSite?: string | null;
+  paintChange?: string | null;
+  descDamage?: DescDamageRecord | null;
+}): ListingCondition {
+  if (heavyDamageRecord(car)) return "damaged";
+  return derivePainted(effectivePaintChange(car).paintChange) > 0 ? "painted" : "clean";
+}
+
 /** Kayda yazılacak açıklama özeti; açıklamada boya/değişen/tramer bilgisi yoksa yalnızca sürüm yazılır (bir daha hesaplanmasın). */
 export function buildDescDamage(description: string | null | undefined): DescDamageRecord {
   const parsed = parseDescriptionDamage(description);

@@ -142,10 +142,13 @@ export function InteractiveDamageSelector({
     const degisenCount = updated.filter((p) => p.state === "degisen").length;
     const boyaliCount = updated.filter((p) => p.state === "boyali").length;
 
+    // Değişen parça da fiyat modelinde "boya/değişen var" sınıfıdır (ilanlardaki "2 boyalı 1 değişen" gibi). "Hasar kayıtlı" ayrı bir
+    // beyandır (ağır hasar/pert kaydı); parça şemasından çıkarılmaz, ön ayarla seçildiyse korunur. Eskiden tek değişen parça aracı
+    // hasar kayıtlı gibi fiyatlıyordu (%10–20 düşük tahmin).
     let derivedCondition: Condition = "clean";
-    if (degisenCount > 0) {
+    if (condition === "damaged") {
       derivedCondition = "damaged";
-    } else if (boyaliCount > 0) {
+    } else if (degisenCount > 0 || boyaliCount > 0) {
       derivedCondition = "painted";
     }
 
@@ -177,7 +180,7 @@ export function InteractiveDamageSelector({
         )
       );
     } else if (c === "damaged") {
-      // Örnek değişen parça yap
+      // Ağır hasar kayıtlı araçlarda tipik görünüm: örnek değişen + boyalı parça (şemadan değiştirilebilir, kayıt beyanı korunur).
       setParts(
         parts.map((p) =>
           p.id === "kaput"
@@ -236,8 +239,8 @@ export function InteractiveDamageSelector({
               : "bg-slate-900/60 border-white/10 text-slate-400 hover:border-white/20"
           }`}
         >
-          <span className="text-xs">Boyalı</span>
-          <span className="text-[10px] opacity-60 mt-0.5">Çizik / Lokal Boya</span>
+          <span className="text-xs">Boyalı / Değişen</span>
+          <span className="text-[10px] opacity-60 mt-0.5">Boya ya da parça değişimi var</span>
         </button>
 
         <button
@@ -249,8 +252,8 @@ export function InteractiveDamageSelector({
               : "bg-slate-900/60 border-white/10 text-slate-400 hover:border-white/20"
           }`}
         >
-          <span className="text-xs">Değişen / Hasarlı</span>
-          <span className="text-[10px] opacity-60 mt-0.5">Parça Değişimi Var</span>
+          <span className="text-xs">Ağır hasar kaydı</span>
+          <span className="text-[10px] opacity-60 mt-0.5">Pert / ağır hasarlı</span>
         </button>
       </div>
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDescDamageToUpdate, buildDescDamage, descDamageOutdated, effectivePaintChange } from "./damage-effective";
+import { addDescDamageToUpdate, buildDescDamage, descDamageOutdated, effectivePaintChange, heavyDamageRecord, listingCondition } from "./damage-effective";
 import { DESC_DAMAGE_VERSION } from "./description-damage";
 
 describe("effectivePaintChange", () => {
@@ -74,5 +74,27 @@ describe("addDescDamageToUpdate", () => {
     addDescDamageToUpdate(explicit);
     expect(explicit).toEqual({ $set: { description: "Kaput boyalı.", descDamage: { v: DESC_DAMAGE_VERSION } } });
     addDescDamageToUpdate(null);
+  });
+});
+
+describe("heavyDamageRecord / listingCondition", () => {
+  it("Arabam ve üye ilanında hasar işareti ağır hasardır", () => {
+    expect(heavyDamageRecord({ damageFlag: true, sourceSite: "arabam" })).toBe(true);
+    expect(heavyDamageRecord({ damageFlag: true, sourceSite: "user" })).toBe(true);
+    expect(heavyDamageRecord({ damageFlag: true })).toBe(true);
+    expect(listingCondition({ damageFlag: true, sourceSite: "arabam", paintChange: "Tamamı orjinal" })).toBe("damaged");
+  });
+
+  it("kurumsal kaynakların tramer işareti ağır hasar sayılmaz; durum ekspertizden gelir", () => {
+    for (const sourceSite of ["carvak", "otomerkezi", "otokoc", "vavacars"]) {
+      expect(heavyDamageRecord({ damageFlag: true, sourceSite })).toBe(false);
+      expect(listingCondition({ damageFlag: true, sourceSite, paintChange: "2 boyalı" })).toBe("painted");
+      expect(listingCondition({ damageFlag: true, sourceSite, paintChange: "Tamamı orjinal" })).toBe("clean");
+    }
+  });
+
+  it("işaret yoksa hiçbir kaynakta ağır hasar yok", () => {
+    expect(heavyDamageRecord({ damageFlag: false, sourceSite: "arabam" })).toBe(false);
+    expect(heavyDamageRecord({ sourceSite: "carvak" })).toBe(false);
   });
 });

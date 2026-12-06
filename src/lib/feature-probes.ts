@@ -244,12 +244,12 @@ export const PROBES: ProbeDefinition[] = [
     group: "Site özellikleri",
     ttlMs: 10 * MINUTE,
     async run() {
-      const { modelEffects, conditionCurves } = await import("@/lib/depreciation");
+      const { modelEffects, conditionCurves, conditionOfRow } = await import("@/lib/depreciation");
       const rows = await Car.find({ brand: /^toyota$/i, model: /^corolla/i, status: "active", price: { $gt: 0 } })
-        .select("year mileage price damageFlag")
+        .select("year mileage price sourceSite damageFlag paintChange descDamage.summary")
         .limit(400)
-        .lean<Array<{ year: number; mileage: number; price: number; damageFlag?: boolean }>>();
-      const prepared = rows.map((r) => ({ year: r.year, mileage: r.mileage, price: r.price, condition: (r.damageFlag ? "damaged" : "clean") as "damaged" | "clean" }));
+        .lean<Array<{ year: number; mileage: number; price: number; sourceSite?: string; damageFlag?: boolean; paintChange?: string; descDamage?: { summary?: string } | null }>>();
+      const prepared = rows.map((r) => ({ year: r.year, mileage: r.mileage, price: r.price, condition: conditionOfRow(r) }));
       const effects = modelEffects(prepared);
       const curves = conditionCurves(prepared);
       return effects.sample >= 15 && curves.length > 0

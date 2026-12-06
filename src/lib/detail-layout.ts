@@ -27,10 +27,19 @@ export function descriptionHeight(length: number): number {
   return 80 + Math.min(224, lines * 24) + (length > 500 ? 36 : 0);
 }
 
-/** Sol sütunun sabit kısmı: galeri + açıklama + hasar durumu. */
-export function leftBaseHeight(imageCount: number, descriptionLength: number): number {
+/**
+ * "Satıcıya ve eksperde sorulacaklar" kartı. 1440 px'te ölçüldü (6 Ara 2026): 3 madde 325 px, 5 madde 495 px, 7 madde 649–672 px;
+ * metinler sol sütunda 1–3 satır sarıyor. Madde yoksa kart çizilmez.
+ */
+export function checklistHeight(itemCount: number): number {
+  if (itemCount <= 0) return 0;
+  return 60 + itemCount * 86;
+}
+
+/** Sol sütunun sabit kısmı: galeri + açıklama + hasar durumu (+ varsa sorulacaklar kartı). */
+export function leftBaseHeight(imageCount: number, descriptionLength: number, checklist = 0): number {
   const description = descriptionHeight(descriptionLength);
-  return galleryHeight(imageCount) + GRID_GAP + (description > 0 ? description + BLOCK_GAP : 0) + DAMAGE_CARD;
+  return galleryHeight(imageCount) + GRID_GAP + (description > 0 ? description + BLOCK_GAP : 0) + DAMAGE_CARD + (checklist > 0 ? BLOCK_GAP + checklist : 0);
 }
 
 /** Sağ sütunun sabit kısmı: başlık, fiyat, analiz, fiyat skalası, eylemler (+ üye ilanında iletişim ve teklif kutusu). */

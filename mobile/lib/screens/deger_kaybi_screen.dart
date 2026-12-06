@@ -27,7 +27,7 @@ const _conditions = <(String, String, Color)>[
   ('', 'Tümü', Color(0xFF8F8D86)),
   ('clean', 'Hasarsız', _clean),
   ('painted', 'Boyalı / değişen', _painted),
-  ('damaged', 'Hasar kayıtlı', _damaged),
+  ('damaged', 'Ağır hasarlı', _damaged),
 ];
 
 const _kmRanges = <(String, int?, int?)>[
@@ -430,7 +430,7 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
           _Kpi(label: '10 bin km', value: _pct(e?['per10kKmLossPct'] as num?), note: 'aynı yaşta her 10.000 km', color: c.fair),
         ]),
         group('Hasar ve boya', [
-          _Kpi(label: 'Hasar kayıtlı', value: _pct(e?['damagePct'] as num?, signed: true), note: 'hasarsıza göre fiyat farkı', color: _damaged),
+          _Kpi(label: 'Ağır hasarlı', value: _pct(e?['damagePct'] as num?, signed: true), note: 'pert/ağır hasar kaydı, hasarsıza göre', color: _damaged),
           _Kpi(label: 'Boyalı / değişen', value: _pct(e?['paintPct'] as num?, signed: true), note: 'hasarsıza göre fiyat farkı', color: _painted),
         ]),
       ],

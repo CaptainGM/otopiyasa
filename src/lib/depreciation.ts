@@ -1,4 +1,6 @@
-import { fitLinear } from "@/lib/price-prediction";
+import { fitLinear } from "@/lib/linear-fit";
+import { listingCondition } from "@/lib/damage-effective";
+import type { DescDamageRecord } from "@/types";
 
 /**
  * DEĞER KAYBI: bir modelin fiyatının yaşa, kilometreye ve hasar/boya durumuna göre nasıl değiştiği.
@@ -13,7 +15,7 @@ export type ConditionFilter = "all" | CarCondition;
 export const CONDITION_LABELS: Record<CarCondition, string> = {
   clean: "Hasarsız",
   painted: "Boyalı / değişen",
-  damaged: "Hasar kayıtlı",
+  damaged: "Ağır hasarlı",
 };
 
 export interface DepreciationRow {
@@ -30,7 +32,7 @@ export interface DepreciationEffects {
   per10kKmLossPct: number | null;
   /** Yaşın etkisi + yılda ortalama 15.000 km'nin etkisi: bir yıl bekleyen aracın pratikte toplam kaybı. */
   typicalAnnualLossPct: number | null;
-  /** Hasar kayıtlı aracın, hasarsız eşdeğerine göre fiyat farkı (% , eksi = daha ucuz). */
+  /** Ağır hasar kayıtlı aracın, hasarsız eşdeğerine göre fiyat farkı (% , eksi = daha ucuz). */
   damagePct: number | null;
   /** Boyalı/değişenli aracın hasarsız eşdeğerine göre fiyat farkı. */
   paintPct: number | null;
@@ -45,9 +47,18 @@ export const MIN_CONDITION_SAMPLE = 3;
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
-export function conditionOfRow(car: { damageFlag?: boolean; paintChange?: string }, derivePainted: (p?: string) => number): CarCondition {
-  if (car.damageFlag) return "damaged";
-  return derivePainted(car.paintChange) > 0 ? "painted" : "clean";
+/**
+ * İlanın durumu, adil değerle aynı kuraldan (bkz. listingCondition): kaynak şeması boşsa ya da satıcı işaretlemeden "Tamamı
+ * orjinal" bırakmışsa açıklamadaki "2 boyalı, 1 değişen" beyanı kullanılır. Eskiden yalnızca ham özete bakılıyordu; 6 Ara 2026
+ * ölçümünde yayındaki ilanların %3,4'ü (1.791) bu yüzden "hasarsız" sayılıyordu.
+ */
+export function conditionOfRow(car: {
+  damageFlag?: boolean | null;
+  sourceSite?: string | null;
+  paintChange?: string | null;
+  descDamage?: DescDamageRecord | null;
+}): CarCondition {
+  return listingCondition(car);
 }
 
 /** Etkileri hesaplar; örnek yetersizse ya da hesap tutarsızsa ilgili alan null kalır (uydurma rakam yok). */

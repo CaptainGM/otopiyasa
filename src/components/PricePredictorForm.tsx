@@ -6,6 +6,8 @@ import { formatPrice, formatNumber } from "@/lib/utils";
 import { ValuationReportModal } from "@/components/ValuationReportModal";
 import InteractiveDamageSelector from "@/components/InteractiveDamageSelector";
 import { findModelAdvisory } from "@/lib/model-advisories";
+import type { PredictionAccuracy } from "@/lib/prediction-accuracy";
+import type { ChecklistItem } from "@/lib/buyer-checklist";
 
 type Condition = "clean" | "painted" | "damaged";
 
@@ -32,6 +34,8 @@ interface PredictionResult {
   outliersRemoved?: number;
   segmentSize?: number;
   comparableRange?: { min: number; max: number };
+  accuracy?: PredictionAccuracy | null;
+  checklist?: ChecklistItem[];
 }
 
 
@@ -106,7 +110,9 @@ export function PricePredictorForm() {
       if (a.brand) setBrand(a.brand);
       if (a.model) setModel(a.model);
       if (typeof a.year === "number") setYear(a.year);
-      if (a.condition) setCondition(a.condition);
+      // Fotoğraftaki görünür hasar (ezik, çizik, kırık) bir hasar kaydı (pert/ağır hasar) değildir; fiyat modelinde en yakın sınıf
+      // "boya/değişen var". Kayıt bilgisi fotoğraftan anlaşılamaz, kullanıcı gerekirse "Ağır hasar kaydı"nı kendisi seçer.
+      if (a.condition) setCondition(a.condition === "damaged" ? "painted" : a.condition);
       setPhotoNote(
         [a.note, a.damageNote ? `Hasar: ${a.damageNote}` : ""].filter(Boolean).join(" ")
       );
@@ -293,51 +299,65 @@ export function PricePredictorForm() {
                 </p>
               )}
               {(() => {
+                // Güven bilgisi geriye dönük testte ölçülen isabetten gelir (src/lib/prediction-accuracy.ts). Eskiden emsal sayısından
+                // uydurulan "%90+ güven" ve "±%4 sapma" gibi metinler gösteriliyordu.
                 const sampleCount = result.sampleSize;
-                let confidenceScore = 60;
-                let confidenceTitle = "Nadir Araç / Düşük Emsal";
-                let confidenceText = "";
-                let badgeClass = "bg-rose-500/15 text-rose-300 border-rose-500/30";
-
-                if (sampleCount >= 30) {
-                  confidenceScore = Math.min(98, 90 + Math.round((sampleCount - 30) / 10));
-                  confidenceTitle = `%${confidenceScore} Yüksek Piyasa Güveni`;
-                  badgeClass = "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
-                  confidenceText = `Aynı marka, model ve yılda ${sampleCount} aktif ilan bulundu. Geniş regresyon havuzuyla birlikte aracın adil piyasa karşılığı ${formatPrice(result.lowerBound || result.predictedPrice * 0.95)} – ${formatPrice(result.upperBound || result.predictedPrice * 1.05)} aralığında öngörülmektedir.`;
-                } else if (sampleCount >= 8) {
-                  confidenceScore = Math.min(88, 72 + Math.round((sampleCount - 8) * 0.8));
-                  confidenceTitle = `%${confidenceScore} Orta Güvenilirlik`;
-                  badgeClass = "bg-amber-500/15 text-amber-300 border-amber-500/30";
-                  confidenceText = `Aynı marka, model ve yılda ${sampleCount} aktif ilan var. Araçtaki donanım paketleri (Sunroof, Hayalet Ekran, Deri Koltuk vb.) ve lokal boyalar fiyatta ±%7 ile %9 arasında esneme payı oluşturabilir.`;
-                } else {
-                  confidenceScore = 55;
-                  confidenceTitle = "Nadir Segment Uyarısı";
-                  badgeClass = "bg-sky-500/15 text-sky-300 border-sky-500/30";
-                  confidenceText = `Aynı marka, model ve yılda ${sampleCount} aktif ilan bulundu. Nadir seri olduğu için fiyatlar satıcı inisiyatifine ve kondisyona göre ${result.comparableRange ? `${formatPrice(result.comparableRange.min)} – ${formatPrice(result.comparableRange.max)}` : "geniş bir aralıkta"} seyredebilir.`;
-                }
+                const acc = result.accuracy ?? null;
+                const badgeClass =
+                  acc?.level === "yuksek"
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : acc?.level === "orta"
+                    ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                    : acc
+                    ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                    : "bg-sky-500/15 text-sky-300 border-sky-500/30";
 
                 return (
-                  <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                          Yapay Zeka Piyasa Güveni
-                        </span>
-                      </div>
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${badgeClass}`}>
-                        <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
-                        {confidenceTitle}
+                  <div className="mt-3 space-y-2 rounded-xl border border-white/10 bg-white/5 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                        Tahmin isabeti (ölçülmüş)
+                      </span>
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold ${badgeClass}`}>
+                        {acc ? acc.label : "İsabet ölçülemedi"}
                       </span>
                     </div>
-                    <p className="text-xs leading-relaxed text-slate-300">
-                      {confidenceText}
-                    </p>
-                    <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-1.5 border-t border-white/5 flex-wrap">
-                      <span>{sampleCount} aynı model/yıl ilanı</span>
+                    {acc ? (
+                      <>
+                        <p className="text-xs leading-relaxed text-slate-300">
+                          Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların {sampleCount} tanesi ±3 model yılı
+                          içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda tahminin ilan fiyatına
+                          uzaklığı:
+                        </p>
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="rounded-lg bg-black/20 px-1.5 py-1.5">
+                            <p className="text-sm font-bold text-slate-100">%{acc.within10Pct}</p>
+                            <p className="text-[11px] leading-tight text-slate-400">±%10 içinde</p>
+                          </div>
+                          <div className="rounded-lg bg-black/20 px-1.5 py-1.5">
+                            <p className="text-sm font-bold text-slate-100">%{acc.within20Pct}</p>
+                            <p className="text-[11px] leading-tight text-slate-400">±%20 içinde</p>
+                          </div>
+                          <div className="rounded-lg bg-black/20 px-1.5 py-1.5">
+                            <p className="text-sm font-bold text-slate-100">%{formatNumber(acc.medianErrorPct)}</p>
+                            <p className="text-[11px] leading-tight text-slate-400">tipik sapma</p>
+                          </div>
+                        </div>
+                      </>
+                    ) : sampleCount > 0 ? (
+                      <p className="text-xs leading-relaxed text-slate-300">
+                        Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların {sampleCount} tanesi ±3 model yılı
+                        içinde (emsal). Bu hesap yöntemi için isabet ölçümü yok; geniş bir aralık bekle.
+                      </p>
+                    ) : (
+                      <p className="text-xs leading-relaxed text-slate-300">
+                        Bu model için yayında emsal ilan yok; tahmin marka ya da tüm ilanlar üzerinden kuruldu ve bu durumun
+                        isabeti test edilmedi. Geniş bir aralık bekle.
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 border-t border-white/5 pt-1.5 text-[11px] text-slate-400">
                       <span>{METHOD_LABELS[result.method]}</span>
-                      {result.r2 !== null && <span>Doğruluk Skoru: R² ≈ {result.r2.toFixed(2)}</span>}
-                      {result.outliersRemoved ? <span>{result.outliersRemoved} Aykırı İlan Elendi</span> : null}
+                      {result.outliersRemoved ? <span>{result.outliersRemoved} aykırı ilan elendi</span> : null}
                     </div>
                   </div>
                 );
@@ -363,11 +383,11 @@ export function PricePredictorForm() {
               {typeof result.annualDepreciationPct === "number" &&
                 result.annualDepreciationPct > 0 && (
                   <p className="rounded-lg bg-white/5 px-3 py-2 text-xs text-slate-300">
-                    Bu model yıllara göre ortalama{" "}
+                    Bu model ilanlarda pratikte yılda ortalama{" "}
                     <span className="font-semibold text-amber-300">
-                      %{result.annualDepreciationPct}
+                      %{formatNumber(result.annualDepreciationPct)}
                     </span>{" "}
-                    değer kaybediyor.
+                    değer kaybediyor (yaşın etkisi + yılda ~15 bin km; Değer Kaybı sayfasıyla aynı hesap).
                   </p>
                 )}
             </div>
@@ -428,10 +448,10 @@ export function PricePredictorForm() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-slate-900 to-slate-900 p-4">
             <div>
               <h4 className="text-sm font-bold text-amber-200">
-                Kapsamlı AI Piyasa Değerleme & İstihbarat Raporu
+                Piyasa Değerleme Raporu
               </h4>
               <p className="text-xs text-slate-400">
-                10 emsal ilan, 12 aylık amortisman projeksiyonu ve resmi mühürlü analiz belgesini incele (Ücretsiz Rapor).
+                Emsal ilanlar, modelin değer kaybına göre 12 aylık projeksiyon ve piyasa konumu tek sayfada (ücretsiz).
               </p>
             </div>
           <ValuationReportModal
@@ -450,14 +470,16 @@ export function PricePredictorForm() {
               damageFlag: condition === "damaged",
               paintChange:
                 condition === "painted"
-                  ? "Boyalı / Değişenli Parçalar Mevcut"
+                  ? "Boyalı / değişen parça var (beyan)"
                   : condition === "damaged"
-                  ? "Ağır Hasarlı / Onarımlı"
-                  : "Hatasız / Boyasız",
+                  ? "Ağır hasar kaydı var (beyan)"
+                  : "Hatasız / boyasız (beyan)",
               marketAvgPrice: liveMarket?.avg ?? null,
               marketListingCount: liveMarket?.count ?? 0,
             }}
             predictedPrice={result.predictedPrice}
+            annualLossPct={result.annualDepreciationPct ?? null}
+            checklist={result.checklist ?? []}
             comparables={result.comparables}
           />
         </div>
@@ -490,7 +512,7 @@ export function PricePredictorForm() {
                 href={`/cars/${car._id}`}
                 className="flex items-center justify-between gap-3 py-2.5 transition hover:text-amber-200"
               >
-                <span className="min-w-0 flex-1 truncate text-sm text-slate-300">
+                <span className="min-w-0 flex-1 break-words text-sm text-slate-300">
                   {car.title}
                 </span>
                 <span className="shrink-0 text-xs text-slate-500">

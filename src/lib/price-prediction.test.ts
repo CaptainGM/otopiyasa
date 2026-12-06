@@ -13,6 +13,9 @@ import {
   archiveAgeDays,
   effectiveSampleSize,
   ARCHIVE_MAX_AGE_DAYS,
+  anchorToClosePeers,
+  isTwinListing,
+  type PricePrediction,
 } from "./price-prediction";
 
 const CY = new Date().getFullYear();
@@ -219,19 +222,23 @@ describe("modelOffset (kısmi havuzlama)", () => {
 });
 
 describe("annualDepreciation", () => {
-  it("yıllık %10 değer kaybını (~) geri kazanır", () => {
-    
-    const rows = Array.from({ length: 10 }, (_, i) =>
-      row(CY - (i + 1), 10000 * (i + 1), Math.round(2_000_000 * Math.pow(0.9, i + 1)))
-    );
+  it("Değer Kaybı sayfasının 'pratikte yıllık' tanımını kullanır: yaşın etkisi + yılda 15 bin km", () => {
+    // Her yaş %6, her 10 bin km %2 düşürüyor; yaş ve km birbirinden bağımsız dağıtılmış (aynı yaşta farklı km).
+    const rows = Array.from({ length: 24 }, (_, i) => {
+      const age = 1 + (i % 8);
+      const km = 20_000 + ((i * 37_000) % 160_000);
+      return row(CY - age, km, Math.round(2_000_000 * Math.pow(0.94, age) * Math.pow(0.98, km / 10_000)));
+    });
     const dep = annualDepreciation(rows);
+    // 1 − 0,94 × 0,98^1,5 ≈ %8,8
     expect(dep).not.toBeNull();
-    expect(dep!).toBeGreaterThan(7);
-    expect(dep!).toBeLessThan(13);
+    expect(dep!).toBeGreaterThan(8.3);
+    expect(dep!).toBeLessThan(9.3);
   });
 
-  it("veri azsa null döner", () => {
+  it("veri azsa null döner (15 ilandan az)", () => {
     expect(annualDepreciation([])).toBeNull();
+    expect(annualDepreciation(Array.from({ length: 10 }, (_, i) => row(CY - 1 - i, 10_000 * (i + 1), 1_000_000 - i * 50_000)))).toBeNull();
   });
 });
 
@@ -333,5 +340,51 @@ describe("arşiv ilanları (ağırlıklı eğitim)", () => {
     const light = modelOffset([row(CY - 3, 30000, 5_000_000), { ...row(CY - 3, 30000, 5_000_000), weight: 0.2, archived: true }], coeffs, medians);
     expect(light).toBeGreaterThan(0);
     expect(full).toBeGreaterThan(0);
+  });
+});
+
+describe("anchorToClosePeers (sürekli emsal çıpası)", () => {
+  const peers = [2020, 2020, 2021].map((year, i) => ({ _id: String(i), title: "", brand: "B", model: "M", year, mileage: 60_000, price: 1_000_000 }));
+  const pred = (price: number): PricePrediction => ({ predictedPrice: price, method: "segment", sampleSize: 20, r2: 0.9, comparables: [] });
+  const anchored = (price: number) => anchorToClosePeers(pred(price), peers, 2020, 60_000, "clean").predictedPrice;
+
+  it("emsal ortasından %15'e kadar sapan tahmine dokunmaz", () => {
+    expect(anchored(1_100_000)).toBe(1_100_000);
+    expect(anchored(900_000)).toBe(900_000);
+  });
+
+  it("%50 ve üstü sapmada tamamen emsal hedefine gelir", () => {
+    expect(anchored(2_000_000)).toBe(1_000_000);
+    expect(anchored(500_000)).toBe(1_000_000);
+  });
+
+  it("arada kademeli çeker: sıçrama yok", () => {
+    const at = (ratio: number) => anchored(Math.round(1_000_000 * ratio));
+    // Sapma büyüdükçe sonuç tek yönde ve küçük adımlarla değişir (eskiden %25'te tek adımda emsal ortasına iniyordu).
+    let prev = at(1.15);
+    for (let r = 1.16; r <= 1.5; r += 0.01) {
+      const cur = at(r);
+      expect(Math.abs(cur - prev)).toBeLessThan(30_000);
+      prev = cur;
+    }
+    expect(at(1.3)).toBeGreaterThan(1_000_000);
+    expect(at(1.3)).toBeLessThan(1_300_000);
+  });
+
+  it("emsal 2'den azsa tahmine dokunmaz", () => {
+    expect(anchorToClosePeers(pred(3_000_000), peers.slice(0, 1), 2020, 60_000, "clean").predictedPrice).toBe(3_000_000);
+  });
+});
+
+describe("isTwinListing", () => {
+  const t = { year: 2020, mileage: 85_000, price: 1_000_000 };
+  it("aynı yıl, km ±800, fiyat ±%2 kopya sayılır", () => {
+    expect(isTwinListing(t, { year: 2020, mileage: 85_500, price: 1_015_000 })).toBe(true);
+    expect(isTwinListing(t, { year: 2020, mileage: 84_300, price: 985_000 })).toBe(true);
+  });
+  it("yıl, km ya da fiyat farklıysa kopya değildir", () => {
+    expect(isTwinListing(t, { year: 2021, mileage: 85_000, price: 1_000_000 })).toBe(false);
+    expect(isTwinListing(t, { year: 2020, mileage: 86_000, price: 1_000_000 })).toBe(false);
+    expect(isTwinListing(t, { year: 2020, mileage: 85_000, price: 1_030_000 })).toBe(false);
   });
 });

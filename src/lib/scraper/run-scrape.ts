@@ -77,6 +77,8 @@ function pickAdapters(source: "sahibinden" | "arabam" | "otomerkezi" | "vavacars
 
   // Dağıtık rotasyon: Hızlı ve temiz kurumsal kaynaklar (Otokoç, VavaCars, Otoplus, DOD vb.)
   // arasına yayılarak Arabam'a tek seferde aşırı yük binmesi ve Cloudflare tetiklenmesi önlenir.
+  // İkinciyeni "hepsi"nde yok: kaynak boş veri döndürüyor ve erişimi reddediyor (7/24 motorda da kapalı). Yalnızca
+  // açıkça istenirse (source: "ikinciyeni") denenir.
   return [
     otokocAdapter,
     vavacarsAdapter,
@@ -84,7 +86,6 @@ function pickAdapters(source: "sahibinden" | "arabam" | "otomerkezi" | "vavacars
     dodAdapter,
     otomerkeziAdapter,
     carvakAdapter,
-    ikinciyeniAdapter,
     arabamAdapter,
   ];
 }

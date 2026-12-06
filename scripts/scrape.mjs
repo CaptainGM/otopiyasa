@@ -39,7 +39,7 @@ if (!secret) {
 
 const MODES = {
   1: {
-    name: "Hizli guncelleme (8 Kurumsal Kaynak: Otokoç + DOD + VavaCars + Otoplus + Otomerkezi + Carvak + İkinciyeni + Arabam)",
+    name: "Hizli guncelleme (7 Kaynak: Otokoç + DOD + VavaCars + Otoplus + Otomerkezi + Carvak + Arabam)",
     jobs: [
       { source: "otokoc", limit: 30, label: "Otokoç 2. El taze ilanlar" },
       { source: "dod", limit: 25, label: "DOD Doğuş taze ilanlar" },
@@ -47,7 +47,6 @@ const MODES = {
       { source: "otoplus", limit: 25, label: "Otoplus taze ilanlar" },
       { source: "otomerkezi", limit: 25, label: "Otomerkezi taze ilanlar" },
       { source: "carvak", limit: 20, label: "Carvak taze ilanlar" },
-      { source: "ikinciyeni", limit: 20, label: "İkinciyeni taze ilanlar" },
       { source: "arabam", query: "otomobil", limit: 25, label: "Arabam taze ilanlar" },
     ],
   },
@@ -112,13 +111,12 @@ const MODES = {
     ],
   },
   12: {
-    name: "YALNIZCA YENI ILANLARI CEK (8 Kurumsal Kaynak: Otokoç + DOD + VavaCars + Otoplus + İkinciyeni + Otomerkezi + Carvak + Arabam)",
+    name: "YALNIZCA YENI ILANLARI CEK (7 Kaynak: Otokoç + DOD + VavaCars + Otoplus + Otomerkezi + Carvak + Arabam)",
     jobs: [
       { source: "otokoc", limit: 800, label: "Otokoç 2. El Koç Grubu ilanları" },
       { source: "dod", limit: 500, label: "DOD Doğuş Grubu kurumsal ilanlar" },
       { source: "vavacars", limit: 500, label: "VavaCars kurumsal ilanlar" },
       { source: "otoplus", limit: 400, label: "Otoplus garantili kurumsal ilanlar" },
-      { source: "ikinciyeni", limit: 300, label: "İkinciyeni Anadolu Grubu ilanları" },
       { source: "otomerkezi", limit: 300, label: "Otomerkezi kurumsal ilanlar" },
       { source: "carvak", limit: 250, label: "Carvak kurumsal ilanlar" },
       { source: "arabam", query: "otomobil", limit: 12000, label: "Arabam yeni ilanlar (Akıllı atlama)" },
@@ -150,10 +148,7 @@ const MODES = {
     name: "DOD (Doğuş Otomotiv kurumsal ekspertizli envanter, ~3-4 dk)",
     jobs: [{ source: "dod", limit: 600, label: "DOD tam kurumsal envanter" }],
   },
-  19: {
-    name: "IKINCIYENI.COM (Anadolu Grubu / Çelik Motor envanteri, ~2 dk)",
-    jobs: [{ source: "ikinciyeni", limit: 400, label: "İkinciyeni tam kurumsal envanter" }],
-  },
+  // 19 eskiden İkinciyeni'ydi: kaynak boş veri döndürüyor ve erişimi reddediyor, otomasyonda da kapalı (bkz. scrape.bat).
   20: {
     name: "AZ EMSALLI SEGMENTLER: marka/model/yıl başına 12'den az ilanı olanları 12'ye tamamlar (en azlılar önce)",
     jobs: [
@@ -184,6 +179,11 @@ if (process.argv[2] === "24") {
   process.exit(result.status || 0);
 }
 
+// Bilinmeyen mod numarası sessizce hızlı çekime (1) düşmesin: kapatılan bir mod (ör. 19) yanlışlıkla başka iş başlatmasın.
+if (process.argv[2] && !MODES[process.argv[2]]) {
+  console.error(`Bilinmeyen ya da kapatılmış mod: ${process.argv[2]}. scrape.bat menüsündeki numaralardan birini seç.`);
+  process.exit(1);
+}
 const mode = MODES[process.argv[2]] || MODES[1];
 
 

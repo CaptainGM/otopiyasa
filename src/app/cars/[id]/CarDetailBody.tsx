@@ -276,6 +276,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
           paintChange: car.paintChange,
           damageParts: car.damageParts,
           descDamage: car.descDamage,
+          description: car.description,
           features: car.features,
           fair: fair?.["market.fair"] ?? null,
           fairN: fair?.["market.fairN"] ?? null,
@@ -666,6 +667,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
             damageParts={car.damageParts}
             descDamage={car.descDamage}
             sourceSite={car.sourceSite}
+            description={car.description}
           />
           <BuyerChecklistCard items={checklist} />
           {placed(columns.left)}

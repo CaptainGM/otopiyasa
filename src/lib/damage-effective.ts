@@ -73,6 +73,41 @@ export function listingCondition(car: {
   return derivePainted(effectivePaintChange(car).paintChange) > 0 ? "painted" : "clean";
 }
 
+/** Parça şemasında işaretli sayılan durumlar. */
+export const MARKED_PART_STATES = new Set(["Boyanmış", "Lokal Boyanmış", "Değişmiş"]);
+
+/**
+ * Gösterilecek ve sorulacak parça listesi: kaynağın işaretli şeması; kaynak şeması hiç işaretlenmemişse (eski kayıtlarda parça
+ * şeması okunmamıştı: 6 Ara 2026'da boya/değişen bildiren yayındaki ilanların %30,8'i, bunların yarısında açıklama parça adı
+ * yazıyor) açıklamadan okunan parçalar. Açıklama özeti kazandıysa (bkz. effectivePaintChange) kaynağın şeması kullanılmaz.
+ */
+export function effectiveDamageParts(car: {
+  paintChange?: string | null;
+  descDamage?: DescDamageRecord | null;
+  damageParts?: { name?: string | null; state?: string | null }[] | null;
+  description?: string | null;
+}): { parts: { name: string; state: string }[]; fromDescription: boolean } {
+  const effective = effectivePaintChange(car);
+  const source = effective.fromDescription
+    ? []
+    : (car.damageParts || []).map(partNameState).filter((p) => p.name);
+  if (source.some((p) => MARKED_PART_STATES.has(p.state))) return { parts: source, fromDescription: false };
+  const fromText = car.description ? parseDescriptionDamage(car.description).parts : [];
+  // Açıklama ilandaki adetten fazla işlemli parça sayıyorsa başka bir şey anlatıyor olabilir (eski hasar, onarım öncesi): kullanılmaz.
+  const affected = parseDamageReport(effective.paintChange).affected;
+  const markedInText = fromText.filter((p) => MARKED_PART_STATES.has(p.state)).length;
+  if (fromText.length > 0 && (affected === 0 || markedInText <= affected)) return { parts: fromText, fromDescription: true };
+  return { parts: source, fromDescription: false };
+}
+
+/** Kaynak parça kaydı: bazı eski kayıtlarda ad "Kaput: Boyanmış" biçiminde tek alanda. */
+function partNameState(p: { name?: string | null; state?: string | null }): { name: string; state: string } {
+  const raw = (p.name || "").trim();
+  const idx = raw.indexOf(":");
+  if (idx > 0) return { name: raw.slice(0, idx).trim(), state: (p.state || raw.slice(idx + 1)).trim() };
+  return { name: raw, state: (p.state || "").trim() };
+}
+
 /**
  * Fiyat skalasındaki hasar durumu sınıfı (bkz. price-scale.ts DamageClass): ağır hasar kaydı "kayitli"; boya/değişen puanına göre
  * temiz / hafif / orta / ağır işlem (damage-report.ts seviyesi). Bilgi yoksa ya da adet yazılmamışsa null.

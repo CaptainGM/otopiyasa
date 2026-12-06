@@ -146,6 +146,40 @@ describe("buildBuyerChecklist", () => {
     expect(list[0].id).toBe("fiyat-dusuk");
   });
 
+  describe("parça şeması boş eski kayıt", () => {
+    const base: ChecklistInput = {
+      year: 2018,
+      mileage: 120000,
+      price: 900000,
+      sourceSite: "arabam",
+      paintChange: "1 değişen, 1 boyalı",
+      damageParts: [],
+      description: "Aracımız temizdir. Kaput değişen, sol ön kapı boyalı. Tramer yoktur.",
+    };
+
+    it("parça adları açıklamadan okunur ve gerekçede açıklama yazar", () => {
+      const list = buildBuyerChecklist(base, { now });
+      const texts = list.map((i) => i.text).join(" ");
+      expect(texts).toContain("Değişen parça (Motor Kaputu)");
+      expect(texts).toContain("Boyalı parça (Sol Ön Kapı)");
+      expect(list.find((i) => i.id === "kaput-degisen")?.why).toBe("Açıklamada motor kaputu: değişmiş.");
+    });
+
+    it("açıklamadaki parça sayısı ilandaki adetten fazlaysa adlar yazılmaz", () => {
+      const list = buildBuyerChecklist({ ...base, description: "Kaput, sol ön kapı ve sağ ön kapı değişen." }, { now });
+      const changed = list.find((i) => i.id === "degisen-neden");
+      expect(changed?.text.startsWith("Değişen parça neden")).toBe(true);
+    });
+
+    it("kaynağın şeması işaretliyse açıklamaya bakılmaz", () => {
+      const list = buildBuyerChecklist(
+        { ...base, damageParts: [{ name: "Sağ Arka Çamurluk", state: "Değişmiş" }, { name: "Tavan", state: "Orijinal" }] },
+        { now }
+      );
+      expect(list.map((i) => i.text).join(" ")).toContain("Değişen parça (Sağ Arka Çamurluk)");
+    });
+  });
+
   describe("tahmin formu", () => {
     const form = (condition: "clean" | "painted" | "damaged", mileage = 90000, year = 2019) =>
       buildBuyerChecklist(formChecklistInput({ year, mileage, condition }), { now, context: "form" });

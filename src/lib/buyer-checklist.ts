@@ -1,5 +1,5 @@
 import { parseDamageReport } from "@/lib/damage-report";
-import { effectivePaintChange, heavyDamageRecord, TRAMER_FLAG_SOURCES } from "@/lib/damage-effective";
+import { effectiveDamageParts, effectivePaintChange, heavyDamageRecord, TRAMER_FLAG_SOURCES } from "@/lib/damage-effective";
 import type { DescDamageRecord } from "@/types";
 
 /**
@@ -36,6 +36,8 @@ export interface ChecklistInput {
   paintChange?: string | null;
   damageParts?: { name?: string | null; state?: string | null }[] | null;
   descDamage?: DescDamageRecord | null;
+  /** İlan açıklaması: kaynağın parça şeması boşsa (eski kayıtlar) parça adları buradan okunur. */
+  description?: string | null;
   features?: { fuelType?: string | null; transmission?: string | null } | null;
   /** Adil piyasa değeri ve emsal sayısı (kayıtlı ya da anlık). */
   fair?: number | null;
@@ -97,9 +99,13 @@ export function buildBuyerChecklist(car: ChecklistInput, options: ChecklistOptio
       : "Boyalı / değişen parça beyan edildi."
     : `${effective.fromDescription ? "Açıklamada" : "İlanda"}: ${effective.paintChange}`;
 
-  // Şemadaki parçalar yalnızca kaynak şeması kullanılıyorsa (açıklama kazandıysa şema boş ya da işaretlenmemiş demektir).
-  const parts = effective.fromDescription ? [] : (car.damageParts || []).map(partOf).filter((p) => p.name);
+  // Şemadaki parçalar yalnızca kaynak şeması kullanılıyorsa (açıklama kazandıysa şema boş ya da işaretlenmemiş demektir). Kaynak
+  // şeması hiç işaretlenmemişse (eski kayıtlarda parça şeması okunmamıştı: 6 Ara 2026'da boya/değişen bildiren ilanların %30,8'i)
+  // parça adları açıklamadan okunur ("sol ön çamurluk boyalı, kaput değişen"); gerekçede "Açıklamada" yazar.
+  const { parts, fromDescription: partsFromDescription } = effectiveDamageParts(car);
+  const partsWhere = partsFromDescription ? "Açıklamada" : "Hasar şemasında";
   const changedNames = parts.filter((p) => p.state === "Değişmiş").map((p) => p.name);
+  const paintedNames = parts.filter((p) => p.state === "Boyanmış" || p.state === "Lokal Boyanmış").map((p) => p.name);
   const roof = parts.find((p) => /^tavan$/i.test(p.name) && p.state !== "Orijinal" && p.state !== "Belirtilmemiş" && p.state);
   const hood = parts.find((p) => /kaput/i.test(p.name) && !/arka/i.test(p.name) && p.state === "Değişmiş");
 
@@ -153,8 +159,8 @@ export function buildBuyerChecklist(car: ChecklistInput, options: ChecklistOptio
     add(88, {
       id: "tavan",
       who: "eksper",
-      text: `Tavan ${changed ? "değişmiş" : "boyalı"}: direklerde (A, B, C) işlem olup olmadığına baktır. Tavan işlemi dolu hasarından da ciddi bir kazadan da kalmış olabilir; nedenini satıcıya ayrıca sor.`,
-      why: `Hasar şemasında tavan: ${roof.state.toLocaleLowerCase("tr-TR")}.`,
+      text: `Tavan ${changed ? "değişmiş" : roof.state === "Lokal Boyanmış" ? "lokal boyalı" : "boyalı"}: direklerde (A, B, C) işlem olup olmadığına baktır. Tavan işlemi dolu hasarından da ciddi bir kazadan da kalmış olabilir; nedenini satıcıya ayrıca sor.`,
+      why: `${partsWhere} tavan: ${roof.state.toLocaleLowerCase("tr-TR")}.`,
     });
   }
   if (hood) {
@@ -162,13 +168,15 @@ export function buildBuyerChecklist(car: ChecklistInput, options: ChecklistOptio
       id: "kaput-degisen",
       who: "eksper",
       text: "Motor kaputu değişmiş: önden darbe izi olup olmadığını; ön panel, podye ve şasi uçlarında kontrol ettir.",
-      why: "Hasar şemasında motor kaputu: değişmiş.",
+      why: `${partsWhere} motor kaputu: değişmiş.`,
     });
   }
 
   // 5) Değişen parça.
   if (report.changed > 0) {
-    const names = changedNames.length > 0 && changedNames.length <= 4 ? changedNames : [];
+    // Açıklamadan okunan adlar, ilandaki adetten fazlaysa (açıklama başka bir şey anlatıyor olabilir) yazılmaz.
+    const names =
+      changedNames.length > 0 && changedNames.length <= 4 && (!partsFromDescription || changedNames.length <= report.changed) ? changedNames : [];
     const subject = names.length > 0 ? `Değişen ${names.length > 1 ? "parçalar" : "parça"} (${joinTr(names)})` : report.changed > 1 ? `Değişen ${report.changed} parça` : "Değişen parça";
     add(80, {
       id: "degisen-neden",
@@ -194,10 +202,16 @@ export function buildBuyerChecklist(car: ChecklistInput, options: ChecklistOptio
       why: damageWhy,
     });
   } else if (report.painted + report.localPainted > 0) {
+    const paintedCount = report.painted + report.localPainted;
+    const names =
+      paintedNames.length > 0 && paintedNames.length <= 4 && (!partsFromDescription || paintedNames.length <= paintedCount) ? paintedNames : [];
     add(70, {
       id: "boya-neden",
       who: "satici",
-      text: "Boyalar ne için yapıldı: çizik ya da sürtme mi, kaza mı?",
+      text:
+        names.length > 0
+          ? `Boyalı ${names.length > 1 ? "parçalar" : "parça"} (${joinTr(names)}) ne için boyandı: çizik ya da sürtme mi, kaza mı?`
+          : "Boyalar ne için yapıldı: çizik ya da sürtme mi, kaza mı?",
       why: damageWhy,
     });
   }

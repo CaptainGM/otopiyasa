@@ -18,6 +18,7 @@ import { cached, CACHE_TTL } from "@/lib/cache";
 import { resolvePlacement } from "@/lib/district-coords";
 import { liveFairValue } from "@/lib/market-fair";
 import { buildBuyerChecklist } from "@/lib/buyer-checklist";
+import { effectiveDamageParts } from "@/lib/damage-effective";
 import { buildShareSummary, shareTextWithUrl } from "@/lib/share-summary";
 import { carHeadline } from "@/lib/car-headline";
 import { appBaseUrl } from "@/lib/app-url";
@@ -133,6 +134,8 @@ export async function GET(
       fairPrice: live?.fields?.["market.fair"] ?? null,
       fairSample: live?.fields?.["market.fairN"] ?? null,
       fairMethod: live?.prediction.method ?? null,
+      // Hasar şemasının parça listesi (web ilan sayfasıyla aynı): kaynak şeması boşsa (eski kayıtlar) açıklamadan okunan parçalar.
+      damagePartsView: effectiveDamageParts(carDoc),
       // Satıcıya / eksperde sorulacaklar (web ilan sayfasıyla aynı kurallar); yalnızca yayındaki ilanda.
       checklist:
         carDoc.status === "active" || !carDoc.status
@@ -146,6 +149,7 @@ export async function GET(
               paintChange: carDoc.paintChange,
               damageParts: carDoc.damageParts,
               descDamage: carDoc.descDamage,
+              description: carDoc.description,
               features: carDoc.features,
               fair: live?.fields?.["market.fair"] ?? null,
               fairN: live?.fields?.["market.fairN"] ?? null,

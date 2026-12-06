@@ -73,6 +73,25 @@ export function listingCondition(car: {
   return derivePainted(effectivePaintChange(car).paintChange) > 0 ? "painted" : "clean";
 }
 
+/**
+ * Fiyat skalasındaki hasar durumu sınıfı (bkz. price-scale.ts DamageClass): ağır hasar kaydı "kayitli"; boya/değişen puanına göre
+ * temiz / hafif / orta / ağır işlem (damage-report.ts seviyesi). Bilgi yoksa ya da adet yazılmamışsa null.
+ */
+export function damageClassOf(car: {
+  damageFlag?: boolean | null;
+  sourceSite?: string | null;
+  paintChange?: string | null;
+  descDamage?: DescDamageRecord | null;
+}): "temiz" | "hafif" | "orta" | "agir" | "kayitli" | null {
+  if (heavyDamageRecord(car)) return "kayitli";
+  return damageClassOfLevel(parseDamageReport(effectivePaintChange(car).paintChange).level);
+}
+
+/** Boya/değişen seviyesinden sınıf (formdaki parça şeması da aynı seviyeyle sınıflanır). */
+export function damageClassOfLevel(level: string): "temiz" | "hafif" | "orta" | "agir" | null {
+  return level === "original" ? "temiz" : level === "light" ? "hafif" : level === "moderate" ? "orta" : level === "heavy" ? "agir" : null;
+}
+
 /** Kayda yazılacak açıklama özeti; açıklamada boya/değişen/tramer bilgisi yoksa yalnızca sürüm yazılır (bir daha hesaplanmasın). */
 export function buildDescDamage(description: string | null | undefined): DescDamageRecord {
   const parsed = parseDescriptionDamage(description);

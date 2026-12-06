@@ -380,17 +380,31 @@ export function buildBuyerChecklist(car: ChecklistInput, options: ChecklistOptio
     .map((it) => ({ id: it.id, who: it.who, text: it.text, why: it.why }));
 }
 
-/** Tahmin formundaki durum seçiminden liste girdisi (beyan). */
+/**
+ * Tahmin formundaki beyandan liste girdisi: durum, parça şeması (işaretlenen parçalar adıyla sorulur), vites ve yakıt.
+ * Şema boşsa yalnızca durum seçimi kullanılır.
+ */
 export function formChecklistInput(input: {
   year: number;
   mileage: number;
   condition: "clean" | "painted" | "damaged";
+  damageParts?: { name: string; state: string }[] | null;
+  paintSummary?: string | null;
+  features?: { fuelType?: string | null; transmission?: string | null } | null;
 }): ChecklistInput {
   return {
     year: input.year,
     mileage: input.mileage,
     sourceSite: "user",
     damageFlag: input.condition === "damaged",
-    paintChange: input.condition === "painted" ? "Boyalı / değişen parça var" : input.condition === "clean" ? "Tamamı orjinal" : "",
+    paintChange: input.paintSummary
+      ? input.paintSummary
+      : input.condition === "painted"
+      ? "Boyalı / değişen parça var"
+      : input.condition === "clean"
+      ? "Tamamı orjinal"
+      : "",
+    damageParts: input.damageParts ?? null,
+    features: input.features ?? null,
   };
 }

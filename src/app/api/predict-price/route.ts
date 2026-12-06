@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
-import { predictPrice, Condition } from "@/lib/price-prediction";
+import { predictPrice } from "@/lib/price-prediction";
+import { parseFormPredictInput } from "@/lib/predict-form-input";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
-import { predictionAccuracy } from "@/lib/prediction-accuracy";
+import { accuracyInputLevel, predictionAccuracy } from "@/lib/prediction-accuracy";
 import { buildBuyerChecklist, formChecklistInput } from "@/lib/buyer-checklist";
 import { familyDepreciationEffects } from "@/lib/family-depreciation";
 
@@ -20,10 +21,9 @@ export async function POST(request: Request) {
     const mileage = Number(body.mileage);
     const title = typeof body.title === "string" ? body.title.trim() : undefined;
     const vehicleClass = typeof body.vehicleClass === "string" ? body.vehicleClass : undefined;
-    const condition: Condition =
-      body.condition === "damaged" || body.condition === "painted"
-        ? body.condition
-        : "clean";
+    // Vites, yakıt, paket ve parça şeması beyaz listeden geçer (bkz. predict-form-input.ts); şemada parça varsa durum en az "boyalı".
+    const form = parseFormPredictInput(body);
+    const condition = form.condition;
 
     if (!brand || !model || !Number.isFinite(year) || !Number.isFinite(mileage)) {
       return NextResponse.json(
@@ -32,21 +32,33 @@ export async function POST(request: Request) {
       );
     }
 
+    const inputLevel = accuracyInputLevel({ partsMarked: Boolean(form.damageParts), variant: Boolean(form.variant) });
+
     await connectDB();
     const [result, familyEffects] = await Promise.all([
-      predictPrice(brand, model, year, mileage, condition, title, { vehicleClass }),
+      predictPrice(brand, model, year, mileage, condition, title, {
+        vehicleClass,
+        features: form.features,
+        variant: form.variant,
+        damage: form.damage,
+      }),
       familyDepreciationEffects(brand, model).catch(() => null),
     ]);
 
     // Ekranlardaki güven bilgisi geriye dönük testte ölçülen isabetten gelir (emsal sayısına göre); uydurma skor yok.
-    // Rapordaki "satıcıya / eksperde sorulacaklar" formdaki beyana göre (yıl, km, durum).
+    // Rapordaki "satıcıya / eksperde sorulacaklar" formdaki beyana göre (yıl, km, durum, işaretlenen parçalar, vites, yakıt).
     // Yıllık değer kaybı Değer Kaybı sayfası ve ilan sayfasındaki raporla aynı ilan kümesinden (ailenin yayındaki ilanları); o
     // hesap yapılamazsa tahminin kendi eğitim örneğinden.
     return NextResponse.json({
       ...result,
       annualDepreciationPct: familyEffects?.typicalAnnualLossPct ?? result.annualDepreciationPct,
-      accuracy: predictionAccuracy(result.sampleSize, result.method),
-      checklist: buildBuyerChecklist(formChecklistInput({ year, mileage, condition }), { context: "form" }),
+      accuracy: predictionAccuracy(result.sampleSize, result.method, inputLevel),
+      // Şema ve paket girilseydi bu kademede ölçülen isabet (formda "doldurursan" ipucu için); zaten girildiyse null.
+      accuracyFull: inputLevel === "paket" ? null : predictionAccuracy(result.sampleSize, result.method, "paket"),
+      checklist: buildBuyerChecklist(
+        formChecklistInput({ year, mileage, condition, damageParts: form.damageParts, paintSummary: form.paintSummary, features: form.features }),
+        { context: "form" }
+      ),
     });
   } catch (error) {
     console.error("POST /api/predict-price error:", error);

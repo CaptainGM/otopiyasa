@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDescDamageToUpdate, buildDescDamage, descDamageOutdated, effectivePaintChange, heavyDamageRecord, listingCondition } from "./damage-effective";
+import { addDescDamageToUpdate, buildDescDamage, damageClassOf, descDamageOutdated, effectivePaintChange, heavyDamageRecord, listingCondition } from "./damage-effective";
 import { DESC_DAMAGE_VERSION } from "./description-damage";
 
 describe("effectivePaintChange", () => {
@@ -96,5 +96,20 @@ describe("heavyDamageRecord / listingCondition", () => {
   it("işaret yoksa hiçbir kaynakta ağır hasar yok", () => {
     expect(heavyDamageRecord({ damageFlag: false, sourceSite: "arabam" })).toBe(false);
     expect(heavyDamageRecord({ sourceSite: "carvak" })).toBe(false);
+  });
+});
+
+describe("damageClassOf (fiyat skalası hasar sınıfı)", () => {
+  it("boya/değişen puanına göre temiz, hafif, orta, ağır; ağır hasar kaydı ayrı", () => {
+    expect(damageClassOf({ paintChange: "Tamamı orjinal" })).toBe("temiz");
+    expect(damageClassOf({ paintChange: "1 lokal boyalı" })).toBe("hafif");
+    expect(damageClassOf({ paintChange: "1 değişen, 1 boyalı" })).toBe("orta");
+    expect(damageClassOf({ paintChange: "4 değişen" })).toBe("agir");
+    expect(damageClassOf({ paintChange: "Tamamı orjinal", damageFlag: true, sourceSite: "arabam" })).toBe("kayitli");
+  });
+
+  it("bilgi yoksa ya da adet yazılmamışsa bilinmiyor (null)", () => {
+    expect(damageClassOf({})).toBeNull();
+    expect(damageClassOf({ paintChange: "Boyalı / değişen parça var" })).toBeNull();
   });
 });

@@ -177,22 +177,44 @@ function ComparePageInner() {
   }[] = [
     { label: "Fiyat", render: (c) => formatPrice(c.price), best: (c) => c.price === minPrice, getRawValue: (c) => c.price },
     {
-      label: "Marka/model/yıl ort.",
+      // İlan sayfasındaki "Adil piyasa değeri" ile aynı sayı (model yılı, km, hasar derecesi, paket; bkz. lib/market-fair.ts).
+      label: "Adil piyasa değeri",
       render: (c) =>
-        c.marketAvgPrice && (c.marketListingCount ?? 0) >= 3 ? (
+        c.fairPrice ? (
           <span className="inline-flex flex-col">
-            <span>{formatPrice(c.marketAvgPrice)}</span>
+            <span>{formatPrice(c.fairPrice)}</span>
             <small className="text-[10px] font-normal text-slate-500">
-              {c.marketListingCount} diğer aktif ilan
-              {c.marketScope === "family" && c.marketFamilyLabel ? ` · ${c.marketFamilyLabel} (tüm donanımlar)` : ""}
+              {c.fairSample ? `${c.fairSample} emsalle · ` : ""}yıl, km, hasar ve pakete göre
             </small>
           </span>
         ) : (
-          <span className="text-slate-500">
-            Yeterli veri yok ({c.marketListingCount ?? 0}/3)
-          </span>
+          <span className="text-slate-500">Hesaplanmadı</span>
         ),
-      getRawValue: (c) => c.marketAvgPrice,
+      getRawValue: (c) => c.fairPrice,
+    },
+    {
+      // Benzer ilanların medyanı: aynı paket/motor, yakın yıl ve km, aynı hasar durumu (bkz. lib/price-scale.ts). Eskiden aynı
+      // marka/model/yılın ham ortalamasıydı (km, hasar ve donanım farkı gözetmeden).
+      label: "Benzer ilan medyanı",
+      render: (c) =>
+        c.similarPrice ? (
+          <span className="inline-flex flex-col">
+            <span>{formatPrice(c.similarPrice.median)}</span>
+            <small className="text-[10px] font-normal leading-snug text-slate-500">
+              {c.similarPrice.n} ilan · {c.similarPrice.label.toLocaleLowerCase("tr-TR")}
+            </small>
+          </span>
+        ) : c.marketAvgPrice && (c.marketListingCount ?? 0) >= 3 ? (
+          <span className="inline-flex flex-col">
+            <span>{formatPrice(c.marketAvgPrice)}</span>
+            <small className="text-[10px] font-normal text-slate-500">
+              aynı marka/model/yıl ortalaması · {c.marketListingCount} ilan
+            </small>
+          </span>
+        ) : (
+          <span className="text-slate-500">Yeterli benzer ilan yok</span>
+        ),
+      getRawValue: (c) => c.similarPrice?.median ?? c.marketAvgPrice,
     },
     { label: "Yıl", render: (c) => c.year, best: (c) => c.year === maxYear, getRawValue: (c) => c.year },
     {

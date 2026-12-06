@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { formatPrice, formatNumber } from "@/lib/utils";
 import { ValuationReportModal } from "@/components/ValuationReportModal";
@@ -8,6 +8,9 @@ import InteractiveDamageSelector from "@/components/InteractiveDamageSelector";
 import { findModelAdvisory } from "@/lib/model-advisories";
 import type { PredictionAccuracy } from "@/lib/prediction-accuracy";
 import type { ChecklistItem } from "@/lib/buyer-checklist";
+import { FORM_FUELS, FORM_TRANSMISSIONS } from "@/lib/predict-form-input";
+import type { MarkedPart } from "@/lib/car-parts-layout";
+import type { VariantOption } from "@/lib/model-variants";
 
 type Condition = "clean" | "painted" | "damaged";
 
@@ -35,6 +38,8 @@ interface PredictionResult {
   segmentSize?: number;
   comparableRange?: { min: number; max: number };
   accuracy?: PredictionAccuracy | null;
+  /** Şema ve paket de girilseydi bu kademede ölçülen isabet; girildiyse null. */
+  accuracyFull?: PredictionAccuracy | null;
   checklist?: ChecklistItem[];
 }
 
@@ -47,6 +52,10 @@ interface LiveMarketResult {
   max: number;
   count: number;
   source: string;
+  /** "benzer": emsal kademeleriyle (paket, yıl, km, hasar, donanım) bulunan ilanların medyanı ve çeyrek aralığı. */
+  mode?: "benzer";
+  /** Seçilen emsal kademesi; "aile" ise km, hasar ve donanım farkı gözetilmedi. */
+  tier?: string;
 }
 
 const METHOD_LABELS: Record<PredictionResult["method"], string> = {
@@ -57,12 +66,31 @@ const METHOD_LABELS: Record<PredictionResult["method"], string> = {
   average: "Yeterli veri yok, genel ortalama kullanıldı",
 };
 
+/** Şemada işaretlenen parçaların özeti ("1 değişen, 2 boyalı, 1 lokal boyalı"; ilanlardaki özetle aynı biçim). */
+function partsSummary(parts: MarkedPart[]): string {
+  const count = (state: MarkedPart["state"]) => parts.filter((p) => p.state === state).length;
+  return [
+    count("degisen") ? `${count("degisen")} değişen` : null,
+    count("boyali") ? `${count("boyali")} boyalı` : null,
+    count("lokal") ? `${count("lokal")} lokal boyalı` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function PricePredictorForm() {
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
   const [year, setYear] = useState(new Date().getFullYear() - 3);
   const [mileage, setMileage] = useState(60000);
   const [condition, setCondition] = useState<Condition>("clean");
+  const [transmission, setTransmission] = useState("");
+  const [fuelType, setFuelType] = useState("");
+  // Paket (isteğe bağlı): model ailesinin yayındaki ilanlarında görülen paketler (bkz. /api/variants).
+  const [variant, setVariant] = useState("");
+  const [variants, setVariants] = useState<VariantOption[] | null>(null);
+  // Parça şemasında işaretlenen parçalar; null: adet belirtilmedi (yalnız hazır durum seçildi).
+  const [parts, setParts] = useState<MarkedPart[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PredictionResult | null>(null);
@@ -74,6 +102,31 @@ export function PricePredictorForm() {
   const [photoError, setPhotoError] = useState<string | null>(null);
 
   
+  useEffect(() => {
+    const b = brand.trim();
+    const m = model.trim();
+    if (b.length < 2 || !m || !Number.isInteger(year) || year < 1980) {
+      setVariants(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/variants?brand=${encodeURIComponent(b)}&model=${encodeURIComponent(m)}&year=${year}`, { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => setVariants(Array.isArray(json?.variants) ? json.variants : []))
+        .catch(() => {});
+    }, 600);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [brand, model, year]);
+
+  // Marka/model/yıl değişince seçili paket yeni listede yoksa bırakılır.
+  useEffect(() => {
+    if (variant && variants && !variants.some((v) => v.key === variant)) setVariant("");
+  }, [variants, variant]);
+
   async function fileToBase64(file: File): Promise<{ data: string; mimeType: string; preview: string }> {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
@@ -133,7 +186,18 @@ export function PricePredictorForm() {
     setLiveLoading(true);
 
      
-    fetch(`/api/market-average?brand=${encodeURIComponent(brand)}&model=${encodeURIComponent(model)}&year=${encodeURIComponent(String(year))}`)
+    const marketParams = new URLSearchParams({
+      brand,
+      model,
+      year: String(year),
+      mileage: String(mileage),
+      condition,
+      ...(transmission ? { transmission } : {}),
+      ...(fuelType ? { fuelType } : {}),
+      ...(variant ? { variant } : {}),
+      ...(parts && parts.length > 0 ? { parts: parts.map((p) => `${p.id}:${p.state}`).join(",") } : {}),
+    });
+    fetch(`/api/market-average?${marketParams.toString()}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((json) => setLiveMarket(json))
       .catch(() => setLiveMarket(null))
@@ -143,7 +207,17 @@ export function PricePredictorForm() {
       const res = await fetch("/api/predict-price", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brand, model, year, mileage, condition }),
+        body: JSON.stringify({
+          brand,
+          model,
+          year,
+          mileage,
+          condition,
+          transmission: transmission || undefined,
+          fuelType: fuelType || undefined,
+          variant: variant || undefined,
+          parts: parts && parts.length > 0 ? parts : undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Tahmin yapılamadı.");
@@ -261,11 +335,62 @@ export function PricePredictorForm() {
             required
           />
         </div>
+        <div>
+          <label className="block text-sm text-slate-400" htmlFor="predict-gear">Vites</label>
+          <select
+            id="predict-gear"
+            className="input w-full"
+            value={transmission}
+            onChange={(e) => setTransmission(e.target.value)}
+            required
+          >
+            <option value="" disabled>
+              Seç
+            </option>
+            {FORM_TRANSMISSIONS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm text-slate-400" htmlFor="predict-fuel">Yakıt</label>
+          <select id="predict-fuel" className="input w-full" value={fuelType} onChange={(e) => setFuelType(e.target.value)} required>
+            <option value="" disabled>
+              Seç
+            </option>
+            {FORM_FUELS.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </select>
+        </div>
+        {variants && variants.length > 0 && (
+          <div className="sm:col-span-2">
+            <label className="block text-sm text-slate-400" htmlFor="predict-variant">
+              Paket <span className="text-slate-500">(isteğe bağlı)</span>
+            </label>
+            <select id="predict-variant" className="input w-full" value={variant} onChange={(e) => setVariant(e.target.value)}>
+              <option value="">Bilmiyorum / seçmeyeceğim</option>
+              {variants.map((v) => (
+                <option key={v.key} value={v.key}>
+                  {v.label} ({v.count} ilan)
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              Paket seçersen tahmin, aynı paketteki ilanların modele göre fiyat farkını da hesaba katar.
+            </p>
+          </div>
+        )}
         <div className="sm:col-span-2">
           <InteractiveDamageSelector
             condition={condition}
-            onChange={(c: Condition, note?: string) => {
+            onChange={(c: Condition, note?: string, marked?: MarkedPart[] | null) => {
               setCondition(c);
+              if (marked !== undefined) setParts(marked);
               if (note) {
                 setPhotoNote((prev) => (prev ? `${prev} | ${note}` : note));
               }
@@ -326,8 +451,13 @@ export function PricePredictorForm() {
                       <>
                         <p className="text-xs leading-relaxed text-slate-300">
                           Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların {sampleCount} tanesi ±3 model yılı
-                          içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda tahminin ilan fiyatına
-                          uzaklığı:
+                          içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda{" "}
+                          {acc.input === "paket"
+                            ? "paket ve parça şeması girildiğinde"
+                            : acc.input === "sema"
+                            ? "parça şeması girildiğinde"
+                            : "parça şeması ve paket girilmeden"}{" "}
+                          tahminin ilan fiyatına uzaklığı:
                         </p>
                         <div className="grid grid-cols-3 gap-2 text-center">
                           <div className="rounded-lg bg-black/20 px-1.5 py-1.5">
@@ -343,6 +473,12 @@ export function PricePredictorForm() {
                             <p className="text-[11px] leading-tight text-slate-400">tipik sapma</p>
                           </div>
                         </div>
+                        {result.accuracyFull && result.accuracyFull.within10Pct > acc.within10Pct && (
+                          <p className="text-[11px] leading-relaxed text-amber-200/90">
+                            Parça şemasını işaretleyip paketi de seçersen bu kademede ölçülen ±%10 isabet %{acc.within10Pct} yerine %
+                            {result.accuracyFull.within10Pct}.
+                          </p>
+                        )}
                       </>
                     ) : sampleCount > 0 ? (
                       <p className="text-xs leading-relaxed text-slate-300">
@@ -395,7 +531,7 @@ export function PricePredictorForm() {
 
           <div className="card space-y-2 p-5">
             <p className="text-sm uppercase tracking-widest text-amber-300">
-              Piyasa ortalaması
+              {liveMarket?.mode === "benzer" ? "Benzer ilanların medyanı" : "Piyasa ortalaması"}
             </p>
             {liveLoading && !liveMarket ? (
               <p className="flex items-center gap-2 py-2 text-sm text-slate-400">
@@ -405,15 +541,32 @@ export function PricePredictorForm() {
             ) : liveMarket ? (
               <>
                 <p className="text-3xl font-black">{formatPrice(liveMarket.avg)}</p>
-                <p className="text-sm text-slate-400">
-                  {liveMarket.count} ilan · {formatPrice(liveMarket.min)} – {formatPrice(liveMarket.max)}
-                  <br />
-                  Kaynak: {liveMarket.source}
-                </p>
+                {liveMarket.mode === "benzer" ? (
+                  <>
+                    <p className="text-sm text-slate-400">
+                      {liveMarket.count} benzer ilan · yarısı {formatPrice(liveMarket.min)} – {formatPrice(liveMarket.max)} arasında
+                    </p>
+                    <p className="text-xs leading-relaxed text-slate-500">
+                      Ölçüt: {liveMarket.source.toLocaleLowerCase("tr-TR")}. Yayındaki ilanlardan; yeterli ilan yoksa ölçüt adım adım
+                      genişler (paket → motor ve vites → km → model ailesi).
+                    </p>
+                    {liveMarket.tier === "aile" && (
+                      <p className="text-xs text-amber-300/90">
+                        Bu araca km, hasar ve donanımca yakın yeterli ilan yok; yalnızca model ailesinin geneli gösteriliyor.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-400">
+                    {liveMarket.count} ilan · {formatPrice(liveMarket.min)} – {formatPrice(liveMarket.max)}
+                    <br />
+                    Kaynak: {liveMarket.source}
+                  </p>
+                )}
               </>
             ) : (
               <p className="py-2 text-sm text-slate-500">
-                Bu model ve yıl için yeterli ilan yok.
+                Bu araca benzer yeterli ilan yok.
               </p>
             )}
           </div>
@@ -466,16 +619,21 @@ export function PricePredictorForm() {
               city: "Türkiye Geneli",
               features: {
                 color: "Standart",
+                transmission: transmission || undefined,
+                fuelType: fuelType || undefined,
               },
               damageFlag: condition === "damaged",
               paintChange:
-                condition === "painted"
+                parts && parts.length > 0
+                  ? `${partsSummary(parts)} (beyan)`
+                  : condition === "painted"
                   ? "Boyalı / değişen parça var (beyan)"
                   : condition === "damaged"
                   ? "Ağır hasar kaydı var (beyan)"
                   : "Hatasız / boyasız (beyan)",
               marketAvgPrice: liveMarket?.avg ?? null,
               marketListingCount: liveMarket?.count ?? 0,
+              marketBasisLabel: liveMarket?.mode === "benzer" ? liveMarket.source : undefined,
             }}
             predictedPrice={result.predictedPrice}
             annualLossPct={result.annualDepreciationPct ?? null}

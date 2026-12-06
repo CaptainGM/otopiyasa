@@ -166,6 +166,8 @@ export interface PredictTuning {
   activeLimit: number;
   anchorMaxSamples: number | null;
   gradedMinRows: number;
+  /** Dereceli hasarda adetsiz "boyalı" satırına segmentin ortalama adedi verilir. */
+  fillPaintCounts: boolean;
 }
 
 export const DEFAULT_TUNING: PredictTuning = {
@@ -176,6 +178,7 @@ export const DEFAULT_TUNING: PredictTuning = {
   activeLimit: 800,
   anchorMaxSamples: 30,
   gradedMinRows: 30,
+  fillPaintCounts: true,
 };
 
 /** Değişiklikten önceki ayar (geriye dönük testte karşılaştırma için). */
@@ -187,6 +190,7 @@ export const LEGACY_TUNING: PredictTuning = {
   activeLimit: 200,
   anchorMaxSamples: null,
   gradedMinRows: 0,
+  fillPaintCounts: false,
 };
 
 
@@ -220,6 +224,10 @@ export interface FeatureMedians {
   /** Vitesi/yakıtı bilinen satırlarda otomatik ve dizel oranı (0-1). */
   automatic: number;
   diesel: number;
+  /** Adedi bilinen boyalı/değişenli satırlarda ortalama değişen, boyalı ve lokal boyalı adedi (adetsiz "boyalı" beyanı için). */
+  changedParts?: number;
+  paintedParts?: number;
+  localParts?: number;
 }
 
 export function median(values: number[]): number {
@@ -239,7 +247,27 @@ export function featureMedians(rows: TrainingRow[]): FeatureMedians {
     ),
     automatic: knownShare(rows.map((r) => r.automatic)),
     diesel: knownShare(rows.map((r) => r.diesel)),
+    ...meanPaintCounts(rows),
   };
+}
+
+/** Adedi bilinen boyalı/değişenli satırların ortalama parça adetleri (sınırlanmış; bkz. toFeatures). */
+function meanPaintCounts(rows: TrainingRow[]): Pick<FeatureMedians, "changedParts" | "paintedParts" | "localParts"> {
+  let n = 0;
+  let changed = 0;
+  let painted = 0;
+  let local = 0;
+  for (const r of rows) {
+    const c = Math.min(r.changedParts ?? 0, 6);
+    const p = Math.min(r.paintedParts ?? 0, 10);
+    const l = Math.min(r.localParts ?? 0, 6);
+    if (c + p + l === 0) continue;
+    n++;
+    changed += c;
+    painted += p;
+    local += l;
+  }
+  return n ? { changedParts: changed / n, paintedParts: painted / n, localParts: local / n } : { changedParts: 0, paintedParts: 0, localParts: 0 };
 }
 
 /** Bilinen (null olmayan) 1/0 değerlerin ortalaması; hiç bilinen yoksa 0. */
@@ -268,11 +296,15 @@ function toFeatures(r: FeatureInput, medians: FeatureMedians, tuning: PredictTun
   ];
   if (tuning.damage !== "graded") return base;
   // Hasar derecesi: aynı "boyalı" sınıfında 1 lokal boya ile 3 değişen parça ayrışır. Uç adetler sınırlanır (yazım hatası, tamamı boyalı).
+  // Boyalı ama adedi bilinmiyorsa (adetsiz "boyalı var" beyanı, formda şema doldurulmadan "Boyalı / Değişen" seçimi) segmentteki
+  // adetli boyalı ilanların ortalama adedi kullanılır; yoksa adetsiz satır "0 parça boyalı" gibi fiyatlanıp yüksek kalıyordu.
+  const counted = (r.changedParts ?? 0) + (r.paintedParts ?? 0) + (r.localParts ?? 0) > 0;
+  const fill = tuning.fillPaintCounts && r.painted === 1 && !counted;
   return [
     ...base,
-    Math.min(r.changedParts ?? 0, 6),
-    Math.min(r.paintedParts ?? 0, 10),
-    Math.min(r.localParts ?? 0, 6),
+    fill ? medians.changedParts ?? 0 : Math.min(r.changedParts ?? 0, 6),
+    fill ? medians.paintedParts ?? 0 : Math.min(r.paintedParts ?? 0, 10),
+    fill ? medians.localParts ?? 0 : Math.min(r.localParts ?? 0, 6),
     r.paintUnknown ?? 0,
   ];
 }

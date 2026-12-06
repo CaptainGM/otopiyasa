@@ -5,21 +5,38 @@ import { engineFromText } from "@/lib/fuel-cost";
  * FİYAT SKALASI: bir ilanın emsallerini, en yakından en uzağa doğru kademeler hâlinde gösterir.
  *
  * Emsal kademeleri (yukarıdan aşağıya, ilk yeterli kademe seçilir): aynı model ailesi içinde
- *  1) tam eşleşme: yıl ±1, km penceresi içinde, aynı hasar durumu ve aynı donanım (motor, yakıt, vites, beygir),
- *  2) donanım eşleşmesi: yıl ±2, km penceresi geniş, aynı donanım,
- *  3) km yakın: yıl ±2, kilometre penceresi içinde (hasar ve donanım şartı yok),
- *  4) model ailesi: yıl ±3 (son çare).
+ *  1) paket eşleşmesi: yıl ±1, km penceresi içinde, aynı hasar durumu ve aynı paket (kaynağın kendi paket adı, bkz. listing-variant.ts),
+ *  2) tam eşleşme: yıl ±1, km penceresi içinde, aynı hasar durumu ve aynı donanım (motor, yakıt, vites, beygir),
+ *  3) donanım eşleşmesi: yıl ±2, km penceresi geniş, aynı donanım,
+ *  4) km yakın: yıl ±2, kilometre penceresi içinde (hasar ve donanım şartı yok),
+ *  5) model ailesi: yıl ±3 (son çare).
  *
- * Donanım, yapısal veriden okunur: motor hacmi (litre), yakıt grubu, vites grubu ve beygir (±%10). Başlıktaki paket adı
- * ("GT Line", "M Sport") yapısal bir alan değildir, o yüzden eşleşmede kullanılmaz. İlanda yalnızca motor hacmi yoksa (üye
- * ilanı formunda isteğe bağlı), yakıt ve vitesi aynı emsallerin baskın (≥%80) motoru esas alınır ve kartta belirtilir.
+ * Donanım, yapısal veriden okunur: motor hacmi (litre), yakıt grubu, vites grubu ve beygir (±%10). Paket, kaynağın kategori
+ * adresindeki yapılandırılmış paket adıdır ("1.4 Fire Easy"); başlıktaki pazarlama metni ("GT Line HATASIZ") kullanılmaz. İlanda
+ * yalnızca motor hacmi yoksa (üye ilanı formunda isteğe bağlı), yakıt ve vitesi aynı emsallerin baskın (≥%80) motoru esas alınır.
+ *
+ * Hasar durumu beş sınıftır (bkz. DamageClass): eskiden yalnızca ağır hasar kaydı ayrılıyordu; "3 değişen" ile hatasız araç aynı
+ * kademede kıyaslanıyordu. Boya/değişen bilgisi olmayan ilan hasar şartlı kademelerde emsal sayılmaz.
  */
+
+/**
+ * Hasar durumu sınıfı: temiz (tamamı orijinal), hafif / orta / ağır işlem (boya-değişen puanı: değişen 3, boyalı 2, lokal 1;
+ * bkz. damage-report.ts), kayıtlı (ağır hasar kaydı). Boya/değişen bilgisi yoksa ya da adet yazılmamışsa null (bilinmiyor).
+ */
+export type DamageClass = "temiz" | "hafif" | "orta" | "agir" | "kayitli";
 
 export interface ScaleCar {
   price: number;
   year: number;
   mileage: number;
   damaged: boolean;
+  /**
+   * Hasar durumu sınıfı. undefined: çağıran sınıf vermedi (satış formu), hasar kademesinde yalnızca `damaged` karşılaştırılır.
+   * null: bilinmiyor; hasar şartlı kademelerde eşleşmez.
+   */
+  damageClass?: DamageClass | null;
+  /** Paket anahtarı (bkz. listing-variant.ts); bilinmiyorsa null. */
+  variant?: string | null;
   city?: string | null;
   engineSize?: number | null;
   fuelType?: string | null;
@@ -45,7 +62,7 @@ export function dedupeCandidates<T extends ScaleCar>(subject: ScaleCar, candidat
   });
 }
 
-export type TierKey = "tam" | "donanim" | "km" | "aile";
+export type TierKey = "paket" | "tam" | "donanim" | "km" | "aile";
 
 export interface PriceScaleTier {
   key: TierKey;
@@ -57,6 +74,8 @@ export interface PriceScaleTier {
   note: string | null;
   /** Donanım kademesi, ilanda motor/yakıt/vites bilgisi olmadığı için hiç hesaplanamadı (emsal sayısı 0 değil, bilinmiyor). */
   missingPackage: boolean;
+  /** Kademe ilandaki bir bilgi eksik olduğu için hiç hesaplanamadı (paket, boya/değişen ya da donanım); emsal sayısı bilinmiyor. */
+  missingInfo?: boolean;
   min: number | null;
   p25: number | null;
   median: number | null;
@@ -95,13 +114,25 @@ export interface TierRule {
   kmWindow: ((km: number) => number) | null;
   sameDamage: boolean;
   samePackage: boolean;
+  /** Aynı paket (kaynağın paket adı). */
+  sameVariant?: boolean;
   minN: number;
 }
 
 export const SCALE_TIERS: readonly TierRule[] = [
   {
+    key: "paket",
+    label: "Aynı paket, yıl, km ve hasar durumu",
+    yearGap: 1,
+    kmWindow: (km) => Math.max(15_000, Math.round(km * 0.2)),
+    sameDamage: true,
+    samePackage: false,
+    sameVariant: true,
+    minN: 5,
+  },
+  {
     key: "tam",
-    label: "Aynı yıl, km, hasar, motor ve vites",
+    label: "Aynı yıl, km, hasar durumu, motor ve vites",
     yearGap: 1,
     kmWindow: (km) => Math.max(15_000, Math.round(km * 0.2)),
     sameDamage: true,
@@ -231,6 +262,12 @@ export function samePackage(a: PackageKey, b: PackageKey): boolean {
   return true;
 }
 
+/** Hasar durumu aynı mı: sınıf verildiyse sınıf (bilinmeyen eşleşmez), verilmediyse yalnızca ağır hasar işareti. */
+export function sameDamageState(subject: ScaleCar, candidate: ScaleCar): boolean {
+  if (subject.damageClass === undefined) return candidate.damaged === subject.damaged;
+  return subject.damageClass !== null && candidate.damageClass === subject.damageClass;
+}
+
 /** Bir emsal adayının kademe kuralına uyup uymadığı. */
 export function matchesTier(
   rule: TierRule,
@@ -242,7 +279,8 @@ export function matchesTier(
   if (Math.abs(candidate.year - subject.year) > rule.yearGap) return false;
   const window = rule.kmWindow ? rule.kmWindow(subject.mileage) : null;
   if (window !== null && Math.abs(candidate.mileage - subject.mileage) > window) return false;
-  if (rule.sameDamage && candidate.damaged !== subject.damaged) return false;
+  if (rule.sameDamage && !sameDamageState(subject, candidate)) return false;
+  if (rule.sameVariant && !(subject.variant && candidate.variant === subject.variant)) return false;
   if (rule.samePackage) {
     const candidatePackage = packageKey(candidate);
     return Boolean(candidatePackage && subjectPackage && samePackage(subjectPackage, candidatePackage));
@@ -250,7 +288,7 @@ export function matchesTier(
   return true;
 }
 
-function emptyTier(rule: TierRule, n: number, note: string | null, missingPackage = false): PriceScaleTier {
+function emptyTier(rule: TierRule, n: number, note: string | null, missingPackage = false, missingInfo = missingPackage): PriceScaleTier {
   return {
     key: rule.key,
     label: rule.label,
@@ -259,6 +297,7 @@ function emptyTier(rule: TierRule, n: number, note: string | null, missingPackag
     usable: false,
     note,
     missingPackage,
+    missingInfo,
     min: null,
     p25: null,
     median: null,
@@ -311,17 +350,23 @@ export function buildPriceScale(subject: ScaleCar, candidates: ScaleCar[]): Pric
   const subjectPackage = ownPackage ?? inferred;
   const matched = SCALE_TIERS.map((rule) => {
     if (rule.samePackage && !subjectPackage) {
-      return { rule, prices: null, note: "donanım bilgisi (motor, yakıt, vites) eksik" };
+      return { rule, prices: null, note: "donanım bilgisi (motor, yakıt, vites) eksik", missingPackage: true };
+    }
+    if (rule.sameVariant && !subject.variant) {
+      return { rule, prices: null, note: "paket bilgisi yok", missingPackage: false };
+    }
+    if (rule.sameDamage && subject.damageClass === null) {
+      return { rule, prices: null, note: "boya/değişen bilgisi yok", missingPackage: false };
     }
     const prices = candidates
       .filter((candidate) => matchesTier(rule, subject, subjectPackage, candidate))
       .map((candidate) => candidate.price)
       .sort((a, b) => a - b);
-    return { rule, prices, note: null };
+    return { rule, prices, note: null, missingPackage: false };
   });
 
-  const tiers = matched.map(({ rule, prices, note }) => {
-    if (!prices) return emptyTier(rule, 0, note, true);
+  const tiers = matched.map(({ rule, prices, note, missingPackage }) => {
+    if (!prices) return emptyTier(rule, 0, note, missingPackage, true);
     if (prices.length < rule.minN) return emptyTier(rule, prices.length, `en az ${rule.minN} ilan gerekli`);
     return tierStats(rule, prices, subject.price);
   });

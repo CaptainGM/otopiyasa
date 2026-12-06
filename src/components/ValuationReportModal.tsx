@@ -44,6 +44,8 @@ interface ValuationReportModalProps {
     marketAvgPrice?: number | null;
     marketListingCount?: number | null;
     marketFamilyLabel?: string;
+    /** marketAvgPrice benzer ilanların medyanıysa (emsal kademesi; bkz. price-scale.ts) kademenin adı. */
+    marketBasisLabel?: string;
   };
   predictedPrice?: number | null;
   /**
@@ -543,7 +545,9 @@ export function ValuationReportModal({
                       : fairPosition
                       ? "Model yılı, kilometre, hasar durumu ve donanıma göre; ilan sayfasındaki göstergeyle aynı hesap"
                       : hasMarketAverage
-                        ? car.marketFamilyLabel
+                        ? car.marketBasisLabel
+                          ? `Benzer ilanların medyanı (${car.marketBasisLabel.toLocaleLowerCase("tr-TR")})`
+                          : car.marketFamilyLabel
                           ? `Model ailesi ortalaması: ${car.marketFamilyLabel}`
                           : "Aynı marka, model ve yıldaki aktif ilanların ortalaması"
                         : "Referans: kendi ilan verimizle eğitilen fiyat tahmini"}
@@ -557,7 +561,7 @@ export function ValuationReportModal({
                       : fairPosition
                       ? `${fairN} emsal ilan (regresyon)`
                       : hasMarketAverage
-                        ? `${car.marketListingCount} aktif ilan`
+                        ? `${car.marketListingCount} ${car.marketBasisLabel ? "benzer" : "aktif"} ilan`
                         : "Regresyon modeli (yaş, kilometre, hasar, donanım)"}
                   </span>
                 </div>

@@ -166,5 +166,22 @@ describe("buildBuyerChecklist", () => {
       expect(list[0].id).toBe("agir-hasar-neden");
       expect(list[0].why).toBe("Ağır hasar kaydı beyan edildi.");
     });
+
+    it("parça şeması doluysa sorular işaretlenen parçaların adıyla sorulur", () => {
+      const list = buildBuyerChecklist(
+        formChecklistInput({
+          year: 2019,
+          mileage: 90000,
+          condition: "painted",
+          damageParts: [
+            { name: "Ön Kaput", state: "Değişmiş" },
+            { name: "Sol Ön Kapı", state: "Boyanmış" },
+          ],
+          paintSummary: "1 değişen, 1 boyalı",
+        }),
+        { now, context: "form" }
+      );
+      expect(list.map((i) => i.text).join(" ")).toContain("Ön Kaput");
+    });
   });
 });

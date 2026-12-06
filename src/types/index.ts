@@ -113,6 +113,11 @@ export interface Car {
   fairSample?: number;
   marketAvgPrice?: number;
   marketListingCount?: number;
+  /**
+   * Benzer ilanların medyanı (fiyat skalasının seçili kademesi: paket, yıl, km, hasar durumu, donanım; bkz. lib/price-scale.ts).
+   * Karşılaştırma ucu doldurur; yeterli benzer ilan yoksa null.
+   */
+  similarPrice?: { median: number; n: number; label: string; key: string } | null;
   /** "family": donanımda emsal yetmediği için aynı yılın tüm donanımları birlikte sayıldı. */
   marketScope?: "model" | "family";
   marketFamilyLabel?: string;

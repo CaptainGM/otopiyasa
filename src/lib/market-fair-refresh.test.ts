@@ -22,11 +22,15 @@ vi.mock("@/models/Car", () => ({
 }));
 
 const predictPrice = vi.fn();
-vi.mock("@/lib/price-prediction", () => ({
-  derivePainted: () => 0,
-  predictPrice: (...args: unknown[]) => predictPrice(...args),
-  withPredictionMemo: (fn: () => unknown) => fn(),
-}));
+vi.mock("@/lib/price-prediction", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/price-prediction")>();
+  return {
+    derivePainted: () => 0,
+    damageDetail: actual.damageDetail,
+    predictPrice: (...args: unknown[]) => predictPrice(...args),
+    withPredictionMemo: (fn: () => unknown) => fn(),
+  };
+});
 
 import { FAIR_LOGIC_VERSION, refreshFairValues } from "./market-fair";
 
@@ -59,6 +63,28 @@ describe("refreshFairValues", () => {
     predictPrice.mockResolvedValue({ predictedPrice: 1_100_000, sampleSize: 40 });
     await refreshFairValues(100);
     expect(predictPrice.mock.calls.map((call) => (call[6] as { excludeId?: string }).excludeId)).toEqual(["a", "b"]);
+  });
+
+  it("tahmine ilanın paketi ve hasar derecesi (açıklamadaki beyan dahil) gider", async () => {
+    batches.push(
+      [
+        {
+          ...car("a"),
+          sourceSite: "arabam",
+          listingUrl: "https://www.arabam.com/ilan/galeriden-satilik-chery-tiggo-7-pro-1-6-tgdi-luxury/temiz-arac/40000001",
+          description: "Kaput boyalı, sol ön kapı değişen.",
+        },
+        car("b"),
+      ],
+      []
+    );
+    predictPrice.mockResolvedValue({ predictedPrice: 1_100_000, sampleSize: 40 });
+    await refreshFairValues(100);
+    const [first, second] = predictPrice.mock.calls.map((call) => call[6] as { variant?: string | null; damage?: Record<string, number> });
+    expect(first.variant).toBe("chery-tiggo-7-pro-1-6-tgdi-luxury");
+    expect(first.damage).toEqual({ changedParts: 1, paintedParts: 1, localParts: 0, paintUnknown: 0 });
+    // Paketi bilinmeyen ilan: paket sapması uygulanmaz.
+    expect(second.variant).toBeNull();
   });
 
   it("temizlenmişler limiti doldurursa ikinci sorgu çalışmaz", async () => {

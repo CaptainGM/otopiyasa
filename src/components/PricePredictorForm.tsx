@@ -325,8 +325,9 @@ export function PricePredictorForm() {
                     {acc ? (
                       <>
                         <p className="text-xs leading-relaxed text-slate-300">
-                          Aynı model ailesinde, ±3 model yılı içinde yayında {sampleCount} ilan var. Geçmiş ilanlarla yapılan
-                          testte, bu kadar emsali olan araçlarda tahminin ilan fiyatına uzaklığı:
+                          Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların {sampleCount} tanesi ±3 model yılı
+                          içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda tahminin ilan fiyatına
+                          uzaklığı:
                         </p>
                         <div className="grid grid-cols-3 gap-2 text-center">
                           <div className="rounded-lg bg-black/20 px-1.5 py-1.5">
@@ -343,6 +344,11 @@ export function PricePredictorForm() {
                           </div>
                         </div>
                       </>
+                    ) : sampleCount > 0 ? (
+                      <p className="text-xs leading-relaxed text-slate-300">
+                        Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların {sampleCount} tanesi ±3 model yılı
+                        içinde (emsal). Bu hesap yöntemi için isabet ölçümü yok; geniş bir aralık bekle.
+                      </p>
                     ) : (
                       <p className="text-xs leading-relaxed text-slate-300">
                         Bu model için yayında emsal ilan yok; tahmin marka ya da tüm ilanlar üzerinden kuruldu ve bu durumun

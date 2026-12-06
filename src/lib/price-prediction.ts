@@ -524,6 +524,10 @@ function conditionFlags(condition: Condition): { damaged: number; painted: numbe
  * yılda ~15 bin km; bkz. depreciation.ts modelEffects). Eskiden burada yalnızca yaşa bakan ayrı bir regresyon vardı: aynı model için
  * fiyat tahmini sayfası ve Değer Kaybı sayfası farklı oran gösteriyordu (6 Ara 2026, Corolla: %5,7 / %4,4 / %6,1). Örnek
  * yetersizse (15 ilandan az) ya da sonuç tutarsızsa null.
+ *
+ * Buradaki satırlar eğitim örneğidir (ailenin en son güncellenen 200 ilanı); Değer Kaybı sayfası ailenin tüm yayındaki ilanlarını
+ * kullanır. Fiyat tahmini ucu bu yüzden sayfanın oranını gönderir (family-depreciation.ts) ve bu değeri yalnızca o hesap
+ * yapılamazsa kullanır (125 ailede fark medyan 0, %90'lık 0,2 puan; en büyüğü Egea'da %6,2 / %5,4).
  */
 export function annualDepreciation(rows: TrainingRow[]): number | null {
   return modelEffects(

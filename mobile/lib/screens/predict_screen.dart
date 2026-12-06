@@ -361,11 +361,14 @@ class _PredictScreenState extends State<PredictScreen> {
                         final confidenceTitle = acc?['label']?.toString() ?? 'İsabet ölçülemedi';
                         final numFmt = NumberFormat.decimalPattern('tr_TR');
                         String pct(dynamic v) => '%${numFmt.format((v as num?) ?? 0)}';
+                        // Emsal sayısı, tahminin kullandığı en güncel aile ilanları içinden ±3 model yılındakiler (yayındaki tüm
+                        // ilanlar değil: kalabalık modellerde gerçek ilan sayısı daha fazladır).
                         final confidenceDesc = acc != null
-                            ? 'Aynı model ailesinde, ±3 model yılı içinde yayında $sampleSize ilan var. Geçmiş ilanlarla yapılan testte, '
-                                'bu kadar emsali olan araçlarda tahminin ilan fiyatına uzaklığı:'
+                            ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
+                                'içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda tahminin ilan fiyatına uzaklığı:'
                             : sampleSize > 0
-                                ? 'Aynı model ailesinde, ±3 model yılı içinde yayında $sampleSize ilan var; bu durum için isabet ölçümü yok.'
+                                ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
+                                    'içinde (emsal). Bu hesap yöntemi için isabet ölçümü yok; geniş bir aralık bekle.'
                                 : 'Bu model için yayında emsal ilan yok; tahmin marka ya da tüm ilanlar üzerinden kuruldu ve bu durumun '
                                     'isabeti test edilmedi. Geniş bir aralık bekle.';
 

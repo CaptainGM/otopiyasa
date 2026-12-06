@@ -4,6 +4,7 @@ import { predictPrice, Condition } from "@/lib/price-prediction";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
 import { predictionAccuracy } from "@/lib/prediction-accuracy";
 import { buildBuyerChecklist, formChecklistInput } from "@/lib/buyer-checklist";
+import { familyDepreciationEffects } from "@/lib/family-depreciation";
 
 export async function POST(request: Request) {
   try {
@@ -32,12 +33,18 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
-    const result = await predictPrice(brand, model, year, mileage, condition, title, { vehicleClass });
+    const [result, familyEffects] = await Promise.all([
+      predictPrice(brand, model, year, mileage, condition, title, { vehicleClass }),
+      familyDepreciationEffects(brand, model).catch(() => null),
+    ]);
 
     // Ekranlardaki güven bilgisi geriye dönük testte ölçülen isabetten gelir (emsal sayısına göre); uydurma skor yok.
     // Rapordaki "satıcıya / eksperde sorulacaklar" formdaki beyana göre (yıl, km, durum).
+    // Yıllık değer kaybı Değer Kaybı sayfası ve ilan sayfasındaki raporla aynı ilan kümesinden (ailenin yayındaki ilanları); o
+    // hesap yapılamazsa tahminin kendi eğitim örneğinden.
     return NextResponse.json({
       ...result,
+      annualDepreciationPct: familyEffects?.typicalAnnualLossPct ?? result.annualDepreciationPct,
       accuracy: predictionAccuracy(result.sampleSize, result.method),
       checklist: buildBuyerChecklist(formChecklistInput({ year, mileage, condition }), { context: "form" }),
     });

@@ -2,10 +2,8 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { getBrandModelOptions } from "@/lib/brand-models";
-import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
-import { escapeRegExp } from "@/lib/utils";
-import { familyModelNames } from "@/lib/model-family";
+import { FAMILY_CONDITION_FIELDS, FAMILY_LISTING_LIMIT, familyListingFilter } from "@/lib/family-depreciation";
 import {
   conditionCurves,
   conditionOfRow,
@@ -63,28 +61,15 @@ export async function GET(request: Request) {
   }
 
   // Aile düzeyinde süzgeç: "Tiggo 7 Pro" seçilince donanım adlarının (Excellent, Luxury…) hepsi toplanır. Tam ada eşleşme,
-  // tek bir donanımın az ilanıyla etkileri "—" bırakıyordu (bkz. familyModelNames).
-  const brandRegex = new RegExp(`^${escapeRegExp(brand)}$`, "i");
-  const rawNames = (await Car.distinct("model", { ...PUBLIC_LISTING_FILTER, brand: brandRegex })) as unknown[];
-  const modelNames = familyModelNames(
-    rawNames.filter((name): name is string => typeof name === "string" && name.length > 0),
-    brand,
-    model
-  );
-
+  // tek bir donanımın az ilanıyla etkileri "—" bırakıyordu. Fiyat tahmini de yıllık oranı aynı kümeden alır (family-depreciation).
   const allCars = await Car.find(
-    {
-      ...PUBLIC_LISTING_FILTER,
-      brand: brandRegex,
-      model: { $in: modelNames },
-      price: { $gte: 50_000, $lte: 40_000_000 },
-    },
+    await familyListingFilter(brand, model),
     // Açıklamadaki hasar özeti ve kaynak da okunur: durum adil değerle aynı kuraldan gelir (bkz. conditionOfRow; kurumsal
     // kaynakların tramer işareti ağır hasar sayılmaz).
-    { year: 1, price: 1, mileage: 1, title: 1, imageUrl: 1, city: 1, sourceSite: 1, damageFlag: 1, paintChange: 1, "descDamage.summary": 1 }
+    { year: 1, price: 1, mileage: 1, title: 1, imageUrl: 1, city: 1, ...FAMILY_CONDITION_FIELDS }
   )
     .sort({ createdAt: -1 })
-    .limit(3000)
+    .limit(FAMILY_LISTING_LIMIT)
     .lean<
     {
       _id: any;

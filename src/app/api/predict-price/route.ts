@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { predictPrice, Condition } from "@/lib/price-prediction";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
+import { predictionAccuracy } from "@/lib/prediction-accuracy";
+import { buildBuyerChecklist, formChecklistInput } from "@/lib/buyer-checklist";
 
 export async function POST(request: Request) {
   try {
@@ -32,7 +34,13 @@ export async function POST(request: Request) {
     await connectDB();
     const result = await predictPrice(brand, model, year, mileage, condition, title, { vehicleClass });
 
-    return NextResponse.json(result);
+    // Ekranlardaki güven bilgisi geriye dönük testte ölçülen isabetten gelir (emsal sayısına göre); uydurma skor yok.
+    // Rapordaki "satıcıya / eksperde sorulacaklar" formdaki beyana göre (yıl, km, durum).
+    return NextResponse.json({
+      ...result,
+      accuracy: predictionAccuracy(result.sampleSize, result.method),
+      checklist: buildBuyerChecklist(formChecklistInput({ year, mileage, condition }), { context: "form" }),
+    });
   } catch (error) {
     console.error("POST /api/predict-price error:", error);
     return NextResponse.json(

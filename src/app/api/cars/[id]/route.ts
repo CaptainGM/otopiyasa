@@ -17,6 +17,10 @@ import { enrichArabamCarIfNeeded } from "@/lib/scraper/enrich-arabam";
 import { cached, CACHE_TTL } from "@/lib/cache";
 import { resolvePlacement } from "@/lib/district-coords";
 import { liveFairValue } from "@/lib/market-fair";
+import { buildBuyerChecklist } from "@/lib/buyer-checklist";
+import { buildShareSummary, shareTextWithUrl } from "@/lib/share-summary";
+import { carHeadline } from "@/lib/car-headline";
+import { appBaseUrl } from "@/lib/app-url";
 
 /** Fiyat dağılımı için segment fiyatları: önce marka+model, az ise yalnız marka (web detay sayfasıyla aynı mantık). */
 async function loadSegmentPrices(brand: string, model: string, vehicleClass?: string): Promise<{ label: string; prices: number[] }> {
@@ -129,6 +133,41 @@ export async function GET(
       fairPrice: live?.fields?.["market.fair"] ?? null,
       fairSample: live?.fields?.["market.fairN"] ?? null,
       fairMethod: live?.prediction.method ?? null,
+      // Satıcıya / eksperde sorulacaklar (web ilan sayfasıyla aynı kurallar); yalnızca yayındaki ilanda.
+      checklist:
+        carDoc.status === "active" || !carDoc.status
+          ? buildBuyerChecklist({
+              year: carDoc.year,
+              mileage: carDoc.mileage,
+              price: carDoc.price,
+              sourceSite: carDoc.sourceSite,
+              sellerType: carDoc.sellerType,
+              damageFlag: carDoc.damageFlag,
+              paintChange: carDoc.paintChange,
+              damageParts: carDoc.damageParts,
+              descDamage: carDoc.descDamage,
+              features: carDoc.features,
+              fair: live?.fields?.["market.fair"] ?? null,
+              fairN: live?.fields?.["market.fairN"] ?? null,
+            })
+          : [],
+      // Paylaşım özeti (web paylaş düğmesiyle aynı metin, bağlantı dahil): uygulama WhatsApp'a başlık + bağlantı yerine bunu gönderir.
+      shareText: shareTextWithUrl(
+        buildShareSummary({
+          title: `${carDoc.year} ${carHeadline(carDoc)}`,
+          price: carDoc.price,
+          mileage: carDoc.mileage,
+          city: carDoc.address?.trim() || carDoc.city,
+          sourceSite: carDoc.sourceSite,
+          damageFlag: carDoc.damageFlag,
+          paintChange: carDoc.paintChange,
+          descDamage: carDoc.descDamage,
+          features: carDoc.features,
+          fair: live?.fields?.["market.fair"] ?? null,
+          fairN: live?.fields?.["market.fairN"] ?? null,
+        }),
+        `${appBaseUrl()}/cars/${carDoc._id}`
+      ),
       priceBins: buildPriceBins(segment.prices, car.price),
       segmentLabel: segment.label,
       similarTotal: similarCars.total,

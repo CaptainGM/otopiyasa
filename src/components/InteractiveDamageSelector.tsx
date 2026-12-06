@@ -3,10 +3,23 @@
 import { useState, useMemo } from "react";
 import type { Condition } from "@/lib/price-prediction";
 
-import { INITIAL_PARTS, labelAnchor, LABEL_COLUMN, REGIONS, VIEW_H, VIEW_W, type CarPart, type PartState } from "@/lib/car-parts-layout";
+import {
+  INITIAL_PARTS,
+  labelAnchor,
+  LABEL_COLUMN,
+  markedParts,
+  nextPartState,
+  REGIONS,
+  VIEW_H,
+  VIEW_W,
+  type CarPart,
+  type MarkedPart,
+  type PartState,
+} from "@/lib/car-parts-layout";
 
 const STATE_COLORS: Record<PartState, { bg: string; text: string; border: string; label: string }> = {
   orijinal: { bg: "bg-emerald-500/15", text: "text-emerald-300", border: "border-emerald-500/30", label: "Orijinal" },
+  lokal: { bg: "bg-sky-500/15", text: "text-sky-300", border: "border-sky-500/30", label: "Lokal boyalı" },
   boyali: { bg: "bg-amber-500/15", text: "text-amber-300", border: "border-amber-500/30", label: "Boyalı" },
   degisen: { bg: "bg-rose-500/15", text: "text-rose-300", border: "border-rose-500/30", label: "Değişen" },
 };
@@ -14,13 +27,18 @@ const STATE_COLORS: Record<PartState, { bg: string; text: string; border: string
 /** Şemadaki bölge ve ok renkleri (SVG dolgusu/çizgisi). */
 const STATE_SVG: Record<PartState, { fill: string; stroke: string }> = {
   orijinal: { fill: "rgba(16,185,129,0.28)", stroke: "#10b981" },
+  lokal: { fill: "rgba(56,189,248,0.42)", stroke: "#38bdf8" },
   boyali: { fill: "rgba(234,178,74,0.55)", stroke: "#eab24a" },
   degisen: { fill: "rgba(239,68,68,0.62)", stroke: "#ef4444" },
 };
 
 interface InteractiveDamageSelectorProps {
   condition: Condition;
-  onChange: (condition: Condition, summaryNote?: string) => void;
+  /**
+   * parts: şemada işaretlenen parçalar (tahmine adet olarak gider). null: adet belirtilmedi (yalnız hazır durum seçildi);
+   * boş dizi: tüm parçalar orijinal.
+   */
+  onChange: (condition: Condition, summaryNote?: string, parts?: MarkedPart[] | null) => void;
 }
 
 /**
@@ -128,73 +146,58 @@ export function InteractiveDamageSelector({
   const [showDiagram, setShowDiagram] = useState(false);
   const [parts, setParts] = useState<CarPart[]>(INITIAL_PARTS);
 
-  // Parça durumunu döngüsel değiştir (Orijinal -> Boyalı -> Değişen -> Orijinal)
+  // Parça durumunu döngüsel değiştir (Orijinal -> Lokal boyalı -> Boyalı -> Değişen -> Orijinal)
   function togglePart(id: string) {
-    const updated = parts.map((p) => {
-      if (p.id !== id) return p;
-      const nextState: PartState =
-        p.state === "orijinal" ? "boyali" : p.state === "boyali" ? "degisen" : "orijinal";
-      return { ...p, state: nextState };
-    });
+    const updated = parts.map((p) => (p.id === id ? { ...p, state: nextPartState(p.state) } : p));
     setParts(updated);
 
     // Otomatik condition ve özet hesapla
     const degisenCount = updated.filter((p) => p.state === "degisen").length;
     const boyaliCount = updated.filter((p) => p.state === "boyali").length;
+    const lokalCount = updated.filter((p) => p.state === "lokal").length;
 
+    // Değişen parça da fiyat modelinde "boya/değişen var" sınıfıdır (ilanlardaki "2 boyalı 1 değişen" gibi). "Hasar kayıtlı" ayrı bir
+    // beyandır (ağır hasar/pert kaydı); parça şemasından çıkarılmaz, ön ayarla seçildiyse korunur. Eskiden tek değişen parça aracı
+    // hasar kayıtlı gibi fiyatlıyordu (%10–20 düşük tahmin).
     let derivedCondition: Condition = "clean";
-    if (degisenCount > 0) {
+    if (condition === "damaged") {
       derivedCondition = "damaged";
-    } else if (boyaliCount > 0) {
+    } else if (degisenCount > 0 || boyaliCount > 0 || lokalCount > 0) {
       derivedCondition = "painted";
     }
 
     const note =
-      degisenCount === 0 && boyaliCount === 0
+      degisenCount === 0 && boyaliCount === 0 && lokalCount === 0
         ? "Tüm parçalar orijinal"
         : [
             degisenCount > 0 ? `${degisenCount} parça değişen` : null,
             boyaliCount > 0 ? `${boyaliCount} parça boyalı` : null,
+            lokalCount > 0 ? `${lokalCount} parça lokal boyalı` : null,
           ]
             .filter(Boolean)
             .join(", ");
 
-    onChange(derivedCondition, note);
+    onChange(derivedCondition, note, markedParts(updated));
   }
 
-  // Hızlı önayar seçimi
+  // Hızlı önayar seçimi. Eskiden "Boyalı" ve "Ağır hasar" örnek parçalar işaretliyordu (2 boyalı, 1 değişen); parça adedi artık
+  // tahmine girdiği için örnek işaret uydurma adet olurdu. Şemada işaretlenmiş parça varsa korunur, yoksa adet "belirtilmedi" kalır.
   function selectPreset(c: Condition) {
-    onChange(c);
     if (c === "clean") {
       setParts(parts.map((p) => ({ ...p, state: "orijinal" })));
-    } else if (c === "painted") {
-      // Örnek 2 parça boyalı yap
-      setParts(
-        parts.map((p) =>
-          p.id === "sag_on_camurluk" || p.id === "sag_on_kapi"
-            ? { ...p, state: "boyali" }
-            : { ...p, state: "orijinal" }
-        )
-      );
-    } else if (c === "damaged") {
-      // Örnek değişen parça yap
-      setParts(
-        parts.map((p) =>
-          p.id === "kaput"
-            ? { ...p, state: "degisen" }
-            : p.id === "sag_on_camurluk"
-            ? { ...p, state: "boyali" }
-            : { ...p, state: "orijinal" }
-        )
-      );
+      onChange("clean", undefined, []);
+      return;
     }
+    const marked = markedParts(parts);
+    onChange(c, undefined, marked.length ? marked : null);
   }
 
   const stats = useMemo(() => {
     const degisen = parts.filter((p) => p.state === "degisen").length;
     const boyali = parts.filter((p) => p.state === "boyali").length;
+    const lokal = parts.filter((p) => p.state === "lokal").length;
     const orijinal = parts.filter((p) => p.state === "orijinal").length;
-    return { degisen, boyali, orijinal };
+    return { degisen, boyali, lokal, orijinal };
   }, [parts]);
 
   return (
@@ -236,8 +239,8 @@ export function InteractiveDamageSelector({
               : "bg-slate-900/60 border-white/10 text-slate-400 hover:border-white/20"
           }`}
         >
-          <span className="text-xs">Boyalı</span>
-          <span className="text-[10px] opacity-60 mt-0.5">Çizik / Lokal Boya</span>
+          <span className="text-xs">Boyalı / Değişen</span>
+          <span className="text-[10px] opacity-60 mt-0.5">Boya ya da parça değişimi var</span>
         </button>
 
         <button
@@ -249,10 +252,20 @@ export function InteractiveDamageSelector({
               : "bg-slate-900/60 border-white/10 text-slate-400 hover:border-white/20"
           }`}
         >
-          <span className="text-xs">Değişen / Hasarlı</span>
-          <span className="text-[10px] opacity-60 mt-0.5">Parça Değişimi Var</span>
+          <span className="text-xs">Ağır hasar kaydı</span>
+          <span className="text-[10px] opacity-60 mt-0.5">Pert / ağır hasarlı</span>
         </button>
       </div>
+
+      {condition !== "clean" && stats.degisen + stats.boyali + stats.lokal === 0 && (
+        <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-amber-100/90">
+          Kaç parçanın değişen, boyalı ya da lokal boyalı olduğunu{" "}
+          <button type="button" onClick={() => setShowDiagram(true)} className="font-semibold text-amber-300 underline underline-offset-2">
+            parça şemasında işaretlersen
+          </button>{" "}
+          tahmin daha isabetli olur. İşaretlemezsen bu modeldeki boyalı ilanların ortalama adedi varsayılır.
+        </p>
+      )}
 
       {/* İnteraktif Parça Şeması (Açılır Panel) */}
       {showDiagram && (
@@ -265,6 +278,7 @@ export function InteractiveDamageSelector({
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Parçaya her tıkladığında durumu değişir:{" "}
                 <strong className="text-emerald-400">Orijinal</strong> ➔{" "}
+                <strong className="text-sky-400">Lokal boyalı</strong> ➔{" "}
                 <strong className="text-amber-400">Boyalı</strong> ➔{" "}
                 <strong className="text-rose-400">Değişen</strong>
               </p>
@@ -274,6 +288,9 @@ export function InteractiveDamageSelector({
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-emerald-300 font-semibold">
                 {stats.orijinal} Orijinal
+              </span>
+              <span className="rounded bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-sky-300 font-semibold">
+                {stats.lokal} Lokal
               </span>
               <span className="rounded bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-amber-300 font-semibold">
                 {stats.boyali} Boyalı
@@ -316,7 +333,7 @@ export function InteractiveDamageSelector({
               type="button"
               onClick={() => {
                 setParts(parts.map((p) => ({ ...p, state: "orijinal" })));
-                onChange("clean", "Tüm parçalar orijinal");
+                onChange("clean", "Tüm parçalar orijinal", []);
               }}
               className="text-[11px] text-slate-400 hover:text-white transition"
             >

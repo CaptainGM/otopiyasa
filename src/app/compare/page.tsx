@@ -10,6 +10,8 @@ import { removeFromCompare, subscribeCompare, getCompareIds } from "@/lib/compar
 import { CompareAiSummary } from "@/components/CompareAiSummary";
 import { CarThumbPlaceholder } from "@/components/CarThumb";
 import { FallbackImage } from "@/components/FallbackImage";
+import { damageRecordLabel, effectivePaintChange } from "@/lib/damage-effective";
+import { parseDamageReport } from "@/lib/damage-report";
 
 function CheckIcon() {
   return (
@@ -33,6 +35,19 @@ function CrossIcon() {
       />
     </svg>
   );
+}
+
+/** Boya/değişen özeti: kaynağın özeti, boşsa ya da işaretlenmemişse açıklamadan okunan (ilan sayfasındaki şemayla aynı kural). */
+function paintSummaryOf(c: Car): string {
+  const report = parseDamageReport(effectivePaintChange(c).paintChange);
+  if (report.unknown) return "Belirtilmemiş";
+  if (report.allOriginal) return "Tamamı orijinal";
+  const parts = [
+    report.changed ? `${report.changed} değişen` : "",
+    report.painted ? `${report.painted} boyalı` : "",
+    report.localPainted ? `${report.localPainted} lokal boyalı` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(", ") : "Boya/değişen var (adet yazmıyor)";
 }
 
 function ComparePageInner() {
@@ -162,22 +177,44 @@ function ComparePageInner() {
   }[] = [
     { label: "Fiyat", render: (c) => formatPrice(c.price), best: (c) => c.price === minPrice, getRawValue: (c) => c.price },
     {
-      label: "Marka/model/yıl ort.",
+      // İlan sayfasındaki "Adil piyasa değeri" ile aynı sayı (model yılı, km, hasar derecesi, paket; bkz. lib/market-fair.ts).
+      label: "Adil piyasa değeri",
       render: (c) =>
-        c.marketAvgPrice && (c.marketListingCount ?? 0) >= 3 ? (
+        c.fairPrice ? (
           <span className="inline-flex flex-col">
-            <span>{formatPrice(c.marketAvgPrice)}</span>
+            <span>{formatPrice(c.fairPrice)}</span>
             <small className="text-[10px] font-normal text-slate-500">
-              {c.marketListingCount} diğer aktif ilan
-              {c.marketScope === "family" && c.marketFamilyLabel ? ` · ${c.marketFamilyLabel} (tüm donanımlar)` : ""}
+              {c.fairSample ? `${c.fairSample} emsalle · ` : ""}yıl, km, hasar ve pakete göre
             </small>
           </span>
         ) : (
-          <span className="text-slate-500">
-            Yeterli veri yok ({c.marketListingCount ?? 0}/3)
-          </span>
+          <span className="text-slate-500">Hesaplanmadı</span>
         ),
-      getRawValue: (c) => c.marketAvgPrice,
+      getRawValue: (c) => c.fairPrice,
+    },
+    {
+      // Benzer ilanların medyanı: aynı paket/motor, yakın yıl ve km, aynı hasar durumu (bkz. lib/price-scale.ts). Eskiden aynı
+      // marka/model/yılın ham ortalamasıydı (km, hasar ve donanım farkı gözetmeden).
+      label: "Benzer ilan medyanı",
+      render: (c) =>
+        c.similarPrice ? (
+          <span className="inline-flex flex-col">
+            <span>{formatPrice(c.similarPrice.median)}</span>
+            <small className="text-[10px] font-normal leading-snug text-slate-500">
+              {c.similarPrice.n} ilan · {c.similarPrice.label.toLocaleLowerCase("tr-TR")}
+            </small>
+          </span>
+        ) : c.marketAvgPrice && (c.marketListingCount ?? 0) >= 3 ? (
+          <span className="inline-flex flex-col">
+            <span>{formatPrice(c.marketAvgPrice)}</span>
+            <small className="text-[10px] font-normal text-slate-500">
+              aynı marka/model/yıl ortalaması · {c.marketListingCount} ilan
+            </small>
+          </span>
+        ) : (
+          <span className="text-slate-500">Yeterli benzer ilan yok</span>
+        ),
+      getRawValue: (c) => c.similarPrice?.median ?? c.marketAvgPrice,
     },
     { label: "Yıl", render: (c) => c.year, best: (c) => c.year === maxYear, getRawValue: (c) => c.year },
     {
@@ -204,10 +241,19 @@ function ComparePageInner() {
       },
     },
     {
-      label: "Hasar",
-      render: (c) =>
-        c.damageFlag ? <span className="text-red-400">Hasar kaydı</span> : "Belirtilmemiş",
-      getRawValue: (c) => c.damageFlag,
+      // Hasar kaydının anlamı kaynağa göre değişir (bir kaynakta ağır hasar, kurumsal kaynaklarda her tramer kaydı).
+      label: "Hasar kaydı",
+      render: (c) => {
+        const label = damageRecordLabel(c);
+        return label ? <span className="text-red-400">{label}</span> : "Belirtilmemiş";
+      },
+      getRawValue: (c) => damageRecordLabel(c),
+    },
+    {
+      // İlan sayfasındaki hasar şemasıyla aynı kaynak: kaynağın boya/değişen özeti, boşsa açıklamadan okunan özet.
+      label: "Boya / değişen",
+      render: (c) => paintSummaryOf(c),
+      getRawValue: (c) => paintSummaryOf(c),
     },
   ];
 
@@ -289,18 +335,23 @@ function ComparePageInner() {
     return items!.every((c) => getVal(c) === first);
   }
 
-  // Donanım durumu: kural motoru "var"/"yok" derse aynen kullanılır. "bilinmiyor" ise AI tahmini (varsa) devreye girer;
-  // AI de bilmiyorsa gerçekten bilinmiyor demektir. Eski yanıtta status yoksa yalnızca present'a bakılır.
-  const equipmentStatusOf = (c: Car, catId: string, itemId: string): { status: "var" | "yok" | "bilinmiyor"; aiGuessed: boolean } => {
+  // Donanım durumu: motor "var"/"yok" derse dayanağıyla kullanılır (ilan metni kesin; paket payı ve kural tahmin). "bilinmiyor"
+  // ise AI tahmini (varsa) devreye girer; AI de bilmiyorsa gerçekten bilinmiyor demektir. Eski yanıtta status yoksa present'a bakılır.
+  type EquipmentCell = { status: "var" | "yok" | "bilinmiyor"; solid: boolean; share?: number };
+  const equipmentStatusOf = (c: Car, catId: string, itemId: string): EquipmentCell => {
     const item = c.equipmentCategories?.find((ct) => ct.id === catId)?.items.find((i) => i.id === itemId);
-    const ruleStatus: "var" | "yok" | "bilinmiyor" = item?.status ?? (item?.present ? "var" : "yok");
-    if (ruleStatus !== "bilinmiyor") return { status: ruleStatus, aiGuessed: false };
+    const status: "var" | "yok" | "bilinmiyor" = item?.status ?? (item?.present ? "var" : "yok");
+    if (status !== "bilinmiyor") {
+      // Eski yanıtta dayanak yok: eskisi gibi düz gösterilir.
+      const solid = !item?.source || item.source === "ilan";
+      return { status, solid, share: item?.source === "paket" ? item.packageShare : undefined };
+    }
     const guess = aiGuesses[c._id]?.[itemId];
-    if (guess === undefined) return { status: "bilinmiyor", aiGuessed: false };
-    return { status: guess ? "var" : "yok", aiGuessed: true };
+    if (guess === undefined) return { status: "bilinmiyor", solid: false };
+    return { status: guess ? "var" : "yok", solid: false };
   };
 
-  const renderBadge = (status: "var" | "yok" | "bilinmiyor", aiGuessed: boolean) => {
+  const renderBadge = ({ status, solid, share }: EquipmentCell) => {
     if (status === "bilinmiyor") {
       // Henüz AI yanıtı gelmedi: boşluk yerine soluk "…"; AI yanıt verdi ama bu öğe için tahmin yoksa soluk "–".
       return (
@@ -309,27 +360,28 @@ function ComparePageInner() {
         </span>
       );
     }
-    // AI tahmini: aynı rozet, soluk renk ve "~" ön eki ile (ilan/paketten doğrulanmış değerden ayırt edilir, gizlenmez).
+    // Tahmin (paket payı, kural ya da AI): aynı rozet, soluk renk ve "~" ön eki ile; ilanda yazandan ayırt edilir, gizlenmez.
     if (status === "var") {
       return (
         <span
-          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ${
-            aiGuessed ? "bg-emerald-500/5 text-emerald-400/60" : "bg-emerald-500/15 text-emerald-400"
+          className={`inline-flex flex-wrap items-center justify-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ${
+            solid ? "bg-emerald-500/15 text-emerald-400" : "bg-emerald-500/5 text-emerald-400/60"
           }`}
         >
           <CheckIcon />
-          <span>{aiGuessed ? "~Var" : "Var"}</span>
+          <span>{solid ? "Var" : "~Var"}</span>
+          {share !== undefined && <span className="font-normal">%{Math.round(share * 100)}</span>}
         </span>
       );
     }
     return (
       <span
         className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium ${
-          aiGuessed ? "bg-rose-500/5 text-rose-400/50" : "bg-rose-500/10 text-rose-400/80"
+          solid ? "bg-rose-500/10 text-rose-400/80" : "bg-rose-500/5 text-rose-400/50"
         }`}
       >
         <CrossIcon />
-        <span>{aiGuessed ? "~Yok" : "Yok"}</span>
+        <span>{solid ? "Yok" : "~Yok"}</span>
       </span>
     );
   };
@@ -368,7 +420,7 @@ function ComparePageInner() {
       </p>
 
       <p className="-mt-3 text-xs leading-relaxed text-slate-500">
-        Teknik veriler önünde “~” varsa doğrulanmamış tahminidir (marka resmi kaynağı yoksa). “~” olmayan değer marka resmi sitesinden beygir gücüyle eşleştirilmiş gerçek veridir. Donanımda ilan metninden ya da paket kuralından gelen “Var”/“Yok” düz renkli; ilanda hiç geçmeyen ve AI’nın o yıl/pakete göre tahmin ettiği “~Var”/“~Yok” soluk renkli gösterilir. “–” AI’nın da tahmin edemediği, gerçekten bilinmeyen özelliktir.
+        Teknik veriler önünde “~” varsa doğrulanmamış tahminidir (marka resmi kaynağı yoksa). “~” olmayan değer marka resmi sitesinden beygir gücüyle eşleştirilmiş gerçek veridir. Donanımda düz renkli “Var”/“Yok” ilanın kendi açıklamasında yazandır. “~Var %62” ilanda yazmayan ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62’sinin yazdığı donanımdır. Diğer “~Var”/“~Yok” değerler paket adı ya da model yılı kuralından veya AI’nın o paket ve yıla göre tahmininden gelir, doğrulanmamıştır. “–” bilinmeyen özelliktir.
       </p>
 
       <div className="overflow-x-auto rounded-xl border border-white/10 bg-slate-900/60 shadow-xl backdrop-blur-sm">
@@ -556,10 +608,10 @@ function ComparePageInner() {
                       {itemDef.name}
                     </td>
                     {items.map((c) => {
-                      const { status, aiGuessed } = equipmentStatusOf(c, cat.id, itemDef.id);
+                      const cell = equipmentStatusOf(c, cat.id, itemDef.id);
                       return (
                         <td key={c._id} className="p-2 align-middle sm:p-3.5">
-                          {renderBadge(status, aiGuessed)}
+                          {renderBadge(cell)}
                         </td>
                       );
                     })}

@@ -2,7 +2,33 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/models/Car", () => ({ Car: {} }));
 
-import { conditionCurves, modelEffects, type CarCondition, type DepreciationRow } from "./depreciation";
+import { conditionCurves, conditionOfRow, modelEffects, type CarCondition, type DepreciationRow } from "./depreciation";
+import { conditionOf } from "./market-fair";
+
+describe("conditionOfRow", () => {
+  it("açıklamadaki hasar beyanını adil değerle aynı kuralla okur", () => {
+    // Kaynak şeması boş: açıklamadaki "2 boyalı" kullanılır.
+    expect(conditionOfRow({ paintChange: "", descDamage: { summary: "2 boyalı" } })).toBe("painted");
+    // Satıcı şemayı işaretlemeden "Tamamı orjinal" bırakmış, açıklama işlem bildiriyor: açıklama kazanır.
+    expect(conditionOfRow({ paintChange: "Tamamı orjinal", descDamage: { summary: "1 değişen" } })).toBe("painted");
+    // Kaynak işlem bildiriyorsa kaynak kazanır; açıklama da temizse temiz.
+    expect(conditionOfRow({ paintChange: "Tamamı orjinal", descDamage: { summary: "Tamamı orjinal" } })).toBe("clean");
+    expect(conditionOfRow({ paintChange: "3 boyalı" })).toBe("painted");
+    expect(conditionOfRow({ damageFlag: true, paintChange: "Tamamı orjinal" })).toBe("damaged");
+    expect(conditionOfRow({})).toBe("clean");
+  });
+
+  it("adil değerin durumuyla her zaman aynı", () => {
+    const cases = [
+      { paintChange: "", descDamage: { summary: "2 boyalı" } },
+      { paintChange: "Tamamı orjinal", descDamage: { summary: "1 lokal boyalı" } },
+      { paintChange: "Belirtilmemiş" },
+      { damageFlag: true },
+      { paintChange: "Boya/değişen yok" },
+    ];
+    for (const c of cases) expect(conditionOfRow(c)).toBe(conditionOf(c));
+  });
+});
 
 const NOW = new Date("2026-10-08T00:00:00Z");
 

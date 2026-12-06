@@ -7,7 +7,8 @@ import { ABSOLUTE_PRICE_FLOOR } from "@/lib/listing-validation";
 import { topicLinkFor } from "@/lib/chat-topics";
 import { modelFamilyRegex } from "@/lib/model-family";
 import { Types } from "mongoose";
-import { evaluateCarEquipment, EquipmentCategory } from "@/lib/catalog/car-equipment";
+import type { EquipmentCategory, EquipmentItem } from "@/lib/catalog/car-equipment";
+import { evaluateListingsEquipment } from "@/lib/package-equipment";
 import { resolveTechnicalSpecs } from "@/lib/catalog/specs-catalog";
 import type { TechnicalSpecs } from "@/types";
 
@@ -90,11 +91,24 @@ export async function getCompareDetailsForAssistant(ids: string[]): Promise<Comp
       }
     }
 
-    const result: CompareCarDetail[] = [];
-    for (const id of validIds) {
-      const c = carMap.get(id);
-      if (!c) continue;
+    const ordered = validIds.map((id) => carMap.get(id)).filter(Boolean);
+    // Karşılaştırma ekranıyla aynı donanım sonucu (ilan metni + aynı paketteki ilanların payı + kurallar).
+    const equipmentList = await evaluateListingsEquipment(
+      ordered.map((c) => ({
+        brand: c.brand,
+        model: c.model,
+        year: c.year,
+        vehicleClass: c.vehicleClass,
+        title: c.title,
+        description: c.description,
+        features: c.features,
+        sourceSite: c.sourceSite,
+        listingUrl: c.listingUrl,
+      }))
+    );
 
+    const result: CompareCarDetail[] = [];
+    for (const [index, c] of ordered.entries()) {
       const specs = resolveTechnicalSpecs({
         brand: c.brand,
         model: c.model,
@@ -104,15 +118,7 @@ export async function getCompareDetailsForAssistant(ids: string[]): Promise<Comp
         features: c.features,
       });
 
-      const equipment = evaluateCarEquipment({
-        brand: c.brand,
-        model: c.model,
-        year: c.year,
-        vehicleClass: c.vehicleClass,
-        title: c.title,
-        description: c.description,
-        features: c.features,
-      });
+      const equipment = equipmentList[index];
 
       result.push({
         id: c._id.toString(),
@@ -137,36 +143,31 @@ export async function getCompareDetailsForAssistant(ids: string[]): Promise<Comp
   }
 }
 
+/** Donanım adı; ilanın kendi metninde yazmıyorsa (paket payı ya da kural) "~" ile işaretlenir. */
+function equipmentNameWithBasis(it: EquipmentItem): string {
+  return it.source === "ilan" ? it.name : `~${it.name}`;
+}
+
 export function buildCompareSummaryText(cars: CompareCarDetail[]): string {
   return cars
     .map((c, i) => {
-      const safetyYes = c.equipment
-        .find((cat) => cat.id === "safety")
-        ?.items.filter((it) => it.present)
-        .map((it) => it.name)
-        .join(", ");
-      const comfortYes = c.equipment
-        .find((cat) => cat.id === "comfort")
-        ?.items.filter((it) => it.present)
-        .map((it) => it.name)
-        .join(", ");
-      const extYes = c.equipment
-        .find((cat) => cat.id === "exterior")
-        ?.items.filter((it) => it.present)
-        .map((it) => it.name)
-        .join(", ");
-      const mulYes = c.equipment
-        .find((cat) => cat.id === "multimedia")
-        ?.items.filter((it) => it.present)
-        .map((it) => it.name)
-        .join(", ");
+      const present = (id: EquipmentCategory["id"]) =>
+        c.equipment
+          .find((cat) => cat.id === id)
+          ?.items.filter((it) => it.present)
+          .map(equipmentNameWithBasis)
+          .join(", ");
+      const safetyYes = present("safety");
+      const comfortYes = present("comfort");
+      const extYes = present("exterior");
+      const mulYes = present("multimedia");
 
       return [
         `Araç ${i + 1}: ${c.year} ${c.brand} ${c.model} (${c.title})`,
         `  Fiyat: ${formatPrice(c.price)} | KM: ${c.km.toLocaleString("tr-TR")} km`,
         `  Motor/Güç: ${c.horsepower ? `${c.horsepower} HP` : ""} ${c.fuelType || ""} ${c.transmission || ""}`,
         `  Teknik${c.specs.specSource === "web" ? "" : " (tahmini)"}: 0-100: ${c.specs.acceleration ?? "-"}s | Hız: ${c.specs.topSpeed ?? "-"} km/s | Tork: ${c.specs.torque ?? "-"} Nm | Bagaj: ${c.specs.trunkCapacity ?? "-"} L`,
-        `  Donanımlar (ilan metni ve paket standardı):`,
+        `  Donanımlar (işaretsizler ilanda yazıyor; "~" işaretliler aynı paketteki ilanlardan ya da kuraldan tahmin):`,
         safetyYes ? `    Güvenlik: ${safetyYes}` : "",
         comfortYes ? `    Konfor: ${comfortYes}` : "",
         extYes ? `    Dış: ${extYes}` : "",
@@ -258,7 +259,7 @@ export function generateDeterministicCompareAnswer(rawMessage: string, cars: Com
           .flatMap((cat) => cat.items)
           .filter((it) => it.present)
           .slice(0, 5)
-          .map((it) => it.name)
+          .map(equipmentNameWithBasis)
           .join(", ");
         return `• **${c.year} ${c.brand} ${c.model}** (${formatPrice(c.price)} - ${c.horsepower ? `${c.horsepower} HP` : ""}): ${topFeatures}`;
       })

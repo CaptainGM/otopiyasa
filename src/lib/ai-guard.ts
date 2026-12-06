@@ -9,7 +9,7 @@ export const AI_LIMITS = {
 
   compare: { limit: 12, windowMs: 10 * 60 * 1000 },
 
-  // Donanım tahmini önbellekli (bkz. CompareEquipmentGuess): yalnızca önbellekte olmayan araç için Gemini çağrılır, bu yüzden
+  // Donanım tahmini önbellekli (bkz. EquipmentGuess, paket + yıl başına): yalnızca önbellekte olmayan paket için Gemini çağrılır, bu yüzden
   // "compare" özetinden ayrı, daha dar bir kovası var.
   compareEquipment: { limit: 10, windowMs: 10 * 60 * 1000 },
 

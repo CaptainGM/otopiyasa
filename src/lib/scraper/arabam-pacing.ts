@@ -138,11 +138,28 @@ export function planNextStep(state: PacingState, outcome: BatchOutcome, customBa
 }
 
 /**
- * Bekçinin zamanı KONTROL (mevcut ilanları doğrulama) ve KEŞİF (yeni ilan çekme) arasında bölünür. Varsayılan keşif payı %10.
- * Kontrol verimliyken (arşive giden ya da fiyatı değişen ilan çoksa) böyle kalır; kontrol edilen ilanların neredeyse hiçbiri
- * değişmiyorsa (<%1) zaman boşa gidiyordur, pay otomatik olarak %50'ye kadar çıkar. Aradaki oranlarda doğrusal geçiş.
+ * Bekçinin zamanı KONTROL (mevcut ilanları doğrulama: ilan + liste sayfaları) ve KEŞİF (yeni ilan çekme) arasında bölünür.
+ * Taban keşif payı %20: eskiden %10'du, ama 6 Ara 2026'da liste sayfaları tek istekte ortalama 9 ilanı doğrularken ilan
+ * sayfası 1 ilan doğruluyordu; kontrol ucuzlayınca yeni ilana daha çok zaman kalır (son 7 günde 345 yeni ilana karşı
+ * 3.522 arşiv vardı). Kontrol edilen ilanların neredeyse hiçbiri değişmiyorsa (<%1) pay otomatik olarak %50'ye kadar
+ * çıkar; aradaki oranlarda doğrusal geçiş.
  */
-export const DISCOVERY_SHARE = { min: 0.1, max: 0.5, busyRate: 0.08, idleRate: 0.01 } as const;
+export const DISCOVERY_SHARE = { min: 0.2, max: 0.5, busyRate: 0.08, idleRate: 0.01 } as const;
+
+/**
+ * Liste taramasına ayrılan süre (ilan sayfası kontrol süresine oranla), liste sayfalarının son verimine göre. Verim:
+ * istek başına bulunan ve kontrol bekleyen ilan. İlan sayfası kontrolü istek başına 1 ilan çözer; liste sayfası 4 ve
+ * üstü çözüyorsa zamanın çoğu ona gider (2,5 kat), 1'e inerse süre ilan sayfası kontrolüne döner (0,3 kat). Liste ve
+ * ilan sayfası aynı istek aralığını ve aynı kapıyı kullanır: dağılım değişse de Arabam'a giden istek hızı değişmez.
+ */
+export const LIST_BUDGET = { defaultShare: 0.8, minShare: 0.3, maxShare: 2.5, lowYield: 1, highYield: 4, maxRequestsPerRound: 40 } as const;
+
+export function listShare(yieldPerRequest: number | null): number {
+  if (yieldPerRequest === null || !Number.isFinite(yieldPerRequest)) return LIST_BUDGET.defaultShare;
+  const { minShare, maxShare, lowYield, highYield } = LIST_BUDGET;
+  const t = Math.min(1, Math.max(0, (yieldPerRequest - lowYield) / (highYield - lowYield)));
+  return Math.round((minShare + (maxShare - minShare) * t) * 100) / 100;
+}
 
 export function discoveryShare(changeRate: number | null): number {
   if (changeRate === null || !Number.isFinite(changeRate)) return DISCOVERY_SHARE.min;

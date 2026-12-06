@@ -135,7 +135,7 @@ export async function markSeenAlive(ids: Id[], now = new Date()) {
     { _id: { $in: ids } },
     {
       $set: { lastVerifiedAt: now, lastVerifyAttemptAt: now },
-      $unset: { missingSince: 1, missingChecks: 1, lastVerifyStatus: 1, verifyPriorityAt: 1 },
+      $unset: { missingSince: 1, missingChecks: 1, lastVerifyStatus: 1, verifyPriorityAt: 1, listMissingAt: 1 },
     },
     { timestamps: false }
   );
@@ -146,7 +146,7 @@ export async function markVerifyAttempt(ids: Id[], now = new Date(), status?: Ve
   if (ids.length === 0) return;
   await Car.updateMany(
     { _id: { $in: ids } },
-    { $set: { lastVerifyAttemptAt: now, ...(status ? { lastVerifyStatus: status } : {}) }, $unset: { verifyPriorityAt: 1 } },
+    { $set: { lastVerifyAttemptAt: now, ...(status ? { lastVerifyStatus: status } : {}) }, $unset: { verifyPriorityAt: 1, listMissingAt: 1 } },
     { timestamps: false }
   );
 }
@@ -170,7 +170,7 @@ export async function archiveListings(ids: Id[], reason: string, now = new Date(
     { _id: { $in: ids }, status: { $ne: "removed" }, ...SCRAPED_SOURCE_FILTER },
     {
       $set: { status: "removed", removedAt: now, removedReason: reason.slice(0, 200), lastVerifyAttemptAt: now },
-      $unset: { missingSince: 1, missingChecks: 1, needsRecheck: 1, verifyPriorityAt: 1 },
+      $unset: { missingSince: 1, missingChecks: 1, needsRecheck: 1, verifyPriorityAt: 1, listMissingAt: 1 },
       $push: { images: { $each: [], $slice: LIFECYCLE.archivedImageLimit } },
     }
   );

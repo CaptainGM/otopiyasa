@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PACING, planNextStep, discoveryShare, ChangeWindow, getArabamPacingConfig } from "./arabam-pacing";
+import { PACING, planNextStep, discoveryShare, ChangeWindow, getArabamPacingConfig, listShare, LIST_BUDGET } from "./arabam-pacing";
 
 const start = { gapSeconds: PACING.baseGapSeconds, pauseMinutes: 0 };
 
@@ -90,20 +90,20 @@ describe("getArabamPacingConfig & hafta içi / sonu ayrımı", () => {
 });
 
 describe("discoveryShare / ChangeWindow", () => {
-  it("kontrol verimliyken varsayılan %10 kalır", () => {
-    expect(discoveryShare(0.27)).toBe(0.1);
-    expect(discoveryShare(0.08)).toBe(0.1);
+  it("kontrol verimliyken taban pay (%20) kalır: liste sayfaları kontrolü ucuzlattı, yeni ilana %10'dan fazla zaman kalıyor", () => {
+    expect(discoveryShare(0.27)).toBe(0.2);
+    expect(discoveryShare(0.08)).toBe(0.2);
   });
 
   it("neredeyse hiçbir ilan değişmiyorsa %50'ye çıkar, arası doğrusaldır", () => {
     expect(discoveryShare(0.01)).toBe(0.5);
     expect(discoveryShare(0)).toBe(0.5);
-    expect(discoveryShare(0.045)).toBeCloseTo(0.3, 2);
+    expect(discoveryShare(0.045)).toBeCloseTo(0.35, 2);
   });
 
-  it("yeterli veri yoksa (null) varsayılan pay", () => {
-    expect(discoveryShare(null)).toBe(0.1);
-    expect(discoveryShare(NaN)).toBe(0.1);
+  it("yeterli veri yoksa (null) taban pay", () => {
+    expect(discoveryShare(null)).toBe(0.2);
+    expect(discoveryShare(NaN)).toBe(0.2);
   });
 
   it("kayan pencere az veride oran vermez, çok veride eski partileri atar", () => {
@@ -114,5 +114,23 @@ describe("discoveryShare / ChangeWindow", () => {
     expect(w.rate()).toBeCloseTo(0.25, 5);
     for (let i = 0; i < 8; i++) w.add(100, 0);
     expect(w.rate()).toBe(0);
+  });
+});
+
+describe("listShare", () => {
+  it("veri yokken eski varsayılan pay (ilan sayfası süresinin 0,8'i)", () => {
+    expect(listShare(null)).toBe(LIST_BUDGET.defaultShare);
+    expect(listShare(NaN)).toBe(LIST_BUDGET.defaultShare);
+  });
+
+  it("liste sayfası istek başına 4+ kontrol bekleyen ilan buluyorsa zamanın çoğu listeye gider", () => {
+    expect(listShare(9)).toBe(LIST_BUDGET.maxShare);
+    expect(listShare(4)).toBe(LIST_BUDGET.maxShare);
+  });
+
+  it("verim ilan sayfası düzeyine (istek başına 1) inerse süre ilan sayfası kontrolüne döner, arası doğrusaldır", () => {
+    expect(listShare(1)).toBe(LIST_BUDGET.minShare);
+    expect(listShare(0)).toBe(LIST_BUDGET.minShare);
+    expect(listShare(2.5)).toBeCloseTo((LIST_BUDGET.minShare + LIST_BUDGET.maxShare) / 2, 2);
   });
 });

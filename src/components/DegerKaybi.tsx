@@ -59,7 +59,7 @@ const CONDITIONS: Array<{ key: "all" | Condition; label: string; color: string }
   { key: "all", label: "Tümü", color: "#8f8d86" },
   { key: "clean", label: "Hasarsız", color: "#34d399" },
   { key: "painted", label: "Boyalı / değişen", color: "#f2b544" },
-  { key: "damaged", label: "Hasar kayıtlı", color: "#f87171" },
+  { key: "damaged", label: "Ağır hasarlı", color: "#f87171" },
 ];
 
 const KM_RANGES: Array<{ label: string; min?: number; max?: number }> = [
@@ -211,7 +211,7 @@ export function DegerKaybi() {
             <Kpi label="Yaşın etkisi" value={pct(effects?.annualLossPct ?? null)} note="her ek yıl, aynı km ve durumda" tone="accent" />
             <Kpi label="Pratikte yıllık" value={pct(effects?.typicalAnnualLossPct ?? null)} note="yaş + yılda ~15 bin km" tone="accent" />
             <Kpi label="10 bin km" value={pct(effects?.per10kKmLossPct ?? null)} note="aynı yaşta her 10.000 km" tone="km" />
-            <Kpi label="Hasar kayıtlı" value={pct(effects?.damagePct ?? null, true)} note="hasarsıza göre fiyat farkı" tone="danger" />
+            <Kpi label="Ağır hasarlı" value={pct(effects?.damagePct ?? null, true)} note="pert/ağır hasar kaydı, hasarsıza göre" tone="danger" />
             <Kpi label="Boyalı / değişen" value={pct(effects?.paintPct ?? null, true)} note="hasarsıza göre fiyat farkı" tone="paint" />
           </section>
           <p className="-mt-3 text-xs text-[var(--muted)]">

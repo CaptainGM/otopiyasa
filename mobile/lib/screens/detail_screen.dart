@@ -19,6 +19,7 @@ import 'package:otopiyasa/utils/relative_time.dart';
 import 'package:otopiyasa/widgets/market_badge.dart';
 import 'package:otopiyasa/widgets/price_histogram.dart';
 import 'package:otopiyasa/widgets/damage_diagram.dart';
+import 'package:otopiyasa/widgets/buyer_checklist.dart';
 import 'package:otopiyasa/widgets/favorite_sheets.dart';
 import 'package:otopiyasa/widgets/report_dialog.dart';
 import 'package:share_plus/share_plus.dart';
@@ -675,6 +676,10 @@ class _DetailScreenState extends State<DetailScreen> {
               const SizedBox(height: 16),
               ListingDescription(value: car.description),
               DamageDiagram(paintChange: car.paintChange, damageFlag: car.damageFlag, damageParts: car.damageParts),
+              if (car.checklist.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                BuyerChecklist(items: car.checklist),
+              ],
               if (car.mapPoint != null) ...[
                 const SizedBox(height: 20),
                 ListingMap(point: car.mapPoint!),
@@ -698,8 +703,9 @@ class _DetailScreenState extends State<DetailScreen> {
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
+                // Sunucunun paylaşım özeti: fiyat, piyasa konumu, km, yakıt, vites, şehir ve hasar özeti + bağlantı (web ile aynı).
                 onPressed: () => SharePlus.instance.share(
-                  ShareParams(text: '${car.title} — ${_formatPrice(car.price)}\nhttps://otopiyasa.app/cars/${car.id}'),
+                  ShareParams(text: car.shareText ?? '${car.title} — ${_formatPrice(car.price)}\nhttps://otopiyasa.app/cars/${car.id}'),
                 ),
                 icon: const Icon(Icons.ios_share),
                 label: const Text('Paylaş'),

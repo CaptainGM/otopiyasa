@@ -381,6 +381,8 @@ class CarListing {
     this.quality,
     this.technicalSpecs,
     this.equipmentCategories = const [],
+    this.checklist = const [],
+    this.shareText,
   });
 
   final String id;
@@ -452,6 +454,12 @@ class CarListing {
   final ListingCompleteness? quality;
   final TechnicalSpecs? technicalSpecs;
   final List<EquipmentCategory> equipmentCategories;
+
+  /// Satıcıya / eksperde sorulacaklar (yalnızca ilan detay yanıtında; web ilan sayfasıyla aynı kurallar).
+  final List<ChecklistItem> checklist;
+
+  /// Paylaşım özeti (fiyat, piyasa konumu, km, yakıt, vites, şehir, hasar özeti + bağlantı); eski sunucuda null.
+  final String? shareText;
 
   bool get isActive => status == 'active';
 
@@ -548,8 +556,39 @@ class CarListing {
           .whereType<Map<String, dynamic>>()
           .map(EquipmentCategory.fromJson)
           .toList(),
+      checklist: ChecklistItem.listFrom(json['checklist']),
+      shareText: json['shareText'] as String?,
     );
   }
+}
+
+/// "Satıcıya sor" / "Eksperde kontrol ettir" / "Kendin kontrol et" maddesi; [why] maddeyi tetikleyen ilan bilgisi.
+class ChecklistItem {
+  const ChecklistItem({required this.id, required this.who, required this.text, required this.why});
+
+  final String id;
+
+  /// satici | eksper | kendin
+  final String who;
+  final String text;
+  final String why;
+
+  static const Map<String, String> audienceLabels = {
+    'satici': 'Satıcıya sor',
+    'eksper': 'Eksperde kontrol ettir',
+    'kendin': 'Kendin kontrol et',
+  };
+
+  static List<ChecklistItem> listFrom(dynamic raw) => (raw as List<dynamic>? ?? const [])
+      .whereType<Map<String, dynamic>>()
+      .map((m) => ChecklistItem(
+            id: m['id']?.toString() ?? '',
+            who: m['who']?.toString() ?? 'satici',
+            text: m['text']?.toString() ?? '',
+            why: m['why']?.toString() ?? '',
+          ))
+      .where((i) => i.text.isNotEmpty)
+      .toList();
 }
 
 class CarsResponse {

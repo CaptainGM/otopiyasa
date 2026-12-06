@@ -1,5 +1,5 @@
 import { parseDamageReport, damageLevelLabel, type DamageLevel } from "@/lib/damage-report";
-import { effectivePaintChange } from "@/lib/damage-effective";
+import { damageRecordLabel, effectiveDamageParts, effectivePaintChange, heavyDamageRecord } from "@/lib/damage-effective";
 import type { DescDamageRecord } from "@/types";
 
 
@@ -40,19 +40,32 @@ export function DamageDiagram({
   damageFlag,
   damageParts = [],
   descDamage,
+  sourceSite,
+  description,
 }: {
   paintChange?: string;
   damageFlag?: boolean;
+  /** Hasar bayrağının anlamı kaynağa göre değişir (Arabam: ağır hasar; kurumsal: her tramer kaydı; üye: tramer ya da ağır hasar). */
+  sourceSite?: string;
   
   damageParts?: { name: string; state: string }[] | null;
   /** Açıklamadan okunan özet: kaynak şeması boşsa ya da işaretlenmemişse gösterilen bilgi buradan gelir. */
   descDamage?: DescDamageRecord | null;
+  /** İlan açıklaması: kaynağın parça şeması boşsa (eski kayıtlar) parça adları buradan okunur. */
+  description?: string | null;
 }) {
   const effective = effectivePaintChange({ paintChange, descDamage });
   // Açıklama kazandıysa kaynağın şeması boş ya da işaretlenmemiş ("tamamı orijinal") demektir: o şema gösterilmez, çelişki olmasın.
-  const safeParts = effective.fromDescription ? [] : Array.isArray(damageParts) ? damageParts : [];
+  // Kaynak şeması hiç işaretlenmemişse parça adları açıklamadan okunur (bkz. effectiveDamageParts).
+  const partsView = effectiveDamageParts({ paintChange, descDamage, damageParts, description });
+  const safeParts = partsView.parts;
+  const partsFromDescription = partsView.fromDescription;
   const report = parseDamageReport(effective.paintChange);
   const hasDamageRecord = Boolean(damageFlag);
+  const heavy = heavyDamageRecord({ damageFlag, sourceSite });
+  const recordLabel = damageRecordLabel({ damageFlag, sourceSite });
+  // Şemadaki yazı 114 birimlik alana sığmalı (13 px kalın yazıda ~15 harf); uzun etiket kesiliyordu ("Hasar Kayıtlı (Tra…").
+  const recordShort = !hasDamageRecord ? "" : heavy && sourceSite !== "user" ? "Ağır hasar" : heavy ? "Hasar kaydı" : "Tramer kaydı";
   // Eğer hasar kaydı bildirilmiş ama parça dökümü yazılmamışsa gri "bilgi yok" demek çelişkidir:
   const effectiveLevel = report.unknown && hasDamageRecord ? "heavy" : report.level;
   const tone = TONE[effectiveLevel];
@@ -63,23 +76,23 @@ export function DamageDiagram({
   );
   // Eski kayıtlarda şema 13 parçanın yalnızca 6'sını taşıyor (okuyucu hatası, 5 Ara 2026'da düzeltildi; ilan yeniden
   // okununca tamamlanır): özet "4 boyalı" derken şemada 1 parça görünüyorsa eksik kısım açıkça yazılır.
-  const missingParts = report.unknown || effective.fromDescription ? 0 : Math.max(0, report.affected - affectedParts.length);
+  const missingParts = report.unknown || (effective.fromDescription && !partsFromDescription) ? 0 : Math.max(0, report.affected - affectedParts.length);
 
   return (
     <div className={`card space-y-4 p-5`}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-semibold">Hasar / boya durumu</h2>
-        <span className={`badge ${tone.badge}`}>{report.unknown && hasDamageRecord ? "Hasar Kaydı Var" : damageLevelLabel(report.level)}</span>
+        <span className={`badge ${tone.badge}`}>{report.unknown && hasDamageRecord ? recordLabel : damageLevelLabel(report.level)}</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-6">
       
-        <CarSvg report={report} color={tone.body} affectedParts={affectedParts} hasDamageRecord={hasDamageRecord} />
+        <CarSvg report={report} color={tone.body} affectedParts={affectedParts} recordLabel={recordShort} />
 
         <div className="min-w-[200px] flex-1 space-y-3">
           <p className={`text-sm ${tone.text}`}>
             {report.unknown && hasDamageRecord
-              ? "Bu araçta tramer / hasar kaydı bildirilmiştir (parça bazlı boya ve değişen detayı satıcı tarafından işaretlenmemiştir)."
+              ? `Bu araçta ${recordLabel.toLocaleLowerCase("tr-TR")} bildirilmiş; parça bazlı boya ve değişen ayrıntısı işaretlenmemiş.`
               : report.summary}
           </p>
 
@@ -135,19 +148,25 @@ export function DamageDiagram({
 
           {damageFlag && (
             <p className="rounded-lg border border-red-400/25 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-              Bu araçta hasar kaydı bildirilmiş. Satın almadan önce ekspertiz yaptırman önerilir.
+              Bu araçta {recordLabel.toLocaleLowerCase("tr-TR")} bildirilmiş. Satın almadan önce ekspertiz yaptırman önerilir.
             </p>
           )}
 
-          {effective.fromDescription && (
+          {(effective.fromDescription || partsFromDescription) && (
             <p className="rounded-lg border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs leading-relaxed text-sky-100">
-              Kaynak sitedeki hasar şeması boş ya da işaretlenmemiş; bu bilgi satıcının ilan açıklamasından okundu.
+              {effective.fromDescription
+                ? "Kaynak sitedeki hasar şeması boş ya da işaretlenmemiş; bu bilgi satıcının ilan açıklamasından okundu."
+                : "Bu ilanın parça şeması kaynaktan okunmamış; parça adları satıcının ilan açıklamasından okundu."}
             </p>
           )}
 
           <p className="text-xs text-slate-500">
             Bilgi ilan sahibinin/kaynak sitenin beyanıdır.
-            {effective.fromDescription ? " Parça bazlı yer bilgisi açıklamada olmadığı için yalnızca sayılar gösteriliyor." : missingParts > 0
+            {partsFromDescription
+              ? missingParts > 0
+                ? ` Özetteki ${missingParts} işlemli parçanın yeri açıklamada yazmıyor; sayılar ilan özetinden.`
+                : ""
+              : effective.fromDescription ? " Parça bazlı yer bilgisi açıklamada olmadığı için yalnızca sayılar gösteriliyor." : missingParts > 0
               ? ` Özetteki ${missingParts} işlemli parçanın şemadaki yeri kaynaktan okunamadı; sayılar ilan özetinden.`
               : affectedParts.length === 0 &&
                 (safeParts.length > 0
@@ -207,12 +226,13 @@ function CarSvg({
   report,
   color,
   affectedParts,
-  hasDamageRecord = false,
+  recordLabel = "",
 }: {
   report: ReturnType<typeof parseDamageReport>;
   color: string;
   affectedParts: { name: string; state: string }[];
-  hasDamageRecord?: boolean;
+  /** Boşsa hasar kaydı yok. */
+  recordLabel?: string;
 }) {
   if (affectedParts.length > 0) {
     return <PartsCarSvg parts={affectedParts} color={color} level={report.level} />;
@@ -223,8 +243,8 @@ function CarSvg({
   if (report.allOriginal) {
     labels.push({ text: "Tamamı orijinal", tone: "#10b981" });
   } else if (report.unknown) {
-    if (hasDamageRecord) {
-      labels.push({ text: "Hasar Kayıtlı (Tramer)", tone: "#ef4444" });
+    if (recordLabel) {
+      labels.push({ text: recordLabel, tone: "#ef4444" });
     } else {
       labels.push({ text: "Bilgi verilmemiş", tone: "#64748b" });
     }

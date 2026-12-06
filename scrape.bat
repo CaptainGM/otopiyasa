@@ -19,10 +19,10 @@ echo    2  - TURBO Arabam Cekim (Tum vasita kategorileri + 40 marka)
 echo    Z  - ZAMANLI TEKRAR     (Az ilanli modelleri tur tur ceker: tur basina N ilan, sonra M dk mola, durdurana kadar)
 echo    K  - KATEGORI CEKIMI    (Motosiklet, Ticari, SUV/Pickup, Minivan, Karavan: secilen kategorinin tamami)
 echo.
-echo  [A] COKLU KAYNAK TARAMALARI (8 Kurumsal Platform)
+echo  [A] COKLU KAYNAK TARAMALARI (6 Kurumsal Platform + Arabam)
 echo   ------------------------------------------------------------------
-echo    1  - Hizli Cekim        (8 Kaynak, toplam ~200 taze ilan, ~3 dk)
-echo    12 - TAM 8 KAYNAK CEKIM (8 Kaynaktan binlerce ilan, en genis havuz!)
+echo    1  - Hizli Cekim        (7 Kaynak, toplam ~175 taze ilan, ~3 dk)
+echo    12 - TAM 7 KAYNAK CEKIM (6 kurumsal kaynak + Arabam, en genis havuz)
 echo.
 echo  [B] FIYAT TAHMIN ^& AI MODELINI GUCLENDIRME (Model Dogrulugu Icin)
 echo   ------------------------------------------------------------------
@@ -35,15 +35,15 @@ echo    24 - YENI NESIL TAM (2020 ve sonrasi, tum aileler; aile basina 1000'e ka
 echo    4  - Nadir MARKA        (^<40 ilanli markalari Arabam'da tarar: Alfa, Jeep vb.)
 echo    5  - En Az Markalar     (^<15 ilanli nadir markalari Arabam'da 20 sayfa tarar)
 echo.
-echo  [C] TEKIL KURUMSAL KAYNAKLAR (8 Kurumsal Envanter)
+echo  [C] TEKIL KURUMSAL KAYNAKLAR (6 Kurumsal Envanter; sayilar 6 Ara 2026 yayindaki ilan)
 echo   ------------------------------------------------------------------
-echo    17 - Yalnizca Otokoc    (Koc Grubu en buyuk 2. el agi ~2500 ilan)
-echo    18 - Yalnizca DOD       (Dogus Otomotiv ekspertizli ~1500 ilan)
-echo    19 - Yalnizca Ikinciyeni(Anadolu Grubu / Celik Motor ~1000 ilan)
-echo    13 - Yalnizca VavaCars  (Tam ekspertizli envanter ~500 ilan)
-echo    15 - Yalnizca Otoplus   (Sahibinden garantili envanter ~500 ilan)
-echo    3  - Yalnizca Otomerkezi(Tam kurumsal envanter ~250 ilan)
-echo    16 - Yalnizca Carvak    (Uluslararasi ekspertizli envanter ~300 ilan)
+echo    18 - Yalnizca DOD       (Dogus Otomotiv ekspertizli ~1.700 ilan)
+echo    17 - Yalnizca Otokoc    (Koc Grubu 2. el agi ~1.200 ilan)
+echo    3  - Yalnizca Otomerkezi(Tam kurumsal envanter ~230 ilan)
+echo    16 - Yalnizca Carvak    (Uluslararasi ekspertizli envanter ~110 ilan)
+echo    15 - Yalnizca Otoplus   (Sahibinden garantili envanter ~70 ilan)
+echo    13 - Yalnizca VavaCars  (Tam ekspertizli envanter ~20 ilan)
+echo    (Ikinciyeni kapali: site bos veri donduruyor ve erisimi reddediyor)
 echo.
 echo  [D] VERITABANI BAKIM ^& SENKRONIZASYON (Mevcut Ilanlari Guncelleme)
 echo   ------------------------------------------------------------------
@@ -53,7 +53,7 @@ echo    8  - Fiyat Taramasi     (En uzun suredir dogrulanmayan 800 Arabam ilani)
 echo    9  - Adres Tamamlama    (Ilcesi eksik ilanlarin adresini doldur - Harita)
 echo    21 - Son 3 Gun Ilanlari (sitemap'ten yalnizca son 3 gunun ilanlari, en yeniden baslar; site taze kalir)
 echo    N  - Arabam Yeni Ilanlar (sitemap'ten en yeni ilanlari bul ve tam detayla ekle)
-echo    S  - Arabam Sitemap     (32 sitemap dosyasi, ~2 dk; dogrulama onceligi icin)
+echo    S  - Arabam Sitemap     (tum sitemap dosyalari, ~1,1 milyon adres, ~2 dk; dogrulama onceligi icin)
 echo    E  - Kurumsal Envanter  (Otokoc, DOD, VavaCars... tum envanteri senkronla)
 echo.
 echo    G  - GALERI ^& ACIKLAMA  (Arabam + kurumsal kaynaklar: tum fotograf, aciklama, tramer/boya)
@@ -61,8 +61,14 @@ echo    D  - EKSIK DETAY TARAMASI (DB'yi tara: kac ilanda ne eksik, raporla ve t
 echo    P  - PARALEL MOD        (Iki modu ayni anda calistir, ornegin 11 + 12)
 echo ====================================================================
 echo.
-set /p secim="Secimin (T, Z, K, G, D, N, S, E, 1-23 veya P, varsayilan T): "
+set /p secim="Secimin (T, Z, K, G, D, N, S, E, 1-24 veya P, varsayilan T): "
 if "%secim%"=="" set secim=T
+if "%secim%"=="19" (
+    echo.
+    echo Ikinciyeni kapatildi: site bos veri donduruyor ve erisimi reddediyor. Baska bir secim yap.
+    pause
+    exit /b 0
+)
 
 if /i "%secim%"=="T" goto :turbo
 if "%secim%"=="2" goto :turbo

@@ -1,4 +1,3 @@
-import { cityToCoords } from "@/lib/city-coords";
 import { normalizeBrand, isNonCarBrand } from "@/lib/normalize-brand";
 import { reportProgress } from "@/lib/scraper/progress";
 import { CrawlReport, ScrapedListing } from "@/lib/scraper/types";
@@ -182,10 +181,11 @@ export async function scrapeDodDetails(
       if (/S[\s-]?tronic|\bDSG\b|\bEDC\b|Otomatik/i.test(desc)) transmission = "Otomatik";
       else if (/\bManuel\b/i.test(desc)) transmission = "Manuel";
 
-      // Use the structured seller location only; scanning the whole page can pick up a footer city.
-      const rawCity = carData.offers?.seller?.address?.addressLocality?.trim() || "";
-      const cityVerified = Boolean(rawCity && cityToCoords(rawCity));
-      const city = cityVerified ? rawCity : "Türkiye";
+      // Konum ilan kaydından gelir (aracı satan bayinin ili, firmCity; bkz. detail-sources.ts parseDodDetail). Sayfanın JSON-LD
+      // satıcı adresi kullanılmaz: eskiden her ilanda "İstanbul" yazıyordu (Aralık 2026 örnekleminde "İstanbul" kayıtlı 30
+      // ilanın 10'unun bayisi başka ildeydi), bugün hiç yok. Doğrulanmamış şehir kayıtlı konumu ezmez (verifiedCityUpdate).
+      const city = "Türkiye";
+      const cityVerified = false;
 
       const title = `${brand} ${rawModel} ${year} ${mileage.toLocaleString("tr-TR")} km`.trim();
       const specText = [transmission !== "Bilinmiyor" ? `${transmission} vites` : "", fuelType !== "Bilinmiyor" ? `${fuelType} yakıt` : ""]

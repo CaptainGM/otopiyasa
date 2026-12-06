@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDescDamageToUpdate, buildDescDamage, descDamageOutdated, effectivePaintChange } from "./damage-effective";
+import { addDescDamageToUpdate, buildDescDamage, damageClassOf, descDamageOutdated, effectiveDamageParts, effectivePaintChange, heavyDamageRecord, listingCondition } from "./damage-effective";
 import { DESC_DAMAGE_VERSION } from "./description-damage";
 
 describe("effectivePaintChange", () => {
@@ -74,5 +74,67 @@ describe("addDescDamageToUpdate", () => {
     addDescDamageToUpdate(explicit);
     expect(explicit).toEqual({ $set: { description: "Kaput boyalı.", descDamage: { v: DESC_DAMAGE_VERSION } } });
     addDescDamageToUpdate(null);
+  });
+});
+
+describe("heavyDamageRecord / listingCondition", () => {
+  it("Arabam ve üye ilanında hasar işareti ağır hasardır", () => {
+    expect(heavyDamageRecord({ damageFlag: true, sourceSite: "arabam" })).toBe(true);
+    expect(heavyDamageRecord({ damageFlag: true, sourceSite: "user" })).toBe(true);
+    expect(heavyDamageRecord({ damageFlag: true })).toBe(true);
+    expect(listingCondition({ damageFlag: true, sourceSite: "arabam", paintChange: "Tamamı orjinal" })).toBe("damaged");
+  });
+
+  it("kurumsal kaynakların tramer işareti ağır hasar sayılmaz; durum ekspertizden gelir", () => {
+    for (const sourceSite of ["carvak", "otomerkezi", "otokoc", "vavacars"]) {
+      expect(heavyDamageRecord({ damageFlag: true, sourceSite })).toBe(false);
+      expect(listingCondition({ damageFlag: true, sourceSite, paintChange: "2 boyalı" })).toBe("painted");
+      expect(listingCondition({ damageFlag: true, sourceSite, paintChange: "Tamamı orjinal" })).toBe("clean");
+    }
+  });
+
+  it("işaret yoksa hiçbir kaynakta ağır hasar yok", () => {
+    expect(heavyDamageRecord({ damageFlag: false, sourceSite: "arabam" })).toBe(false);
+    expect(heavyDamageRecord({ sourceSite: "carvak" })).toBe(false);
+  });
+});
+
+describe("damageClassOf (fiyat skalası hasar sınıfı)", () => {
+  it("boya/değişen puanına göre temiz, hafif, orta, ağır; ağır hasar kaydı ayrı", () => {
+    expect(damageClassOf({ paintChange: "Tamamı orjinal" })).toBe("temiz");
+    expect(damageClassOf({ paintChange: "1 lokal boyalı" })).toBe("hafif");
+    expect(damageClassOf({ paintChange: "1 değişen, 1 boyalı" })).toBe("orta");
+    expect(damageClassOf({ paintChange: "4 değişen" })).toBe("agir");
+    expect(damageClassOf({ paintChange: "Tamamı orjinal", damageFlag: true, sourceSite: "arabam" })).toBe("kayitli");
+  });
+
+  it("bilgi yoksa ya da adet yazılmamışsa bilinmiyor (null)", () => {
+    expect(damageClassOf({})).toBeNull();
+    expect(damageClassOf({ paintChange: "Boyalı / değişen parça var" })).toBeNull();
+  });
+});
+
+describe("effectiveDamageParts", () => {
+  it("kaynak şeması işaretliyse o kullanılır", () => {
+    const view = effectiveDamageParts({
+      paintChange: "1 değişen",
+      damageParts: [{ name: "Tavan", state: "Değişmiş" }],
+      description: "Kaput boyalı.",
+    });
+    expect(view).toEqual({ parts: [{ name: "Tavan", state: "Değişmiş" }], fromDescription: false });
+  });
+
+  it("kaynak şeması boşsa parça adları açıklamadan okunur", () => {
+    const view = effectiveDamageParts({ paintChange: "1 değişen, 1 boyalı", damageParts: [], description: "Kaput değişen, sol ön kapı boyalı." });
+    expect(view.fromDescription).toBe(true);
+    expect(view.parts).toEqual([
+      { name: "Motor Kaputu", state: "Değişmiş" },
+      { name: "Sol Ön Kapı", state: "Boyanmış" },
+    ]);
+  });
+
+  it("açıklama ilandaki adetten fazla işlemli parça sayıyorsa kullanılmaz", () => {
+    const view = effectiveDamageParts({ paintChange: "1 boyalı", damageParts: [], description: "Kaput, tavan ve sol ön kapı boyalı." });
+    expect(view).toEqual({ parts: [], fromDescription: false });
   });
 });

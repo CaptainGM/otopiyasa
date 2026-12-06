@@ -161,6 +161,53 @@ describe("buildPriceScale", () => {
   });
 });
 
+describe("buildPriceScale: paket ve hasar durumu sınıfı", () => {
+  const classed: ScaleCar = { ...subject, damageClass: "temiz", variant: "fiat-egea-1-4-fire-easy" };
+  const easy = (price: number, overrides: Partial<ScaleCar> = {}) =>
+    car(price, { damageClass: "temiz", variant: "fiat-egea-1-4-fire-easy", ...overrides });
+
+  it("aynı paket, yıl, km ve hasar durumunda paket kademesi seçilir", () => {
+    const candidates = [easy(900_000), easy(950_000), easy(1_000_000), easy(1_050_000), easy(1_100_000), easy(2_000_000, { variant: "fiat-egea-1-6-lounge" })];
+    const scale = buildPriceScale(classed, candidates);
+    expect(scale.chosen).toBe("paket");
+    const tier = scale.tiers.find((t) => t.key === "paket")!;
+    expect(tier.n).toBe(5);
+    expect(tier.median).toBe(1_000_000);
+  });
+
+  it("hasar sınıfı farklı emsal (ör. orta işlem) paket ve tam kademelerine girmez", () => {
+    const candidates = [easy(900_000), easy(950_000), easy(1_000_000), easy(1_050_000), easy(800_000, { damageClass: "orta" })];
+    const scale = buildPriceScale(classed, candidates);
+    expect(scale.tiers.find((t) => t.key === "paket")!.n).toBe(4);
+    expect(scale.tiers.find((t) => t.key === "tam")!.n).toBe(4);
+    expect(scale.chosen).toBe("donanim");
+  });
+
+  it("ilanın boya/değişen bilgisi yoksa hasar şartlı kademeler hesaplanamaz (0 emsal denmez), donanım kademesine düşülür", () => {
+    const candidates = [easy(900_000), easy(950_000), easy(1_000_000), easy(1_050_000), easy(1_100_000)];
+    const scale = buildPriceScale({ ...classed, damageClass: null }, candidates);
+    const paket = scale.tiers.find((t) => t.key === "paket")!;
+    expect(paket.missingInfo).toBe(true);
+    expect(paket.usable).toBe(false);
+    expect(scale.tiers.find((t) => t.key === "tam")!.missingInfo).toBe(true);
+    expect(scale.chosen).toBe("donanim");
+  });
+
+  it("paketi bilinmeyen ilanda paket kademesi hesaplanamaz; tam kademe seçilebilir", () => {
+    const candidates = [easy(900_000), easy(950_000), easy(1_000_000), easy(1_050_000), easy(1_100_000)];
+    const scale = buildPriceScale({ ...classed, variant: null }, candidates);
+    expect(scale.tiers.find((t) => t.key === "paket")!.missingInfo).toBe(true);
+    expect(scale.chosen).toBe("tam");
+  });
+
+  it("sınıf verilmeyen ilanda (satış formu) hasar kademesi yalnızca ağır hasar işaretine bakar", () => {
+    const candidates = [car(900_000, { damageClass: "orta" }), car(950_000), car(1_000_000), car(1_050_000), car(1_100_000)];
+    const scale = buildPriceScale(subject, candidates);
+    expect(scale.chosen).toBe("tam");
+    expect(scale.tiers.find((t) => t.key === "tam")!.n).toBe(5);
+  });
+});
+
 describe("dedupeCandidates", () => {
   it("ilanın kendisiyle özdeş ve aynı ilanın tekrarlarını emsal saymaz", () => {
     const subjectScale = { ...subject, city: "İstanbul" };

@@ -5,6 +5,11 @@ import { displayTransmission } from "@/lib/transmission-label";
 import { User } from "@/models/User";
 import { maskName } from "@/lib/form-options";
 import { DamageDiagram } from "@/components/DamageDiagram";
+import { BuyerChecklistCard } from "@/components/BuyerChecklistCard";
+import { buildBuyerChecklist } from "@/lib/buyer-checklist";
+import { buildShareSummary } from "@/lib/share-summary";
+import { appBaseUrl } from "@/lib/app-url";
+import { heavyDamageRecord } from "@/lib/damage-effective";
 import { CarGallery } from "@/components/CarGallery";
 import { RecentlyViewedTracker } from "@/components/RecentlyViewedTracker";
 import { ScrollToTop } from "@/components/ScrollToTop";
@@ -23,6 +28,7 @@ import { PriceScaleCard } from "@/components/PriceScaleCard";
 import { ListingQualityBadge } from "@/components/ListingQualityBadge";
 import { listingCompleteness, showsListingQuality } from "@/lib/listing-completeness";
 import { loadPriceScale } from "@/lib/price-scale-data";
+import { evaluateListingsEquipment } from "@/lib/package-equipment";
 import { MarketTempoCard } from "@/components/MarketTempoCard";
 import { carHeadline } from "@/lib/car-headline";
 import { ShareButton } from "@/components/ShareButton";
@@ -42,7 +48,7 @@ import { FuelCostCard } from "@/components/FuelCostCard";
 import { ListingDescription } from "@/components/ListingDescription";
 import { formatListingDescription } from "@/lib/listing-description";
 import { mentionsPrepayment, sanitizeListingDescription } from "@/lib/description-safety";
-import { assignColumns, FUEL_CARD, leftBaseHeight, MAP_BLOCK, rightBaseHeight, specsHeight } from "@/lib/detail-layout";
+import { assignColumns, checklistHeight, FUEL_CARD, leftBaseHeight, MAP_BLOCK, rightBaseHeight, specsHeight } from "@/lib/detail-layout";
 import { getFuelCostForCar } from "@/lib/fuel-cost-data";
 import { resolvePlacement } from "@/lib/district-coords";
 import { isManualArchive, publicRemovedReason } from "@/lib/archive-reason";
@@ -99,7 +105,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
   // Tek ölçü: üstteki gösterge, fiyat analizi ve listelerdeki kart aynı adil değere bakar (bkz. lib/market-fair.ts;
   // anlık sonuç kayıttan farklıysa ilanın üstüne yazılır).
   // Fiyat skalası ve ilan sahibi de aynı grupta: ardışık beklemek soğuk sunucuda saniyeleri ekliyordu.
-  const [marketMap, { prediction, fields: fair }, segment, favoriteCount, fuelCost, priceScale, owner, similar] = await Promise.all([
+  const [marketMap, { prediction, fields: fair }, segment, favoriteCount, fuelCost, priceScale, owner, similar, equipment] = await Promise.all([
     getMarketMap([{ brand, model, year, vehicleClass: carDoc.vehicleClass }]),
     liveFairValue(carDoc),
     cached(`segment:${brand}|${model}|${carDoc.vehicleClass || "otomobil"}`, CACHE_TTL.medium, () => loadSegmentPrices(brand, model, carDoc.vehicleClass)),
@@ -119,6 +125,26 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
       );
       return { total: ids.length, cars: await loadCarsInOrder(ids.slice(0, SIMILAR_PAGE_SIZE)) };
     }),
+    // Değerleme raporundaki donanım matrisi: karşılaştırma ekranıyla aynı hesap (aynı paketteki ilanların payı dahil). Gecikirse
+    // rapor yalnızca metin ve kurallarla kendisi hesaplar.
+    Promise.race([
+      evaluateListingsEquipment([
+        {
+          brand,
+          model,
+          year,
+          vehicleClass: carDoc.vehicleClass,
+          title: carDoc.title,
+          description: carDoc.description,
+          features: carDoc.features,
+          sourceSite: carDoc.sourceSite,
+          listingUrl: carDoc.listingUrl,
+        },
+      ])
+        .then((r) => r[0] ?? null)
+        .catch(() => null),
+      new Promise<null>((r) => setTimeout(() => r(null), 800)),
+    ]),
   ]);
   const similarCars = similar.cars;
 
@@ -218,12 +244,59 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
         car.sellerType ? { label: "Satıcı", value: car.sellerType } : null,
         car.paintChange ? { label: "Boya / değişen", value: car.paintChange } : null,
         // Üye ilanında boya bilgisi girildiyse hasar kaydı da bilinir: "Belirtilmemiş" yanlış görünürdü.
-        { label: "Hasar durumu", value: car.damageFlag ? "Hasar kaydı var" : car.sourceSite === "user" && car.paintChange ? "Hasar kaydı yok" : "Belirtilmemiş" },
+        // Hasar bayrağının anlamı kaynağa göre değişir: Arabam'da "ağır hasarlı", kurumsal kaynaklarda her tramer kaydı (bkz. heavyDamageRecord).
+        {
+          label: "Hasar durumu",
+          value: car.damageFlag
+            ? heavyDamageRecord(car)
+              ? car.sourceSite === "user"
+                ? "Hasar kaydı var (tramer ya da ağır hasar)"
+                : "Ağır hasar kaydı var"
+              : "Hasar kaydı (tramer) var"
+            : car.sourceSite === "user" && car.paintChange
+              ? "Hasar kaydı yok"
+              : "Belirtilmemiş",
+        },
         { label: "Görüntülenme", value: formatNumber(car.viewCount || 0) },
         { label: "Favori sayısı", value: formatNumber(favoriteCount) },
       ].filter((r): r is { label: string; value: string } => r !== null),
     },
   ];
+
+  // Satıcıya / eksperde sorulacaklar: yalnızca yayındaki ilanda (arşivde soracak satıcı yok). Fiyat uyarısı göstergeyle aynı adil değerden.
+  const checklist =
+    car.status === "active"
+      ? buildBuyerChecklist({
+          year: car.year,
+          mileage: car.mileage,
+          price: car.price,
+          sourceSite: car.sourceSite,
+          sellerType: car.sellerType,
+          damageFlag: car.damageFlag,
+          paintChange: car.paintChange,
+          damageParts: car.damageParts,
+          descDamage: car.descDamage,
+          description: car.description,
+          features: car.features,
+          fair: fair?.["market.fair"] ?? null,
+          fairN: fair?.["market.fairN"] ?? null,
+        })
+      : [];
+
+  // Paylaşım özeti: WhatsApp'ta başlık + bağlantı yerine fiyat, piyasa konumu, km, yakıt, vites, şehir ve hasar özeti gider.
+  const shareSummary = buildShareSummary({
+    title: `${car.year} ${carHeadline(car)}`,
+    price: car.price,
+    mileage: car.mileage,
+    city: car.address?.trim() || car.city,
+    sourceSite: car.sourceSite,
+    damageFlag: car.damageFlag,
+    paintChange: car.paintChange,
+    descDamage: car.descDamage,
+    features: car.features,
+    fair: fair?.["market.fair"] ?? null,
+    fairN: fair?.["market.fairN"] ?? null,
+  });
 
   // Üst bölümün iki sütunu dengelenir: ikincil kartlar kısa sütuna konur, altta büyük boşluk kalmaz (bkz. lib/detail-layout.ts).
   const isUserListing = car.sourceSite === "user";
@@ -288,7 +361,11 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
   if (mapCard) movable.push({ key: "map", height: MAP_BLOCK, node: mapCard });
   const columns = assignColumns(
     movable.map(({ key, height }) => ({ key, height })),
-    leftBaseHeight(car.images && car.images.length > 0 ? car.images.length : 1, (formatListingDescription(car.description) ?? "").length),
+    leftBaseHeight(
+      car.images && car.images.length > 0 ? car.images.length : 1,
+      (formatListingDescription(car.description) ?? "").length,
+      checklistHeight(checklist.length)
+    ),
     rightBaseHeight(isUserListing, Boolean(priceScale))
   );
   // Sütunun son bloğu (çoğunlukla harita) kalan boyu doldurur: iki sütun aynı çizgide biter. Telefonda tek sütun, uygulanmaz.
@@ -378,7 +455,9 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-wrap gap-2">
               <SourceBadge source={car.sourceSite} />
-              {car.damageFlag && <span className="badge badge-danger">Hasar kaydı</span>}
+              {car.damageFlag && (
+                <span className="badge badge-danger">{heavyDamageRecord(car) && car.sourceSite !== "user" ? "Ağır hasar kaydı" : "Hasar kaydı"}</span>
+              )}
               {car.status === "sold" && <span className="badge">Satıldı</span>}
               {car.status === "removed" && <span className="badge badge-danger">Yayından kaldırıldı</span>}
             </div>
@@ -533,7 +612,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
             )}
             <FavoriteOrLogin carId={car._id} price={car.price} />
             <CompareButton carId={car._id} variant="full" />
-            <ShareButton title={car.title} />
+            <ShareButton title={car.title} summary={shareSummary} url={`${appBaseUrl()}/cars/${car._id}`} />
             <ValuationReportModal
               car={{
                 _id: car._id,
@@ -547,13 +626,19 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
                 address: car.address,
                 features: car.features,
                 damageFlag: car.damageFlag,
+                sourceSite: car.sourceSite,
                 paintChange: car.paintChange,
                 damageParts: car.damageParts,
                 marketAvgPrice: car.marketAvgPrice,
                 marketListingCount: car.marketListingCount,
                 marketFamilyLabel: car.marketScope === "family" ? car.marketFamilyLabel : undefined,
               }}
-              predictedPrice={prediction?.predictedPrice}
+              // Emsal yetersizse anlık sonuç ilanın kendi fiyatıdır (tahmin değil): rapora tahmin diye geçirilmez.
+              predictedPrice={(prediction?.sampleSize ?? 0) >= 3 ? prediction?.predictedPrice : undefined}
+              fairValue={fair?.["market.fair"] ?? null}
+              fairN={fair?.["market.fairN"] ?? null}
+              checklist={checklist}
+              equipmentCategories={equipment}
               comparables={similarCars.slice(0, 12).map((c) => ({
                 _id: c._id,
                 title: c.title,
@@ -576,17 +661,26 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
         <div className="flex flex-col gap-5 lg:col-start-1 lg:row-start-2 lg:self-stretch">
           <ListingDescription value={sanitizeListingDescription(car.description)} prepaymentWarning={mentionsPrepayment(car.description)} />
           {/* Hasar/boya görsel özeti */}
-          <DamageDiagram paintChange={car.paintChange} damageFlag={car.damageFlag} damageParts={car.damageParts} descDamage={car.descDamage} />
+          <DamageDiagram
+            paintChange={car.paintChange}
+            damageFlag={car.damageFlag}
+            damageParts={car.damageParts}
+            descDamage={car.descDamage}
+            sourceSite={car.sourceSite}
+            description={car.description}
+          />
+          <BuyerChecklistCard items={checklist} />
           {placed(columns.left)}
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-stretch">
-        <div className="card p-5">
+      {/* grid-cols-1 (minmax(0,1fr)): telefonda grafik kartı içeriğin en küçük genişliğine uzayıp 320 px ekranı 37 px taşırıyordu. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
+        <div className="card min-w-0 p-5">
           <h2 className="font-display mb-4 text-xl font-semibold">Fiyat geçmişi</h2>
           <CarPriceHistoryChart data={chartData} />
         </div>
-        <div className="card flex flex-col p-5">
+        <div className="card flex min-w-0 flex-col p-5">
           <PriceHistogram prices={segmentPrices} currentPrice={car.price} segmentLabel={segmentLabel} brand={car.brand} />
           {showTempo && (
             <div className="mt-4">

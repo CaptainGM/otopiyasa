@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,8 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/data/model_advisories.dart';
+import 'package:otopiyasa/models/car.dart' show ChecklistItem;
+import 'package:otopiyasa/widgets/buyer_checklist.dart';
 import 'package:otopiyasa/widgets/car_parts_diagram.dart';
 import 'package:otopiyasa/widgets/sheet_insets.dart';
 
@@ -91,11 +94,13 @@ class _PredictScreenState extends State<PredictScreen> {
               : 'original';
       _panelStates[key] = next;
 
+      // Değişen parça da fiyat modelinde "boya/değişen var" sınıfıdır. "Ağır hasar kaydı" ayrı bir beyandır, parça şemasından
+      // çıkarılmaz; ön ayarla seçildiyse korunur. Eskiden tek değişen parça aracı hasar kayıtlı gibi fiyatlıyordu.
       final hasReplaced = _panelStates.values.any((s) => s == 'replaced');
       final hasPainted = _panelStates.values.any((s) => s == 'painted');
-      if (hasReplaced) {
-        _condition = 'damaged';
-      } else if (hasPainted) {
+      if (_condition == 'damaged') {
+        // kayıt beyanı korunur
+      } else if (hasReplaced || hasPainted) {
         _condition = 'painted';
       } else {
         _condition = 'clean';
@@ -157,7 +162,8 @@ class _PredictScreenState extends State<PredictScreen> {
         if (analysis['year'] is num) _year.text = (analysis['year'] as num).toInt().toString();
         if (analysis['condition'] != null) {
           final c = analysis['condition'].toString();
-          if (['clean', 'painted', 'damaged'].contains(c)) _setPresetCondition(c);
+          // Fotoğraftaki görünür hasar bir hasar kaydı (pert/ağır hasar) değildir; en yakın sınıf "boya/değişen var".
+          if (['clean', 'painted', 'damaged'].contains(c)) _setPresetCondition(c == 'damaged' ? 'painted' : c);
         }
         final note = analysis['note']?.toString() ?? '';
         final damageNote = analysis['damageNote']?.toString();
@@ -337,34 +343,34 @@ class _PredictScreenState extends State<PredictScreen> {
                     ],
 
                     const SizedBox(height: 14),
-                    // Yapay Zeka Güven Skoru & Şeffaf Analiz Kutusu
+                    // Tahmin isabeti: geriye dönük testte ÖLÇÜLEN değerler (sunucu emsal sayısına göre gönderir, bkz.
+                    // src/lib/prediction-accuracy.ts). Eskiden emsal sayısından uydurulan "%90+ güven", "±%4 sapma" yazılıyordu.
                     Builder(
                       builder: (context) {
                         final sampleSize = (prediction?['sampleSize'] as num?)?.toInt() ?? 0;
-                        final r2 = (prediction?['r2'] as num?)?.toDouble();
                         final outliersRemoved = (prediction?['outliersRemoved'] as num?)?.toInt();
-
-                        final int confidenceScore;
-                        final String confidenceTitle;
-                        final String confidenceDesc;
-                        final Color confidenceColor;
-
-                        if (sampleSize >= 30) {
-                          confidenceScore = (90 + ((sampleSize - 30) / 10).round()).clamp(90, 98);
-                          confidenceTitle = '%$confidenceScore Yüksek Güven';
-                          confidenceColor = const Color(0xFF10B981);
-                          confidenceDesc = 'Veritabanında bu segmentte $sampleSize aktif ilan incelendi. Model sapması çok düşüktür (±%4).';
-                        } else if (sampleSize >= 8) {
-                          confidenceScore = (72 + ((sampleSize - 8) * 0.8).round()).clamp(70, 88);
-                          confidenceTitle = '%$confidenceScore Orta Güven';
-                          confidenceColor = const Color(0xFFF59E0B);
-                          confidenceDesc = '$sampleSize emsal araç verisi incelendi. Donanım paketleri ve lokal boyalar fiyatta ±%8 esneme payı oluşturabilir.';
-                        } else {
-                          confidenceScore = 55;
-                          confidenceTitle = 'Nadir Segment';
-                          confidenceColor = const Color(0xFF38BDF8);
-                          confidenceDesc = 'Piyasada bu segmentte $sampleSize ilan bulundu. Satıcı inisiyatifine göre fiyatlar esneklik gösterebilir.';
-                        }
+                        final acc = prediction?['accuracy'] as Map<String, dynamic>?;
+                        final level = acc?['level']?.toString();
+                        final Color confidenceColor = level == 'yuksek'
+                            ? const Color(0xFF10B981)
+                            : level == 'orta'
+                                ? const Color(0xFFF59E0B)
+                                : acc != null
+                                    ? const Color(0xFFF87171)
+                                    : const Color(0xFF38BDF8);
+                        final confidenceTitle = acc?['label']?.toString() ?? 'İsabet ölçülemedi';
+                        final numFmt = NumberFormat.decimalPattern('tr_TR');
+                        String pct(dynamic v) => '%${numFmt.format((v as num?) ?? 0)}';
+                        // Emsal sayısı, tahminin kullandığı en güncel aile ilanları içinden ±3 model yılındakiler (yayındaki tüm
+                        // ilanlar değil: kalabalık modellerde gerçek ilan sayısı daha fazladır).
+                        final confidenceDesc = acc != null
+                            ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
+                                'içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda tahminin ilan fiyatına uzaklığı:'
+                            : sampleSize > 0
+                                ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
+                                    'içinde (emsal). Bu hesap yöntemi için isabet ölçümü yok; geniş bir aralık bekle.'
+                                : 'Bu model için yayında emsal ilan yok; tahmin marka ya da tüm ilanlar üzerinden kuruldu ve bu durumun '
+                                    'isabeti test edilmedi. Geniş bir aralık bekle.';
 
                         return Container(
                           padding: const EdgeInsets.all(12),
@@ -382,7 +388,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                   const SizedBox(width: 6),
                                   const Expanded(
                                     child: Text(
-                                      'Yapay Zeka Piyasa Güveni',
+                                      'Tahmin isabeti (ölçülmüş)',
                                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
                                     ),
                                   ),
@@ -402,20 +408,22 @@ class _PredictScreenState extends State<PredictScreen> {
                               ),
                               const SizedBox(height: 6),
                               Text(confidenceDesc, style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Text('$sampleSize Emsal İlan', style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
-                                  if (r2 != null) ...[
-                                    const SizedBox(width: 10),
-                                    Text('R² ≈ ${r2.toStringAsFixed(2)}', style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
+                              if (acc != null) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(child: _accuracyStat(pct(acc['within10Pct']), '±%10 içinde')),
+                                    const SizedBox(width: 6),
+                                    Expanded(child: _accuracyStat(pct(acc['within20Pct']), '±%20 içinde')),
+                                    const SizedBox(width: 6),
+                                    Expanded(child: _accuracyStat(pct(acc['medianErrorPct']), 'tipik sapma')),
                                   ],
-                                  if (outliersRemoved != null && outliersRemoved > 0) ...[
-                                    const SizedBox(width: 10),
-                                    Text('$outliersRemoved Aykırı Filtrelendi', style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
-                                  ],
-                                ],
-                              ),
+                                ),
+                              ],
+                              if (outliersRemoved != null && outliersRemoved > 0) ...[
+                                const SizedBox(height: 8),
+                                Text('$outliersRemoved aykırı ilan elendi', style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
+                              ],
                             ],
                           ),
                         );
@@ -423,37 +431,26 @@ class _PredictScreenState extends State<PredictScreen> {
                     ),
 
                     const SizedBox(height: 14),
-                    // Resmi Belgeyi İncele & Paylaş Butonu
+                    // Değerleme raporu (görsel + metin paylaşımı)
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         onPressed: () {
                           final sampleSize = (prediction?['sampleSize'] as num?)?.toInt() ?? 0;
-                          final int confScore;
-                          final String confTitle;
-                          if (sampleSize >= 30) {
-                            confScore = (90 + ((sampleSize - 30) / 10).round()).clamp(90, 98);
-                            confTitle = '%$confScore Yüksek Piyasa Güveni';
-                          } else if (sampleSize >= 8) {
-                            confScore = (72 + ((sampleSize - 8) * 0.8).round()).clamp(70, 88);
-                            confTitle = '%$confScore Orta Güvenilirlik';
-                          } else {
-                            confScore = 55;
-                            confTitle = 'Nadir Segment';
-                          }
-
+                          final acc = prediction?['accuracy'] as Map<String, dynamic>?;
                           _showValuationCertificateModal(
                             price: price,
                             lower: lower,
                             upper: upper,
-                            confidenceTitle: confTitle,
-                            confidenceScore: confScore,
+                            accuracyLabel: _accuracyLabel(acc),
                             sampleSize: sampleSize,
+                            annualLossPct: (prediction?['annualDepreciationPct'] as num?)?.toDouble(),
+                            checklist: ChecklistItem.listFrom(prediction?['checklist']),
                             comparables: (_result?['comparables'] as List<dynamic>?) ?? [],
                           );
                         },
-                        icon: const Icon(Icons.verified_outlined, size: 20),
-                        label: const Text('Kapsamlı AI Piyasa Raporu (Ücretsiz)'),
+                        icon: const Icon(Icons.description_outlined, size: 20),
+                        label: const Text('Piyasa Değerleme Raporu'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFF59E0B),
                           foregroundColor: Colors.black,
@@ -480,11 +477,11 @@ class _PredictScreenState extends State<PredictScreen> {
 
     final String statusTitle;
     final Color statusColor;
-    if (_condition == 'damaged' || replacedCount > 0) {
-      statusTitle = 'Hasarlı / Değişenli';
+    if (_condition == 'damaged') {
+      statusTitle = 'Ağır hasar kaydı';
       statusColor = const Color(0xFFEF4444);
-    } else if (_condition == 'painted' || paintedCount > 0) {
-      statusTitle = 'Boyalı / Lokal';
+    } else if (_condition == 'painted' || paintedCount > 0 || replacedCount > 0) {
+      statusTitle = replacedCount > 0 ? 'Boyalı / Değişenli' : 'Boyalı';
       statusColor = const Color(0xFFF59E0B);
     } else {
       statusTitle = 'Hatasız / Orijinal';
@@ -545,8 +542,8 @@ class _PredictScreenState extends State<PredictScreen> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: _presetButton(
-                    title: 'Boyalı',
-                    subtitle: 'Lokal/Tam Boya',
+                    title: 'Boyalı / Değişen',
+                    subtitle: 'Boya ya da parça değişimi',
                     active: _condition == 'painted',
                     activeColor: const Color(0xFFF59E0B),
                     onTap: () => _setPresetCondition('painted'),
@@ -555,8 +552,8 @@ class _PredictScreenState extends State<PredictScreen> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: _presetButton(
-                    title: 'Hasarlı',
-                    subtitle: 'Değişen/Hasar',
+                    title: 'Ağır hasar',
+                    subtitle: 'Pert / ağır hasar kaydı',
                     active: _condition == 'damaged',
                     activeColor: const Color(0xFFEF4444),
                     onTap: () => _setPresetCondition('damaged'),
@@ -734,6 +731,31 @@ class _PredictScreenState extends State<PredictScreen> {
     );
   }
 
+  Widget _accuracyStat(String value, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        children: [
+          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+          const SizedBox(height: 2),
+          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, color: Colors.white54)),
+        ],
+      ),
+    );
+  }
+
+  /// Rapor ve metin paylaşımı için tek satır: "Yüksek isabet (testte ±%10 içinde: %61)".
+  String _accuracyLabel(Map<String, dynamic>? acc) {
+    if (acc == null) return 'İsabet ölçülemedi';
+    final within = (acc['within10Pct'] as num?)?.toInt();
+    final label = acc['label']?.toString() ?? 'İsabet';
+    return within == null ? label : '$label (testte ±%10 içinde: %$within)';
+  }
+
   Widget _certRow(String label, String value, {bool isBold = false, Color? valueColor}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2.5),
@@ -762,15 +784,15 @@ class _PredictScreenState extends State<PredictScreen> {
     required int price,
     int? lower,
     int? upper,
-    required String confidenceTitle,
-    required int confidenceScore,
+    required String accuracyLabel,
     required int sampleSize,
+    double? annualLossPct,
+    List<ChecklistItem> checklist = const [],
     List<dynamic> comparables = const [],
   }) {
     final now = DateTime.now();
     final reportId = 'OTP-${now.year}-${(now.millisecondsSinceEpoch % 900000 + 100000)}';
     final issueDate = DateFormat('dd.MM.yyyy • HH:mm').format(now);
-    final securityCode = 'SEC-${(price ^ _brand.text.hashCode ^ _year.text.hashCode).abs().toRadixString(16).toUpperCase().padLeft(6, '0').substring(0, 6)}';
 
     final brandStr = _brand.text.trim().isEmpty ? 'Araç' : _brand.text.trim();
     final modelStr = _model.text.trim().isEmpty ? 'Model' : _model.text.trim();
@@ -778,25 +800,28 @@ class _PredictScreenState extends State<PredictScreen> {
     final kmVal = int.tryParse(_mileage.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
     final kmStr = '${_money.format(kmVal)} km';
 
+    // Parça şeması 'replaced' yazar (eskiden 'changed' aranıyordu, değişen parça hiç sayılmıyordu). Değişen parça "boyalı/değişen"
+    // sınıfıdır; "ağır hasar kaydı" ayrı bir beyandır, parça sayısından çıkarılmaz.
     final paintedCount = _panelStates.values.where((s) => s == 'painted').length;
-    final changedCount = _panelStates.values.where((s) => s == 'changed').length;
+    final changedCount = _panelStates.values.where((s) => s == 'replaced').length;
+    final partsNote = changedCount + paintedCount > 0 ? ' ($changedCount değişen, $paintedCount boyalı)' : '';
     final String conditionSummary;
     final Color conditionColor;
-    if (changedCount > 0) {
-      conditionSummary = 'Hasarlı / Değişenli ($changedCount Değişen, $paintedCount Boya)';
+    if (_condition == 'damaged') {
+      conditionSummary = 'Ağır hasar kaydı (beyan)$partsNote';
       conditionColor = const Color(0xFFEF4444);
-    } else if (paintedCount > 0) {
-      conditionSummary = 'Boyalı / Lokal ($paintedCount Parça Boyalı)';
+    } else if (changedCount > 0) {
+      conditionSummary = 'Boyalı / Değişenli$partsNote';
       conditionColor = const Color(0xFFF59E0B);
-    } else if (_condition == 'clean') {
-      conditionSummary = 'Hatasız / Orijinal (0 Boya / 0 Değişen)';
-      conditionColor = const Color(0xFF10B981);
+    } else if (paintedCount > 0) {
+      conditionSummary = 'Boyalı ($paintedCount parça)';
+      conditionColor = const Color(0xFFF59E0B);
     } else if (_condition == 'painted') {
-      conditionSummary = 'Boyalı / Lokal Boyalı';
+      conditionSummary = 'Boyalı / değişen var (beyan)';
       conditionColor = const Color(0xFFF59E0B);
     } else {
-      conditionSummary = 'Hasarlı / Değişenli';
-      conditionColor = const Color(0xFFEF4444);
+      conditionSummary = 'Hatasız / orijinal (beyan)';
+      conditionColor = const Color(0xFF10B981);
     }
 
     final advisory = findMobileModelAdvisory(brandStr, modelStr);
@@ -867,7 +892,7 @@ class _PredictScreenState extends State<PredictScreen> {
                     controller: scrollController,
                     padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + sheetBottomInset(sheetContext)),
                     children: [
-                      // BÖLÜM 1: GÖRSEL SERTİFİKA KARTI (RepaintBoundary ile ekran resmi alınabilir)
+                      // BÖLÜM 1: RAPOR KARTI (RepaintBoundary ile görseli paylaşılabilir)
                       RepaintBoundary(
                         key: _certificateKey,
                         child: Container(
@@ -914,7 +939,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'ALGORİTMİK PİYASA DEĞERLEME BELGESİ',
+                                          'ALGORİTMİK PİYASA DEĞERLEME RAPORU',
                                           style: TextStyle(
                                             fontSize: 9.5,
                                             fontWeight: FontWeight.bold,
@@ -938,7 +963,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                         Icon(Icons.check_circle, size: 10, color: Color(0xFF10B981)),
                                         SizedBox(width: 4),
                                         Text(
-                                          'DİJİTAL ONAYLI',
+                                          'ALGORİTMİK TAHMİN',
                                           style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
                                         ),
                                       ],
@@ -950,24 +975,15 @@ class _PredictScreenState extends State<PredictScreen> {
                               Container(height: 1, color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
                               const SizedBox(height: 10),
 
-                              // Belge Meta Bilgileri
+                              // Rapor bilgileri
                               Row(
                                 children: [
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        const Text('BELGE NO', style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold)),
+                                        const Text('RAPOR NO', style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold)),
                                         Text(reportId, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
-                                      ],
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.center,
-                                      children: [
-                                        const Text('DÜZENLEME TARİHİ', style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold)),
-                                        Text(issueDate, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white70)),
                                       ],
                                     ),
                                   ),
@@ -975,8 +991,8 @@ class _PredictScreenState extends State<PredictScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.end,
                                       children: [
-                                        const Text('GÜVENLİK KODU', style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold)),
-                                        Text(securityCode, style: const TextStyle(fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.bold, color: Color(0xFF38BDF8))),
+                                        const Text('DÜZENLEME TARİHİ', style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold)),
+                                        Text(issueDate, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white70)),
                                       ],
                                     ),
                                   ),
@@ -1002,7 +1018,7 @@ class _PredictScreenState extends State<PredictScreen> {
                               ),
                               const SizedBox(height: 12),
 
-                              // Tavsiye Edilen Değer Bloğu + Dijital Kaşe (Mühür)
+                              // Tahmini değer bloğu + rozet
                               Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
@@ -1050,14 +1066,14 @@ class _PredictScreenState extends State<PredictScreen> {
                                           ],
                                           const SizedBox(height: 6),
                                           Text(
-                                            '$confidenceTitle ($sampleSize Emsal İlan)',
+                                            '$accuracyLabel · $sampleSize emsal ilan',
                                             style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
                                           ),
                                         ],
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    // DİJİTAL MÜHÜR / RESMİ KAŞE
+                                    // Rozet (resmi bir onay değildir)
                                     Transform.rotate(
                                       angle: -0.12,
                                       child: Container(
@@ -1083,11 +1099,11 @@ class _PredictScreenState extends State<PredictScreen> {
                                               style: TextStyle(fontSize: 7, fontWeight: FontWeight.w900, color: Color(0xFFF59E0B), letterSpacing: 0.5),
                                             ),
                                             const Text(
-                                              'DEĞERLEME MÜHRÜ',
+                                              'PİYASA ANALİZİ',
                                               style: TextStyle(fontSize: 5.5, fontWeight: FontWeight.bold, color: Colors.white70),
                                             ),
                                             Text(
-                                              'PİYASA ONAYLI',
+                                              'TAHMİNDİR',
                                               style: TextStyle(fontSize: 5.5, fontWeight: FontWeight.w900, color: Colors.greenAccent.shade400),
                                             ),
                                           ],
@@ -1107,7 +1123,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
-                                      'Yasal Bilgilendirme: Bu belge fiziki araç muayenesi veya TSE onaylı ekspertiz raporu yerine geçmez. Kullanıcının beyan ettiği verilere dayanarak, 12 farklı araç platformundaki büyük veriler ve regresyon modelleri üzerinden üretilmiş algoritmik bir piyasa fiyat rehberidir.\nDoğrulama: https://otopiyasa.app/predict?ref=$reportId',
+                                      'Yasal Bilgilendirme: Bu rapor fiziki araç muayenesi veya TSE onaylı ekspertiz raporu yerine geçmez. Kullanıcının beyan ettiği verilere dayanarak, ilan sitelerinden toplanan veriler ve regresyon modeli üzerinden üretilmiş algoritmik bir piyasa fiyat rehberidir; resmi bir belge değildir.',
                                       style: const TextStyle(fontSize: 8.5, color: Colors.white38, height: 1.3),
                                     ),
                                   ),
@@ -1147,7 +1163,7 @@ class _PredictScreenState extends State<PredictScreen> {
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                '12 siteden taranmış piyasadaki benzer ilanlar:',
+                                'İlan sitelerinden toplanan en yakın benzer ilanlar:',
                                 style: TextStyle(fontSize: 10.5, color: Colors.white38),
                               ),
                               const SizedBox(height: 10),
@@ -1174,8 +1190,6 @@ class _PredictScreenState extends State<PredictScreen> {
                                             children: [
                                               Text(
                                                 cTitle,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white),
                                               ),
                                               Text(
@@ -1185,6 +1199,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                             ],
                                           ),
                                         ),
+                                        const SizedBox(width: 8),
                                         Text(
                                           '${_money.format(cPrice)} ₺',
                                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFFBBF24)),
@@ -1212,7 +1227,7 @@ class _PredictScreenState extends State<PredictScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Bölüm 3: 12 Aylık Amortisman & Kontrol Rehberi',
+                              'Bölüm 3: Değer Kaybı & Kontrol Rehberi',
                               style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
                             ),
                             const SizedBox(height: 8),
@@ -1255,44 +1270,46 @@ class _PredictScreenState extends State<PredictScreen> {
                               const SizedBox(height: 10),
                             ],
 
-                            // 12 Aylık Tahmini Amortisman Kartları
-                            const Text(
-                              'Tahmini Doğal Değer Eğrisi (Yaşlanma):',
-                              style: TextStyle(fontSize: 10.5, color: Colors.white54),
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _depreciationBox('Bugün', price),
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: _depreciationBox('3 Ay', (price * 0.985).round()),
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: _depreciationBox('6 Ay', (price * 0.97).round()),
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: _depreciationBox('12 Ay', (price * 0.94).round()),
-                                ),
-                              ],
-                            ),
+                            // Değer projeksiyonu: modelin ilanlardaki pratikte yıllık kaybından (Değer Kaybı ekranıyla aynı hesap).
+                            // Eskiden her araç için sabit %1,5 / %3 / %6 yazılıyordu; oran hesaplanamıyorsa projeksiyon gösterilmez.
+                            if (annualLossPct != null && annualLossPct > 0) ...[
+                              Text(
+                                'Bu model ilanlarda pratikte yılda ortalama %${NumberFormat.decimalPattern('tr_TR').format(annualLossPct)} '
+                                'değer kaybediyor (yaşın etkisi + yılda ~15 bin km). Fiyat artışı (enflasyon) hesaba katılmaz.',
+                                style: const TextStyle(fontSize: 10.5, color: Colors.white54, height: 1.3),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(child: _depreciationBox('Bugün', price)),
+                                  for (final months in const [3, 6, 12]) ...[
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: _depreciationBox(
+                                        '$months Ay',
+                                        (price * math.pow(1 - annualLossPct / 100, months / 12)).round(),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ] else
+                              const Text(
+                                'Bu model için değer kaybını hesaplayacak kadar ilan yok; projeksiyon gösterilmiyor.',
+                                style: TextStyle(fontSize: 10.5, color: Colors.white54, height: 1.3),
+                              ),
                             const SizedBox(height: 12),
 
-                            // Satıcıya Sorulacak 5 Altın Soru
-                            const Text(
-                              'Satıcıya Sorulacak 5 Altın Soru:',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
-                            ),
-                            const SizedBox(height: 6),
-                            _goldQuestion('1. Yedek anahtar ve orijinal el kitapçığı mevcut mu?'),
-                            _goldQuestion('2. Son yağ/triger bakım faturaları ve servis geçmişi var mı?'),
-                            _goldQuestion('3. 4 lastiğin üretim yılı (DOT) ve diş derinliği kaç mm?'),
-                            _goldQuestion('4. 5664 Tramer SMS hasar sorgusu yapıldı mı, detayları nedir?'),
-                            _goldQuestion('5. Araç üzerinde banka rehini, haciz veya vergi borcu var mı?'),
+                            // Satıcıya / eksperde sorulacaklar: formdaki beyana göre (sunucu üretir, ilan sayfasıyla aynı kurallar).
+                            // Eskiden her araçta aynı "5 altın soru" vardı.
+                            if (checklist.isNotEmpty) ...[
+                              const Text(
+                                'Bu aracı alırken sorulacaklar:',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                              ),
+                              const SizedBox(height: 6),
+                              BuyerChecklist(items: checklist, showHeader: false, forceDark: true),
+                            ],
                           ],
                         ),
                       ),
@@ -1310,7 +1327,7 @@ class _PredictScreenState extends State<PredictScreen> {
                           );
                         },
                         icon: const Icon(Icons.image_outlined, size: 20),
-                        label: const Text('Resmi Sertifika Görseli Paylaş (PNG)'),
+                        label: const Text('Rapor Görselini Paylaş (PNG)'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFF59E0B),
                           foregroundColor: Colors.black,
@@ -1325,11 +1342,10 @@ class _PredictScreenState extends State<PredictScreen> {
                           _shareValuationReport(
                             reportId: reportId,
                             issueDate: issueDate,
-                            securityCode: securityCode,
                             price: price,
                             lower: lower,
                             upper: upper,
-                            confidence: confidenceTitle,
+                            confidence: accuracyLabel,
                             conditionSummary: conditionSummary,
                           );
                         },
@@ -1376,25 +1392,6 @@ class _PredictScreenState extends State<PredictScreen> {
     );
   }
 
-  Widget _goldQuestion(String text) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2.5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.check_circle_outline, size: 13, color: Color(0xFF10B981)),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 10.5, color: Colors.white70),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _shareCertificateImage({
     required String reportId,
     required String brand,
@@ -1404,7 +1401,7 @@ class _PredictScreenState extends State<PredictScreen> {
     try {
       final boundary = _certificateKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) {
-        throw Exception('Sertifika görseli oluşturulamadı.');
+        throw Exception('Rapor görseli oluşturulamadı.');
       }
       final image = await boundary.toImage(pixelRatio: 3.0);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -1419,11 +1416,11 @@ class _PredictScreenState extends State<PredictScreen> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          text: '🚗 OtoPiyasa AI Resmi Araç Değerleme Belgesi (No: $reportId)\n'
-              '$brand $model — ${_money.format(price)} ₺\n'
-              '🔒 Bu belge algoritmik piyasa mühürlüdür.\n'
-              '🔗 Canlı Doğrulama: https://otopiyasa.app/predict?ref=$reportId',
-          subject: '$brand $model AI Piyasa Değerleme Belgesi - OtoPiyasa',
+          text: '🚗 OtoPiyasa piyasa değerleme raporu (No: $reportId)\n'
+              '$brand $model — tahmini ${_money.format(price)} ₺\n'
+              'Algoritmik tahmindir, ekspertiz yerine geçmez.\n'
+              '🔗 Kendi aracını değerle: https://otopiyasa.app/predict',
+          subject: '$brand $model piyasa değerleme raporu - OtoPiyasa',
         ),
       );
     } catch (e) {
@@ -1438,7 +1435,6 @@ class _PredictScreenState extends State<PredictScreen> {
   void _shareValuationReport({
     required String reportId,
     required String issueDate,
-    required String securityCode,
     required int price,
     int? lower,
     int? upper,
@@ -1448,25 +1444,23 @@ class _PredictScreenState extends State<PredictScreen> {
     final text = '''
 🚗 OtoPiyasa AI Piyasa Değerleme Raporu
 ━━━━━━━━━━━━━━━━━━━━
-📜 Belge No: $reportId
+📜 Rapor No: $reportId
 📅 Düzenleme Tarihi: $issueDate
-🔐 Güvenlik Kodu: $securityCode
 ━━━━━━━━━━━━━━━━━━━━
 📋 Araç: ${_year.text.trim()} ${_brand.text.trim()} ${_model.text.trim()}
-🛣️ Kilometre: ${_money.format(int.tryParse(_mileage.text.replaceAll(RegExp(r'\\D'), '')) ?? 0)} km
+🛣️ Kilometre: ${_money.format(int.tryParse(_mileage.text.replaceAll(RegExp(r'\D'), '')) ?? 0)} km
 🛠️ Kondisyon (Beyan): $conditionSummary
 ━━━━━━━━━━━━━━━━━━━━
 🎯 Tahmini Piyasa Değeri: ${_money.format(price)} ₺
-📊 Piyasa Güven Skoru: $confidence
+📊 Tahmin güvenilirliği: $confidence
 ${lower != null && upper != null ? "💡 Adil Emsal Aralığı: ${_money.format(lower)} ₺ – ${_money.format(upper)} ₺\n" : ""}━━━━━━━━━━━━━━━━━━━━
-🔒 Dijital Mühür: OTOPIYASA AI • ALGORİTMİK DEĞERLEME MÜHRÜ • PİYASA ONAYI
-⚠️ Yasal Uyarı: Bu rapor fiziki muayene/TSE ekspertiz yerine geçmez; 12 siteden taranan verilere dayalı piyasa fiyat rehberidir.
-🔗 Orijinal Belge Doğrulama: https://otopiyasa.app/predict?ref=$reportId''';
+⚠️ Uyarı: Bu rapor fiziki muayene/TSE ekspertiz yerine geçmez; ilan sitelerinden toplanan verilere dayalı algoritmik bir piyasa fiyat rehberidir, resmi belge değildir.
+🔗 Kendi aracını değerle: https://otopiyasa.app/predict''';
 
     SharePlus.instance.share(
       ShareParams(
         text: text,
-        subject: '${_brand.text.trim()} ${_model.text.trim()} AI Değerleme Belgesi - OtoPiyasa',
+        subject: '${_brand.text.trim()} ${_model.text.trim()} piyasa değerleme raporu - OtoPiyasa',
       ),
     );
   }

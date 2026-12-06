@@ -1,11 +1,17 @@
 import { Car } from "@/models/Car";
-import { effectivePaintChange } from "@/lib/damage-effective";
+import { derivePainted, effectivePaintChange, heavyDamageRecord } from "@/lib/damage-effective";
+import { parseDamageReport } from "@/lib/damage-report";
+import { listingVariantKey } from "@/lib/listing-variant";
+import { fitLinear } from "@/lib/linear-fit";
+import { modelEffects } from "@/lib/depreciation";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { normalizeTransmission } from "@/lib/vehicle-attrs";
 import { normalizeFuelType } from "@/lib/normalize-fuel";
 import { turkishSearchRegex, levenshtein, extractVehicleTokens, calculateTitleMatchScore } from "@/lib/utils";
 import { modelFamilyRegex } from "@/lib/model-family";
 import { MAX_COMPARABLE_YEAR_GAP, similarQuery } from "@/lib/comparables";
+
+export { derivePainted, fitLinear };
 
 export type Condition = "clean" | "painted" | "damaged";
 
@@ -78,6 +84,9 @@ export interface PricePrediction {
   medians?: FeatureMedians;
   
   logStd?: number;
+  /** Paket sapması (log ölçeği) ve onu besleyen aynı paketteki satır sayısı; uygulanmadıysa yok. */
+  variantShift?: number;
+  variantSamples?: number;
 }
 
 export interface TrainingRow {
@@ -99,98 +108,91 @@ export interface TrainingRow {
   archived?: boolean;
   /** Aktif ilanın kimliği: ilanın kendi adil değeri hesaplanırken kendisi eğitimden çıkarılır (bkz. predictPrice excludeId). */
   id?: string;
+  /** İlanın paketi (motor + donanım; bkz. listing-variant.ts). Bilinmiyorsa null. */
+  variant?: string | null;
+  /** Hasar derecesi (bkz. DamageDetail); verilmezse ikili "painted" kullanılır. */
+  changedParts?: number;
+  paintedParts?: number;
+  localParts?: number;
+  /** Boya/değişen bilgisi hiç yok (kaynak da açıklama da sessiz): 1. */
+  paintUnknown?: number;
+  /** Arşiv satırının yaşı (gün); piyasa kayması düzeltmesi için. */
+  ageDays?: number;
 }
 
-
-function solveLinearSystem(matrix: number[][], vector: number[]): number[] | null {
-  const n = vector.length;
-  const A = matrix.map((row) => [...row]);
-  const b = [...vector];
-
-  for (let col = 0; col < n; col++) {
-    let pivotRow = col;
-    for (let row = col + 1; row < n; row++) {
-      if (Math.abs(A[row][col]) > Math.abs(A[pivotRow][col])) pivotRow = row;
-    }
-    if (Math.abs(A[pivotRow][col]) < 1e-9) return null; 
-    [A[col], A[pivotRow]] = [A[pivotRow], A[col]];
-    [b[col], b[pivotRow]] = [b[pivotRow], b[col]];
-
-    for (let row = col + 1; row < n; row++) {
-      const factor = A[row][col] / A[col][col];
-      for (let k = col; k < n; k++) A[row][k] -= factor * A[col][k];
-      b[row] -= factor * b[col];
-    }
-  }
-
-  const x = new Array(n).fill(0);
-  for (let row = n - 1; row >= 0; row--) {
-    let sum = b[row];
-    for (let k = row + 1; k < n; k++) sum -= A[row][k] * x[k];
-    x[row] = sum / A[row][row];
-  }
-  return x;
+/** Etkin boya/değişen özetinden parça sayıları. Adet yazmayan "boyalı var" beyanında sayılar 0, painted bayrağı 1 kalır. */
+export interface DamageDetail {
+  changedParts: number;
+  paintedParts: number;
+  localParts: number;
+  paintUnknown: number;
 }
 
-
-export function fitLinear(
-  X: number[][],
-  y: number[],
-  ridge = 0,
-  /** Satır ağırlıkları (yoksa hepsi 1). Arşiv ilanları aktiflerden daha az etki etsin diye kullanılır. */
-  weights?: number[]
-): { coeffs: number[]; r2: number } | null {
-  const n = y.length;
-  if (n === 0) return null;
-  const k = X[0].length;
-  if (n < k) return null;
-
-  const XtX = Array.from({ length: k }, () => new Array(k).fill(0));
-  const Xty = new Array(k).fill(0);
-  for (let i = 0; i < n; i++) {
-    const w = weights ? weights[i] : 1;
-    for (let a = 0; a < k; a++) {
-      Xty[a] += w * X[i][a] * y[i];
-      for (let b = 0; b < k; b++) XtX[a][b] += w * X[i][a] * X[i][b];
-    }
-  }
-
-  if (ridge > 0) {
-    for (let a = 1; a < k; a++) XtX[a][a] += ridge;
-  }
-
-  const beta = solveLinearSystem(XtX, Xty);
-  if (!beta) return null;
-
-  let wSum = 0;
-  let wy = 0;
-  for (let i = 0; i < n; i++) {
-    const w = weights ? weights[i] : 1;
-    wSum += w;
-    wy += w * y[i];
-  }
-  const mean = wSum > 0 ? wy / wSum : 0;
-  let ssRes = 0;
-  let ssTot = 0;
-  for (let i = 0; i < n; i++) {
-    const w = weights ? weights[i] : 1;
-    let pred = 0;
-    for (let a = 0; a < k; a++) pred += beta[a] * X[i][a];
-    ssRes += w * (y[i] - pred) ** 2;
-    ssTot += w * (y[i] - mean) ** 2;
-  }
-  const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 0;
-  return { coeffs: beta, r2 };
+export function damageDetail(paintChange: string | null | undefined): DamageDetail {
+  const r = parseDamageReport(paintChange);
+  return {
+    changedParts: r.changed,
+    paintedParts: r.painted,
+    localParts: r.localPainted,
+    paintUnknown: r.unknown ? 1 : 0,
+  };
 }
 
-
-export function derivePainted(paintChange?: string): number {
-  if (!paintChange) return 0;
-  const s = paintChange.toLocaleLowerCase("tr-TR");
-  // "Boya/değişen yok" boya kelimesini içeriyor ama temiz araçtır (kurumsal kaynakların yazımı).
-  if (/orijinal|orjinal|boyasız|boyasiz|değişensiz|degisensiz|değişen\s+yok/.test(s)) return 0;
-  return /boya|değişen|degisen|lokal/.test(s) ? 1 : 0;
+/**
+ * Tahmin ayarları (geriye dönük testte denenir; canlı sistem DEFAULT_TUNING ile çalışır).
+ *  - packageFilter: aynı motor/vites/yakıttaki emsaller yeterliyse yalnızca onlarla eğit.
+ *  - variantK: paket sapması (aynı paketteki ilanların modele göre ortalama farkı) için büzülme sabiti; null kapalı.
+ *  - damage: "binary" boyalı 0/1; "graded" değişen/boyalı/lokal sayıları ve bilgisi olmayan ilan ayrı.
+ *  - archiveDriftPerMonth: arşiv fiyatı aylık bu oranla bugüne taşınır (0 kapalı).
+ *  - activeLimit: aile katmanında eğitime alınan en güncel aktif ilan sayısı.
+ *  - anchorMaxSamples: emsal çıpası yalnızca emsal sayısı bunun altındaysa uygulanır (null: her zaman).
+ *  - gradedMinRows: dereceli hasar 4 sütun ekler; bundan az satırlı eğitimde ikili hasar sütunlarıyla kurulur.
+ *
+ * Seçim (6 Ara 2026, scratch/backtest-h.ts; ilan ve kopyası gizlenerek, canlı predictFromTiers ile). ±%10 içinde, eski ayar → yeni:
+ * rastgele 3.000 ilan (iki ayrı tohum) %62,1 → %69,3 ve %63,7 → %69,0; son 14 günde eklenen 2.516 ilan (yalnız öncesindeki veriyle)
+ * %67,7 → %73,5. Medyan hata %7,1 → %5,9. Adım adım (1. tohum): dereceli hasar +1,6; paket sapması (k=3-4) +2,0-2,7; ikisi birlikte
+ * +4,7; motor/vites filtresini kaldırmak +1,7 (filtre segmenti bölüp küçük örneklemle eğitiyordu; motor ve vites zaten regresyonda);
+ * 200 → 800 aktif ilan +0,7 (çok ilanlı modellerde 200 satır tüm yıllara dağılıyor, hedef yıla 20 satır kalıyordu); çıpa yalnız
+ * 30 emsalin altında +1,3 (30+ emsalde regresyon emsal ortasından isabetli: 71,9 → 73,6). Dereceli hasar 4 sütun eklediği için
+ * 30 satırdan küçük eğitimde ikili hasarla kurulur (8-13 satırlı segment hiç kurulamıyordu; 3-11 emsal kademesinde 2. tohumda
+ * %41,9 → %45,3, diğerlerinde fark yok). Arşiv fiyat kayması (aylık %1) ve emsal listesinde aynı paket önceliği kazanç getirmedi,
+ * alınmadı.
+ */
+export interface PredictTuning {
+  packageFilter: boolean;
+  variantK: number | null;
+  damage: "binary" | "graded";
+  archiveDriftPerMonth: number;
+  activeLimit: number;
+  anchorMaxSamples: number | null;
+  gradedMinRows: number;
+  /** Dereceli hasarda adetsiz "boyalı" satırına segmentin ortalama adedi verilir. */
+  fillPaintCounts: boolean;
 }
+
+export const DEFAULT_TUNING: PredictTuning = {
+  packageFilter: false,
+  variantK: 3,
+  damage: "graded",
+  archiveDriftPerMonth: 0,
+  activeLimit: 800,
+  anchorMaxSamples: 30,
+  gradedMinRows: 30,
+  fillPaintCounts: true,
+};
+
+/** Değişiklikten önceki ayar (geriye dönük testte karşılaştırma için). */
+export const LEGACY_TUNING: PredictTuning = {
+  packageFilter: true,
+  variantK: null,
+  damage: "binary",
+  archiveDriftPerMonth: 0,
+  activeLimit: 200,
+  anchorMaxSamples: null,
+  gradedMinRows: 0,
+  fillPaintCounts: false,
+};
+
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -208,6 +210,11 @@ export interface FeatureInput {
   horsepower?: number | null;
   automatic?: number | null;
   diesel?: number | null;
+  variant?: string | null;
+  changedParts?: number;
+  paintedParts?: number;
+  localParts?: number;
+  paintUnknown?: number;
 }
 
 
@@ -217,6 +224,10 @@ export interface FeatureMedians {
   /** Vitesi/yakıtı bilinen satırlarda otomatik ve dizel oranı (0-1). */
   automatic: number;
   diesel: number;
+  /** Adedi bilinen boyalı/değişenli satırlarda ortalama değişen, boyalı ve lokal boyalı adedi (adetsiz "boyalı" beyanı için). */
+  changedParts?: number;
+  paintedParts?: number;
+  localParts?: number;
 }
 
 export function median(values: number[]): number {
@@ -236,7 +247,27 @@ export function featureMedians(rows: TrainingRow[]): FeatureMedians {
     ),
     automatic: knownShare(rows.map((r) => r.automatic)),
     diesel: knownShare(rows.map((r) => r.diesel)),
+    ...meanPaintCounts(rows),
   };
+}
+
+/** Adedi bilinen boyalı/değişenli satırların ortalama parça adetleri (sınırlanmış; bkz. toFeatures). */
+function meanPaintCounts(rows: TrainingRow[]): Pick<FeatureMedians, "changedParts" | "paintedParts" | "localParts"> {
+  let n = 0;
+  let changed = 0;
+  let painted = 0;
+  let local = 0;
+  for (const r of rows) {
+    const c = Math.min(r.changedParts ?? 0, 6);
+    const p = Math.min(r.paintedParts ?? 0, 10);
+    const l = Math.min(r.localParts ?? 0, 6);
+    if (c + p + l === 0) continue;
+    n++;
+    changed += c;
+    painted += p;
+    local += l;
+  }
+  return n ? { changedParts: changed / n, paintedParts: painted / n, localParts: local / n } : { changedParts: 0, paintedParts: 0, localParts: 0 };
 }
 
 /** Bilinen (null olmayan) 1/0 değerlerin ortalaması; hiç bilinen yoksa 0. */
@@ -246,11 +277,11 @@ function knownShare(values: Array<number | null | undefined>): number {
 }
 
 
-function toFeatures(r: FeatureInput, medians: FeatureMedians): number[] {
+function toFeatures(r: FeatureInput, medians: FeatureMedians, tuning: PredictTuning = DEFAULT_TUNING): number[] {
   const age = carAge(r.year);
   const engine = r.engineSize && r.engineSize > 0 ? r.engineSize : medians.engineSize;
   const hp = r.horsepower && r.horsepower > 0 ? r.horsepower : medians.horsepower;
-  return [
+  const base = [
     1,
     age,
     age * age,
@@ -263,10 +294,34 @@ function toFeatures(r: FeatureInput, medians: FeatureMedians): number[] {
     r.automatic ?? medians.automatic,
     r.diesel ?? medians.diesel,
   ];
+  if (tuning.damage !== "graded") return base;
+  // Hasar derecesi: aynı "boyalı" sınıfında 1 lokal boya ile 3 değişen parça ayrışır. Uç adetler sınırlanır (yazım hatası, tamamı boyalı).
+  // Boyalı ama adedi bilinmiyorsa (adetsiz "boyalı var" beyanı, formda şema doldurulmadan "Boyalı / Değişen" seçimi) segmentteki
+  // adetli boyalı ilanların ortalama adedi kullanılır; yoksa adetsiz satır "0 parça boyalı" gibi fiyatlanıp yüksek kalıyordu.
+  const counted = (r.changedParts ?? 0) + (r.paintedParts ?? 0) + (r.localParts ?? 0) > 0;
+  const fill = tuning.fillPaintCounts && r.painted === 1 && !counted;
+  return [
+    ...base,
+    fill ? medians.changedParts ?? 0 : Math.min(r.changedParts ?? 0, 6),
+    fill ? medians.paintedParts ?? 0 : Math.min(r.paintedParts ?? 0, 10),
+    fill ? medians.localParts ?? 0 : Math.min(r.localParts ?? 0, 6),
+    r.paintUnknown ?? 0,
+  ];
+}
+
+/** İkili hasar düzenindeki öznitelik sayısı (toFeatures "base"). */
+const BINARY_FEATURE_COUNT = 10;
+
+/** Katsayı dizisinin uzunluğu modelin hangi öznitelik düzeniyle kurulduğunu söyler (küçük segment ikili hasarla kurulabilir). */
+function tuningForCoeffs(coeffs: number[], tuning: PredictTuning): PredictTuning {
+  return tuning.damage === "graded" && coeffs.length === BINARY_FEATURE_COUNT ? { ...tuning, damage: "binary" } : tuning;
 }
 
 interface TrainingDoc {
   _id?: { toString(): string };
+  sourceSite?: string;
+  listingUrl?: string;
+  title?: string;
   year: number;
   mileage: number;
   price: number;
@@ -299,6 +354,17 @@ export function uniqueListings<T extends { year: number; mileage: number; price:
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * Aynı aracın başka bir ilanı mı (kopya): aynı model yılı, km farkı en çok 800, fiyat farkı en çok %2. Fiyatlanan ilanın kopyası
+ * kendi adil değerine girerse değer ilanın fiyatına yapışır (bkz. predictPrice selfPrice).
+ */
+export function isTwinListing(
+  target: { year: number; mileage: number; price: number },
+  row: { year: number; mileage: number; price: number }
+): boolean {
+  return row.year === target.year && Math.abs(row.mileage - target.mileage) <= 800 && Math.abs(row.price - target.price) <= 0.02 * target.price;
 }
 
 /** İlanın donanımı (motor, yakıt, vites, beygir): aynı paketteki emsaller tahmini öne çıkarır. */
@@ -353,30 +419,41 @@ function dieselIndicator(raw?: string): number | null {
 /** Marka regex'i + durum filtresi varken planlayıcı updatedAt indeksini seçip nadir markada tüm koleksiyonu tarıyordu (2 sn); marka+model indeksi süzmeyi anahtarlarda yapar. */
 const BRAND_INDEX_HINT = { status: 1, brand: 1, model: 1, year: 1 } as const;
 
+/** Eğitim satırına girecek alanlar (aktif ve arşiv aynı). */
+const TRAINING_SELECT = "year mileage price city sourceSite listingUrl title damageFlag paintChange descDamage.summary features";
+
+/** Kayıttan eğitim satırının ortak alanları: durum, hasar derecesi, donanım, paket. */
+function trainingRowOf(d: TrainingDoc): TrainingRow {
+  const paint = effectivePaintChange(d).paintChange;
+  return {
+    year: d.year,
+    mileage: d.mileage,
+    price: d.price,
+    // Ağır hasar kaydı; kurumsal kaynakların her tramer kaydında koyduğu işaret sayılmaz (bkz. heavyDamageRecord).
+    damaged: heavyDamageRecord(d) ? 1 : 0,
+    painted: derivePainted(paint),
+    ...damageDetail(paint),
+    engineSize: d.features?.engineSize ?? null,
+    horsepower: d.features?.horsepower ?? null,
+    automatic: gearIndicator(d.features?.transmission),
+    diesel: dieselIndicator(d.features?.fuelType),
+    variant: listingVariantKey(d),
+  };
+}
+
 async function loadTrainingRows(
   filter: Record<string, unknown>,
   limit: number
 ): Promise<TrainingRow[]> {
   const query = Car.find({ ...filter, ...UNMODERATED_EXCLUDED, ...NOT_SUSPECT })
     .sort({ updatedAt: -1 })
-    .select("year mileage price city damageFlag paintChange descDamage.summary features")
+    .select(TRAINING_SELECT)
     .limit(limit);
   if (filter.status !== undefined && typeof filter.brand === "object" && filter.brand !== null) query.hint(BRAND_INDEX_HINT);
   const docs = uniqueListings(await query.lean<TrainingDoc[]>());
   return docs
     .filter((d) => d.price > 0 && d.year > 1900 && d.mileage >= 0)
-    .map((d) => ({
-      id: d._id ? d._id.toString() : undefined,
-      year: d.year,
-      mileage: d.mileage,
-      price: d.price,
-      damaged: d.damageFlag ? 1 : 0,
-      painted: derivePainted(effectivePaintChange(d).paintChange),
-      engineSize: d.features?.engineSize ?? null,
-      horsepower: d.features?.horsepower ?? null,
-      automatic: gearIndicator(d.features?.transmission),
-      diesel: dieselIndicator(d.features?.fuelType),
-    }));
+    .map((d) => ({ ...trainingRowOf(d), id: d._id ? d._id.toString() : undefined }));
 }
 
 
@@ -431,7 +508,7 @@ async function loadArchivedRows(identity: Record<string, unknown>, limit: number
   })
     // Sıralama yaşın kullandığı tarihle aynı: önce arşiv tarihi olanlar (yeniden eskiye), sonra tarihsizler (oluşturulmaya göre).
     .sort({ removedAt: -1, createdAt: -1 })
-    .select("year mileage price city damageFlag paintChange descDamage.summary features removedAt createdAt")
+    .select(`${TRAINING_SELECT} removedAt createdAt`)
     .limit(limit);
   // Marka filtresi varken planlayıcı updatedAt sıralama indeksini seçip nadir markada (3 kayıt) 28 bin arşiv kaydını tek tek
   // tarıyordu (2,4 sn); marka+model indeksi regex'i anahtarlar üzerinde süzer.
@@ -440,23 +517,22 @@ async function loadArchivedRows(identity: Record<string, unknown>, limit: number
   const rows: TrainingRow[] = [];
   for (const d of docs) {
     if (!(d.price > 0) || !(d.year > 1900) || !(d.mileage >= ARCHIVE_MIN_KM)) continue;
-    const weight = archiveWeight(archiveAgeDays(d, now));
+    const ageDays = archiveAgeDays(d, now);
+    const weight = archiveWeight(ageDays);
     if (weight <= 0) continue;
-    rows.push({
-      year: d.year,
-      mileage: d.mileage,
-      price: d.price,
-      damaged: d.damageFlag ? 1 : 0,
-      painted: derivePainted(effectivePaintChange(d).paintChange),
-      engineSize: d.features?.engineSize ?? null,
-      horsepower: d.features?.horsepower ?? null,
-      automatic: gearIndicator(d.features?.transmission),
-      diesel: dieselIndicator(d.features?.fuelType),
-      weight,
-      archived: true,
-    });
+    rows.push({ ...trainingRowOf(d), weight, archived: true, ageDays });
   }
   return rows;
+}
+
+/** Arşiv fiyatını aylık piyasa kaymasıyla bugüne taşır (ayar kapalıysa satırlar aynen döner). */
+export function withArchiveDrift(rows: TrainingRow[], perMonth: number): TrainingRow[] {
+  if (!perMonth) return rows;
+  return rows.map((r) =>
+    r.archived && r.ageDays !== undefined && Number.isFinite(r.ageDays)
+      ? { ...r, price: r.price * Math.exp(perMonth * (r.ageDays / 30)) }
+      : r
+  );
 }
 
 /** Bir katmanın eğitim satırları: önce aktif ilanlar (tam ağırlık), ardından yaşa göre azalan ağırlıkla arşiv ilanları. */
@@ -490,12 +566,13 @@ async function loadComparables(
   limit = 5,
   title?: string,
   vehicleClass?: string,
-  excludeId?: string
+  excludeId?: string,
+  isTwin?: (row: { year: number; mileage: number; price: number }) => boolean
 ): Promise<ComparableCar[]> {
   const classFilter = vehicleClass ? { vehicleClass: vehicleClass === "otomobil" ? { $in: ["otomobil", null] } : vehicleClass } : {};
   const shared = await memo(`cmp:${brand}|${model}|${vehicleClass || "all"}`, () => fetchComparableDocs(brand, model, classFilter));
-  // Paylaşılan (önbellekteki) dizi değiştirilmez; ilan kendi emsali olmaz.
-  const docs = excludeId ? shared.filter((d) => d._id.toString() !== excludeId) : shared;
+  // Paylaşılan (önbellekteki) dizi değiştirilmez; ilan ve kopyası kendi emsali olmaz.
+  const docs = excludeId || isTwin ? shared.filter((d) => d._id.toString() !== excludeId && !isTwin?.(d)) : shared;
   if (docs.length === 0) return [];
   return rankComparables(docs, brand, model, year, mileage, limit, title);
 }
@@ -590,15 +667,25 @@ function conditionFlags(condition: Condition): { damaged: number; painted: numbe
 }
 
 
+/**
+ * Modelin pratikte yıllık değer kaybı (%): Değer Kaybı sayfasındaki "Pratikte yıllık" ile aynı tanım ve aynı hesap (yaşın etkisi +
+ * yılda ~15 bin km; bkz. depreciation.ts modelEffects). Eskiden burada yalnızca yaşa bakan ayrı bir regresyon vardı: aynı model için
+ * fiyat tahmini sayfası ve Değer Kaybı sayfası farklı oran gösteriyordu (6 Ara 2026, Corolla: %5,7 / %4,4 / %6,1). Örnek
+ * yetersizse (15 ilandan az) ya da sonuç tutarsızsa null.
+ *
+ * Buradaki satırlar eğitim örneğidir (ailenin en son güncellenen 200 ilanı); Değer Kaybı sayfası ailenin tüm yayındaki ilanlarını
+ * kullanır. Fiyat tahmini ucu bu yüzden sayfanın oranını gönderir (family-depreciation.ts) ve bu değeri yalnızca o hesap
+ * yapılamazsa kullanır (125 ailede fark medyan 0, %90'lık 0,2 puan; en büyüğü Egea'da %6,2 / %5,4).
+ */
 export function annualDepreciation(rows: TrainingRow[]): number | null {
-  if (rows.length < MIN_SAMPLE_FOR_REGRESSION) return null;
-  const X = rows.map((r) => [1, carAge(r.year)]);
-  const y = rows.map((r) => Math.log(r.price));
-  const fit = fitLinear(X, y, 1e-6);
-  if (!fit) return null;
-  const pct = (1 - Math.exp(fit.coeffs[1])) * 100;
-  if (!Number.isFinite(pct)) return null;
-  return Math.round(pct * 10) / 10;
+  return modelEffects(
+    rows.map((r) => ({
+      year: r.year,
+      mileage: r.mileage,
+      price: r.price,
+      condition: r.damaged ? ("damaged" as const) : r.painted ? ("painted" as const) : ("clean" as const),
+    }))
+  ).typicalAnnualLossPct;
 }
 
 const norm = (s: string) => s.toLocaleLowerCase("tr-TR").trim();
@@ -658,12 +745,32 @@ export async function predictPrice(
    * kendi tahminine giriyordu: az satırlı pakette regresyon ilanın fiyatını ezberliyor, adil değer fiyata yapışıyordu
    * (5 Ara 2026: fiyata %0,1'den yakın adil değerlerin yoğunluğu komşu dilimlerin 1,5 katı; böyle 60 ilandan 22'si ilan
    * hariç tutulunca %2'den fazla kaydı). "12 emsal" de ilanın kendisi dahil 11 başka araç olabiliyordu.
+   * selfPrice: ilanın fiyatı verilirse aynı aracın başka ilanı da (kopya: aynı model yılı, km farkı ≤800, fiyat farkı ≤%2; başka
+   * sitede ya da yeniden yayınlanmış) çıkarılır; yoksa adil değer yine ilanın kendi fiyatına yapışıyordu. Geriye dönük test zaten
+   * böyle ölçüyordu; canlı hesap artık ölçülenle aynı (6 Ara 2026: ilanların %6,4'ünün ailesinde kopyası var).
    */
-  options: { modelFromDb?: boolean; vehicleClass?: string; features?: PackageFeatures; excludeId?: string } = {}
+  options: {
+    modelFromDb?: boolean;
+    vehicleClass?: string;
+    features?: PackageFeatures;
+    excludeId?: string;
+    selfPrice?: number;
+    /** İlanın paketi (bkz. listing-variant.ts); formda kullanıcının seçtiği paket. */
+    variant?: string | null;
+    /** Hasar derecesi (etkin boya/değişen özetinden ya da formdaki parça şemasından). */
+    damage?: Partial<DamageDetail>;
+    tuning?: PredictTuning;
+  } = {}
 ): Promise<PricePrediction> {
-  const { excludeId } = options;
+  const { excludeId, selfPrice } = options;
+  const tuning = options.tuning ?? DEFAULT_TUNING;
+  const isTwin =
+    selfPrice && selfPrice > 0
+      ? (r: { year: number; mileage: number; price: number }) => isTwinListing({ year, mileage, price: selfPrice }, r)
+      : undefined;
   // Önbellekteki diziler paylaşılır, değiştirilmez: filtre her ilan için yeni dizi üretir.
-  const withoutSelf = (rows: TrainingRow[]) => (excludeId ? rows.filter((r) => r.id !== excludeId) : rows);
+  const withoutSelf = (rows: TrainingRow[]) =>
+    excludeId || isTwin ? rows.filter((r) => (!excludeId || r.id !== excludeId) && !isTwin?.(r)) : rows;
   const resolvedModel = options.modelFromDb ? model : await resolveModel(brand, model, options.vehicleClass);
   const matchedModel = norm(resolvedModel) !== norm(model) ? resolvedModel : undefined;
   const vehicleClassFilter = options.vehicleClass
@@ -671,17 +778,28 @@ export async function predictPrice(
     : {};
 
   const { damaged, painted } = conditionFlags(condition);
-  const input: FeatureInput = { year, mileage, damaged, painted, ...packageInputOf(options.features) };
+  const input: FeatureInput = {
+    year,
+    mileage,
+    damaged,
+    painted,
+    ...packageInputOf(options.features),
+    variant: options.variant ?? null,
+    changedParts: options.damage?.changedParts ?? 0,
+    paintedParts: options.damage?.paintedParts ?? 0,
+    localParts: options.damage?.localParts ?? 0,
+    paintUnknown: options.damage?.paintUnknown ?? 0,
+  };
 
   // 1. Önce doğrudan indeksli segment sorgusu (~5ms): aktif ilanlar + yaşa göre ağırlıklı arşiv.
   // Model ailesi (SCALA / Scala 1.0 TSI / Scala Style aynı segment): birebir ad eşleşmesi yazım farkı yüzünden segmenti 2 ilana düşürüyordu.
-  let segmentRows = withoutSelf(await memo(`seg:${brand}|${resolvedModel}|${options.vehicleClass || "all"}`, () => loadTier({ brand, model: modelFamilyRegex(resolvedModel, brand), ...vehicleClassFilter }, 200, 100, SEGMENT_SKIP_ARCHIVE_ABOVE)));
+  let segmentRows = withoutSelf(await memo(`seg:${brand}|${resolvedModel}|${options.vehicleClass || "all"}|${tuning.activeLimit}`, () => loadTier({ brand, model: modelFamilyRegex(resolvedModel, brand), ...vehicleClassFilter }, tuning.activeLimit, 100, SEGMENT_SKIP_ARCHIVE_ABOVE)));
   // Gösterilen emsal sayısı benzer ilanlarla AYNI kuraldan gelir (aile, yıl ±3, kilometre penceresi). Eskiden yalnızca aynı yıl sayılıyordu:
   // kartta "3 emsal" yazarken benzer ilan listesi 12 ilan gösteriyordu.
 
   // Yeterli örnek yoksa geniş regex sorgusuyla destekle
   if (effectiveSampleSize(segmentRows) < MIN_SAMPLE_FOR_REGRESSION) {
-    segmentRows = withoutSelf(await memo(`segrx:${brand}|${resolvedModel}|${options.vehicleClass || "all"}`, () =>
+    segmentRows = withoutSelf(await memo(`segrx:${brand}|${resolvedModel}|${options.vehicleClass || "all"}|${tuning.activeLimit}`, () =>
       loadTier(
         {
           brand: { $regex: turkishSearchRegex(brand), $options: "i" },
@@ -691,7 +809,7 @@ export async function predictPrice(
             { title: { $regex: turkishSearchRegex(resolvedModel), $options: "i" } },
           ],
         },
-        200,
+        tuning.activeLimit,
         100,
         SEGMENT_SKIP_ARCHIVE_ABOVE,
         { brand: { $regex: turkishSearchRegex(brand), $options: "i" }, model: { $regex: turkishSearchRegex(resolvedModel), $options: "i" }, ...vehicleClassFilter }
@@ -702,7 +820,7 @@ export async function predictPrice(
   // Gösterilen emsal sayısı: aynı model ailesinden aktif ilanlar, yıl ±3 (km penceresi yok: km regresyonda ayrıca hesaba girer).
   // Eskiden km penceresiyle sayılıyordu; yüksek km'li ilanda pencere daralıp "PİYASA VERİSİ AZ" yazdırıyordu.
   const activeSegmentCount = segmentRows.filter((r) => !r.archived && Math.abs(r.year - year) <= MAX_COMPARABLE_YEAR_GAP).length;
-  const comparables = await loadComparables(brand, resolvedModel, year, mileage, 5, title, options.vehicleClass, excludeId);
+  const comparables = await loadComparables(brand, resolvedModel, year, mileage, 5, title, options.vehicleClass, excludeId, isTwin);
   const finalPrediction = await predictFromTiers(
     {
       segment: segmentRows,
@@ -712,10 +830,11 @@ export async function predictPrice(
     input,
     comparables,
     matchedModel,
-    activeSegmentCount
+    activeSegmentCount,
+    tuning
   );
 
-  return anchorToClosePeers(finalPrediction, comparables, year, mileage, condition);
+  return anchorToClosePeers(finalPrediction, comparables, year, mileage, condition, tuning);
 }
 
 export interface PredictionTiers {
@@ -736,9 +855,10 @@ export async function predictFromTiers(
   input: FeatureInput,
   comparables: ComparableCar[],
   matchedModel?: string,
-  activeSegmentCount?: number
+  activeSegmentCount?: number,
+  tuning: PredictTuning = DEFAULT_TUNING
 ): Promise<PricePrediction> {
-  const segmentRows = tiers.segment;
+  const segmentRows = withArchiveDrift(tiers.segment, tuning.archiveDriftPerMonth);
   const activeSegment = segmentRows.filter((r) => !r.archived);
   const comparableSegmentSize = activeSegmentCount ?? activeSegment.length;
   const comparableRange =
@@ -771,7 +891,7 @@ export async function predictFromTiers(
   };
 
   // Aynı donanımdaki emsaller yeterliyse tahmin yalnızca onlarla yapılır: farklı motor, vites ya da yakıttaki ilanlar karışmaz.
-  const packageRows = hasPackage(input) ? segmentRows.filter((r) => rowMatchesPackage(r, input)) : [];
+  const packageRows = tuning.packageFilter && hasPackage(input) ? segmentRows.filter((r) => rowMatchesPackage(r, input)) : [];
   const packageUsable = packageRows.length > 0 && effectiveSampleSize(packageRows) >= MIN_PACKAGE_TRAINING;
   const trainRows = packageUsable ? packageRows : segmentRows;
   const basis: "paket" | "model" = packageUsable ? "paket" : "model";
@@ -785,26 +905,50 @@ export async function predictFromTiers(
     trainingSampleSize: prediction.sampleSize,
     basis,
   });
-  const attempt = tryPredict(trainRows, withSegmentSpecs(trainRows), "segment", comparables);
-  if (attempt) return publish(attempt, basis);
+  // Paket sapması: aynı paketteki (motor + donanım) ilanlar modelin tahmininden ortalama ne kadar farklı; az ilanda sıfıra büzülür.
+  const shiftByVariant = (prediction: PricePrediction, rows: TrainingRow[], base = 0): PricePrediction => {
+    if (tuning.variantK === null || !input.variant || !prediction.coeffs || !prediction.medians) return prediction;
+    const { offset, samples } = variantOffset(rows, input.variant, prediction.coeffs, prediction.medians, tuning.variantK, tuning, base);
+    if (!offset) return prediction;
+    const shifted = prediction.predictedPrice * Math.exp(offset);
+    const factor = Math.exp(prediction.logStd ?? 0);
+    return {
+      ...prediction,
+      predictedPrice: Math.round(shifted),
+      lowerBound: Math.round(shifted / factor),
+      upperBound: Math.round(shifted * factor),
+      variantShift: offset,
+      variantSamples: samples,
+    };
+  };
+  const attempt = tryPredict(trainRows, withSegmentSpecs(trainRows), "segment", comparables, tuning);
+  if (attempt) return publish(shiftByVariant(attempt, trainRows), basis);
 
-  const brandRows = await tiers.brand();
+  const brandRows = withArchiveDrift(await tiers.brand(), tuning.archiveDriftPerMonth);
   const brandAttempt = tryPredict(
     brandRows,
     withSegmentSpecs(segmentRows.length > 0 ? segmentRows : brandRows),
     "brand",
-    comparables
+    comparables,
+    tuning
   );
-  if (brandAttempt) return publish(applyModelOffset(brandAttempt, segmentRows));
+  if (brandAttempt) {
+    const { prediction, offset } = applyModelOffset(brandAttempt, segmentRows, tuning);
+    return publish(shiftByVariant(prediction, segmentRows, offset));
+  }
 
-  const globalRows = await tiers.global();
+  const globalRows = withArchiveDrift(await tiers.global(), tuning.archiveDriftPerMonth);
   const globalAttempt = tryPredict(
     globalRows,
     withSegmentSpecs(segmentRows.length > 0 ? segmentRows : globalRows),
     "global",
-    comparables
+    comparables,
+    tuning
   );
-  if (globalAttempt) return publish(applyModelOffset(globalAttempt, segmentRows));
+  if (globalAttempt) {
+    const { prediction, offset } = applyModelOffset(globalAttempt, segmentRows, tuning);
+    return publish(shiftByVariant(prediction, segmentRows, offset));
+  }
 
   const activeGlobal = globalRows.filter((r) => !r.archived);
   const pool = activeGlobal.length > 0 ? activeGlobal : globalRows;
@@ -821,18 +965,29 @@ export async function predictFromTiers(
 }
 
 /**
- * Regresyon modelinin küçük örneklem veya uç yaş verilerinde (örn: 1990 model klasiklerin
- * 2025 model lüks SUV tahminini aşağı çekmesi veya aykırı verilerin kuadratik eğriyi saptırması)
- * saçmalamasını önleyen emsal çıpalama (peer anchoring & sanity check) mekanizması.
+ * Emsal çıpası: regresyon yakın emsallerin (±1, yetmezse ±2 model yılı) orta fiyatından çok saparsa (küçük örneklemde ya da uç
+ * yaşta eğrinin kopması; ör. regresyon 5,8 milyon derken emsaller 13,5 milyon) tahmin, emsal ortasından km ve duruma göre
+ * düzeltilmiş hedefe doğru çekilir.
+ *
+ * Çekiş SÜREKLİDİR: sapma (log oranı) %15'e kadar dokunulmaz, %15'ten %50'ye doğrusal artar, %50 ve üstünde tamamen emsal hedefi
+ * kullanılır. Eskiden %20 altında/%25 üstünde tek adımda emsal hedefine atlıyordu: emsal kümesi az değişince adil değer ±%20
+ * sıçrıyor, fırsatlar gelip gidiyordu. Geriye dönük test (6 Ara 2026, scratch/backtest-g.ts; ilan ve kopyası gizlenerek): rastgele
+ * 13.583 ilanda ±%10 içinde %61,9 → %63,3 (medyan hata %7,3 → %6,9); son 14 günde eklenen 2.110 ilanda, yalnız öncesindeki veriyle
+ * eğitilerek %67,0 → %68,7. Hiçbir emsal kademesi anlamlı kötüleşmedi; hasar kayıtlı ilanlarda %45,0 → %47,7.
  */
-function anchorToClosePeers(
+export const ANCHOR_INNER_RATIO = 1.15;
+export const ANCHOR_OUTER_RATIO = 1.5;
+
+export function anchorToClosePeers(
   prediction: PricePrediction,
   comparables: ComparableCar[],
   year: number,
   mileage: number,
-  condition: Condition
+  condition: Condition,
+  tuning: PredictTuning = DEFAULT_TUNING
 ): PricePrediction {
   if (comparables.length < 2) return prediction;
+  if (tuning.anchorMaxSamples !== null && prediction.sampleSize >= tuning.anchorMaxSamples) return prediction;
 
   // Hedef yıla çok yakın (±1 yıl) emsalleri filtrele
   let closePeers = comparables.filter((c) => Math.abs(c.year - year) <= 1 && c.price > 0);
@@ -841,60 +996,89 @@ function anchorToClosePeers(
   }
   if (closePeers.length < 2) return prediction;
 
-  const peerPrices = closePeers.map((c) => c.price);
-  const peerMedian = median(peerPrices);
+  const peerMedian = median(closePeers.map((c) => c.price));
   if (peerMedian <= 0) return prediction;
 
   const currentPred = prediction.predictedPrice;
-  const ratio = currentPred / peerMedian;
+  const deviation = currentPred > 0 ? Math.abs(Math.log(currentPred / peerMedian)) : Infinity;
+  const pull = Math.max(0, Math.min(1, (deviation - Math.log(ANCHOR_INNER_RATIO)) / (Math.log(ANCHOR_OUTER_RATIO) - Math.log(ANCHOR_INNER_RATIO))));
+  if (pull === 0) return prediction;
 
-  // Eğer regresyon tahmini yakın emsal medyanından %20'den fazla sapıyorsa
-  // (örneğin regresyon 5.8M derken emsaller 13.5M ise), regresyon eğrisi sınırda kopmuş demektir.
-  if (ratio < 0.80 || ratio > 1.25) {
-    // Emsal medyanını baz al, km ve kondisyona göre hassas ayarla
-    const peerMileages = closePeers.map((c) => c.mileage);
-    const medMileage = median(peerMileages);
-    const kmDiff = (mileage - medMileage) / 10000;
-    const kmAdjustment = Math.max(-0.15, Math.min(0.15, -kmDiff * 0.012));
+  // Emsal hedefi: emsal ortası, km ve duruma göre düzeltilmiş.
+  const medMileage = median(closePeers.map((c) => c.mileage));
+  const kmAdjustment = Math.max(-0.15, Math.min(0.15, -((mileage - medMileage) / 10000) * 0.012));
+  const condAdjustment = condition === "damaged" ? -0.15 : condition === "painted" ? -0.05 : 0;
+  const target = peerMedian * (1 + kmAdjustment + condAdjustment);
 
-    let condAdjustment = 0;
-    if (condition === "damaged") condAdjustment = -0.15;
-    else if (condition === "painted") condAdjustment = -0.05;
-
-    const adjusted = Math.round(peerMedian * (1 + kmAdjustment + condAdjustment));
-    const factor = Math.exp(prediction.logStd ?? 0.12);
-
-    return {
-      ...prediction,
-      predictedPrice: adjusted,
-      lowerBound: Math.round(adjusted / factor),
-      upperBound: Math.round(adjusted * factor),
-    };
-  }
-
-  return prediction;
+  const adjusted = Math.round(currentPred > 0 ? Math.exp((1 - pull) * Math.log(currentPred) + pull * Math.log(target)) : target);
+  const factor = Math.exp(prediction.logStd ?? 0.12);
+  return {
+    ...prediction,
+    predictedPrice: adjusted,
+    lowerBound: Math.round(adjusted / factor),
+    upperBound: Math.round(adjusted * factor),
+  };
 }
 
 
 function applyModelOffset(
   prediction: PricePrediction,
-  segmentRows: TrainingRow[]
-): PricePrediction {
+  segmentRows: TrainingRow[],
+  tuning: PredictTuning = DEFAULT_TUNING
+): { prediction: PricePrediction; offset: number } {
   if (segmentRows.length === 0 || !prediction.coeffs || !prediction.medians) {
-    return prediction;
+    return { prediction, offset: 0 };
   }
-  const offset = modelOffset(segmentRows, prediction.coeffs, prediction.medians);
-  if (!Number.isFinite(offset) || offset === 0) return prediction;
+  const offset = modelOffset(segmentRows, prediction.coeffs, prediction.medians, tuning);
+  if (!Number.isFinite(offset) || offset === 0) return { prediction, offset: 0 };
 
   const shifted = prediction.predictedPrice * Math.exp(offset);
   const factor = Math.exp(prediction.logStd ?? 0);
   return {
-    ...prediction,
-    predictedPrice: Math.round(shifted),
-    method: prediction.method === "brand" ? "brand+model" : prediction.method,
-    lowerBound: Math.round(shifted / factor),
-    upperBound: Math.round(shifted * factor),
+    prediction: {
+      ...prediction,
+      predictedPrice: Math.round(shifted),
+      method: prediction.method === "brand" ? "brand+model" : prediction.method,
+      lowerBound: Math.round(shifted / factor),
+      upperBound: Math.round(shifted * factor),
+    },
+    offset,
   };
+}
+
+/** Paket sapmasında tek ilanın etkisi bu kadarla sınırlanır (log ölçeğinde ±%40 civarı): yazım hatalı fiyat paketi sürüklemesin. */
+const VARIANT_RESIDUAL_CAP = 0.35;
+
+/**
+ * Aynı paketteki (bkz. listing-variant.ts) eğitim satırlarının, modelin tahminine göre ağırlıklı ortalama log-farkı; ilan sayısı az
+ * ise sıfıra büzülür (n / (n + k)). base: marka/genel modelde ayrıca uygulanan model sapması.
+ */
+export function variantOffset(
+  rows: TrainingRow[],
+  variant: string,
+  coeffs: number[],
+  medians: FeatureMedians,
+  k: number,
+  tuning: PredictTuning = DEFAULT_TUNING,
+  base = 0
+): { offset: number; samples: number } {
+  let sum = 0;
+  let wSum = 0;
+  let samples = 0;
+  const featureTuning = tuningForCoeffs(coeffs, tuning);
+  for (const row of rows) {
+    if (row.variant !== variant) continue;
+    const w = row.weight ?? 1;
+    const x = toFeatures(row, medians, featureTuning);
+    let pred = base;
+    for (let a = 0; a < x.length; a++) pred += coeffs[a] * x[a];
+    const residual = Math.max(-VARIANT_RESIDUAL_CAP, Math.min(VARIANT_RESIDUAL_CAP, Math.log(row.price) - pred));
+    sum += w * residual;
+    wSum += w;
+    samples++;
+  }
+  if (wSum <= 0) return { offset: 0, samples: 0 };
+  return { offset: (sum / wSum) * (wSum / (wSum + k)), samples };
 }
 
 
@@ -945,12 +1129,14 @@ export function tryPredict(
   rows: TrainingRow[],
   input: FeatureInput,
   method: PricePrediction["method"],
-  comparables: ComparableCar[]
+  comparables: ComparableCar[],
+  tuning: PredictTuning = DEFAULT_TUNING
 ): PricePrediction | null {
   if (rows.length < MIN_SAMPLE_FOR_REGRESSION || effectiveSampleSize(rows) < MIN_SAMPLE_FOR_REGRESSION) return null;
 
   const medians = featureMedians(rows);
-  let X = rows.map((r) => toFeatures(r, medians));
+  const fitTuning: PredictTuning = tuning.damage === "graded" && rows.length < tuning.gradedMinRows ? { ...tuning, damage: "binary" } : tuning;
+  let X = rows.map((r) => toFeatures(r, medians, fitTuning));
 
   let yLog = rows.map((r) => Math.log(r.price));
   let trainRows = rows;
@@ -974,7 +1160,7 @@ export function tryPredict(
     }
   }
 
-  const point = toFeatures(input, medians);
+  const point = toFeatures(input, medians, fitTuning);
   let predictedLog = 0;
   for (let a = 0; a < point.length; a++) predictedLog += fit.coeffs[a] * point[a];
   const predicted = Math.exp(predictedLog);
@@ -1024,14 +1210,16 @@ const POOLING_K = 3;
 export function modelOffset(
   segmentRows: TrainingRow[],
   coeffs: number[],
-  medians: FeatureMedians
+  medians: FeatureMedians,
+  tuning: PredictTuning = DEFAULT_TUNING
 ): number {
   if (segmentRows.length === 0) return 0;
   let sum = 0;
   let wSum = 0;
+  const featureTuning = tuningForCoeffs(coeffs, tuning);
   for (const row of segmentRows) {
     const w = row.weight ?? 1;
-    const x = toFeatures(row, medians);
+    const x = toFeatures(row, medians, featureTuning);
     let pred = 0;
     for (let a = 0; a < x.length; a++) pred += coeffs[a] * x[a];
     sum += w * (Math.log(row.price) - pred);

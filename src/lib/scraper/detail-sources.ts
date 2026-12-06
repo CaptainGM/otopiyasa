@@ -1,19 +1,27 @@
 import type { DamagePart } from "@/lib/scraper/browser-scrape";
 import { normalizeFuelType } from "@/lib/normalize-fuel";
+import { normalizeBodyType } from "@/lib/vehicle-attrs";
+import { provinceFromLocation } from "@/lib/scraper/location-province";
+import { vavaPaintChange } from "@/lib/scraper/vavacars";
 
 /**
- * İLAN SAYFASI OKUNAMAYAN KAYNAKLARIN DETAYI (Carvak, DOD, Otomerkezi)
+ * İLAN SAYFASI OKUNAMAYAN KAYNAKLARIN DETAYI (Carvak, DOD, Otomerkezi, VavaCars)
  *
- * Bu üç kaynağın liste verisi ilan başına tek fotoğraf veriyor, hasar bilgisi hiç yok. Detay
+ * Bu kaynakların liste verisi ilan başına tek fotoğraf veriyor, hasar bilgisi hiç yok. Detay
  * sayfaları tarayıcıda JavaScript ile doluyor; sitelerin kendi arayüzlerinin kullandığı herkese
  * açık uç noktalar okunur (2026-10 ölçümü):
  *  - Carvak (Kavak altyapısı): `/drago-vip-api/public/dynamic?stockId=…` — galeri, parça bazlı
  *    boya/değişen, tramer kayıtları, beygir, motor hacmi. Ülke başlığı olmadan 500 döner.
  *  - DOD: `gw.dod.com.tr/gw-advertisement/{getVehicleImages,getExpertiseDetail,getAdvertisementVehicle}`
- *    — galeri, boyanan/değişen parçalar, beygir, motor hacmi, resmi şehir içi/dışı tüketim.
+ *    — galeri, boyanan/değişen parçalar, beygir, motor hacmi, resmi şehir içi/dışı tüketim, aracı satan
+ *    bayinin şehri (firmCity) ve çekiş (transmissionTypeDefinition).
  *  - Otomerkezi: aynı model-yıl için tek adres kullanılıyor ve sayfa yalnızca bir aracı gösteriyor;
- *    sayfadaki aracın numarası bizimkiyle aynıysa galeri ve ekspertiz şeması alınır, değilse
+ *    sayfadaki aracın numarası bizimkiyle aynıysa galeri, ekspertiz şeması ve şube konumu alınır, değilse
  *    (başka araca ait sayfa) hiçbir şey yazılmaz.
+ *  - VavaCars (Aralık 2026): `app-vava-dtc-vehicle-tr-prod.vava.cars/vehicledetails/{marka}/{id}` — renk kodu,
+ *    çekiş, motor hacmi. Arama API'sinde bu alanlar yok.
+ *
+ * Plaka, şase/motor numarası, ruhsat numarası ve telefon gibi alanlar bu yanıtlarda bulunsa da okunmaz.
  */
 export interface ExtraDetail {
   images?: string[];
@@ -28,7 +36,31 @@ export interface ExtraDetail {
   engineSize?: number;
   horsepower?: number;
   avgFuelConsumption?: string;
+  /** Aracın bulunduğu il (kaynağın yapılandırılmış alanından; doğrulanmış il adı). */
+  city?: string;
+  /** Şube/bayi konumu, il adıyla birlikte ("Özaltın (DOD bayisi), Kayseri"). */
+  address?: string;
+  /** "Önden Çekiş" | "Arkadan İtiş" | "4x4" (yalnızca kaynak açıkça yazıyorsa). */
+  drivetrain?: string;
 }
+
+/** Kaynakların çekiş yazımını sitedeki sözlüğe çevirir; tanınmayan değer bilinmiyor kalır. */
+export function normalizeDrivetrain(raw?: string | null): string | undefined {
+  const v = (raw || "").trim().toLocaleLowerCase("tr-TR").replace(/\s+/g, " ");
+  if (!v) return undefined;
+  if (v === "fwd" || v === "önden çekiş" || v === "onden cekis") return "Önden Çekiş";
+  if (v === "rwd" || v === "arkadan itiş" || v === "arkadan itis") return "Arkadan İtiş";
+  if (v === "awd" || v === "4wd" || v === "4x4") return "4x4";
+  return undefined;
+}
+
+/** "İSTANBUL MALTEPE MERKEZ" → "İstanbul Maltepe Merkez" */
+const titleCaseTr = (s: string) =>
+  s
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/(^|\s)\p{L}/gu, (c) => c.toLocaleUpperCase("tr-TR"));
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const MAX_IMAGES = 40;
@@ -192,8 +224,16 @@ export function parseDodDetail(imagesData: any, expertise: any, vehicle: any, ti
   const paintChange = expertise ? summarizeParts(parts) : undefined;
   const status = typeof expertise?.vehicleExpertiseStatus === "string" ? expertise.vehicleExpertiseStatus.trim() : "";
   const name = title || [v?.brandName, v?.modelName, v?.modelTypeCode, v?.modelYear].filter(Boolean).join(" ");
+  // Aracı satan bayinin ili. Sayfanın JSON-LD satıcı adresi eskiden hep "İstanbul" yazıyordu (Aralık 2026 örnekleminde
+  // "İstanbul" kayıtlı 30 ilanın 10'unun bayisi başka ildeydi); doğru konum bu alandır.
+  const city = typeof v?.firmCity === "string" ? provinceFromLocation(v.firmCity) : null;
+  const firm = typeof v?.firmCode === "string" ? v.firmCode.trim().replace(/\s+/g, " ") : "";
+  const firmName = firm.length >= 2 && firm.length <= 60 && /\p{L}/u.test(firm) ? firm : "";
 
   return {
+    city: city || undefined,
+    address: city ? (firmName ? `${firmName} (DOD bayisi), ${city}` : `${city} DOD bayisi`) : undefined,
+    drivetrain: normalizeDrivetrain(v?.transmissionTypeDefinition),
     images: images.length ? images : undefined,
     damageParts: parts.length ? parts : undefined,
     paintChange,
@@ -245,12 +285,17 @@ export function parseOtomerkeziDetail(html: string, vehicleId: string): ExtraDet
   }
   const text = u.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const damageRecord = (text.match(/Toplam Hasar Kaydı:\s*([^H]{1,60}?)\s+Hasar Detayı/) || [])[1]?.trim();
+  // Şube konumu ("İSTANBUL MALTEPE MERKEZ", "SİLİVRİ"). Sayfanın "Kasa Tipi" alanı kullanılmaz: sitenin varsayılan değeri,
+  // Kia Sportage gibi SUV'larda da "Sedan" yazıyor.
+  const location = (html.match(/Lokasyon<\/dt>\s*<dd[^>]*>([^<]{2,80})<\/dd>/) || [])[1]?.trim() || "";
+  const city = provinceFromLocation(location);
 
   return {
     images: images.length ? images : undefined,
     damageParts: parts.length ? parts : undefined,
     paintChange: parts.length ? summarizeParts(parts) : undefined,
     ...(damageRecord && !/bilgi yok/i.test(damageRecord) ? { damageFlag: !/yok|0\s*₺?$/i.test(damageRecord) } : {}),
+    ...(city ? { city, address: `${titleCaseTr(location)} (Otomerkezi)` } : {}),
   };
 }
 
@@ -262,11 +307,74 @@ async function fetchOtomerkezi(url: string, externalId?: string): Promise<ExtraD
   return parseOtomerkeziDetail(await res.text(), vehicleId);
 }
 
-export const EXTRA_DETAIL_SOURCES = ["carvak", "dod", "otomerkezi"] as const;
+// ---------------------------------------------------------------------------
+// VAVACARS
+// ---------------------------------------------------------------------------
+
+/** Sitenin kendi Türkçe renk etiketleri (vehicle-specs.color sözlüğü). "OTER" (Diğer) bilinmiyor sayılır. */
+const VAVA_COLORS: Record<string, string> = {
+  BEGE: "Bej",
+  BLCK: "Siyah",
+  BLUE: "Mavi",
+  BRWN: "Kahverengi",
+  CLET: "Bordo",
+  DKBE: "Koyu Mavi",
+  DKGN: "Koyu Yeşil",
+  DKGY: "Koyu Gri",
+  GRAY: "Gri",
+  GREN: "Yeşil",
+  LTBE: "Açık Mavi",
+  LTGN: "Açık Yeşil",
+  LTGY: "Açık Gri",
+  ORGE: "Turuncu",
+  RED: "Kırmızı",
+  WHTE: "Beyaz",
+  YEOW: "Sarı",
+};
+
+/**
+ * VavaCars araç kaydı. Boya/değişen ve tramer, liste verisindekiyle aynı alanlardan aynı biçimde yazılır: kaynak detay
+ * okuyucusuna geçince liste taraması bu alanları artık güncellemiyor (run-scrape listOwnsDamage).
+ */
+export function parseVavaDetail(d: any): ExtraDetail | null {
+  if (!d || typeof d !== "object" || typeof d.id !== "string" || !d.id) return null;
+  const fuel = typeof d.fuelType === "string" ? d.fuelType.trim() : "";
+  const electric = /elektrik/i.test(fuel);
+  const liters = Number(d.engineVolumeLiters);
+  const hp = Number(d.engineHorsePower);
+  // Kapak fotoğrafı ilk sırada kalsın (galeri iç mekân fotoğrafıyla başlayabiliyor).
+  const images = uniq([d.mainImageUrl, ...(Array.isArray(d.images) ? d.images.map((i: any) => i?.url) : [])]);
+  return {
+    images: images.length ? images : undefined,
+    color: VAVA_COLORS[String(d.colorCode || "").trim().toUpperCase()],
+    bodyType: normalizeBodyType(typeof d.bodyType === "string" ? d.bodyType : "") ?? undefined,
+    fuelType: fuel ? normalizeFuelType(fuel) : undefined,
+    transmission: typeof d.transmission === "string" && d.transmission.trim() ? d.transmission.trim() : undefined,
+    engineSize: !electric && liters > 0 && liters < 10 ? liters : undefined,
+    horsepower: hp > 30 && hp < 2000 ? hp : undefined,
+    drivetrain: normalizeDrivetrain(d.driveType),
+    paintChange: vavaPaintChange(d),
+    damageFlag: typeof d.hasTramer === "boolean" ? d.hasTramer : undefined,
+  };
+}
+
+async function fetchVava(url: string): Promise<ExtraDetail | null> {
+  const m = url.match(/\/buy\/cars\/([^/?#]+)\/[^/?#]+\/([0-9a-f-]{36})/i);
+  if (!m) return null;
+  const res = await fetch(`https://app-vava-dtc-vehicle-tr-prod.vava.cars/vehicledetails/${m[1]}/${m[2]}?locale=tr`, {
+    headers: { "User-Agent": UA, Accept: "application/json", Origin: "https://tr.vava.cars", Referer: "https://tr.vava.cars/" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return null;
+  return parseVavaDetail(await res.json());
+}
+
+export const EXTRA_DETAIL_SOURCES = ["carvak", "dod", "otomerkezi", "vavacars"] as const;
 
 export async function fetchExtraDetail(source: string, url: string, externalId?: string, title?: string): Promise<ExtraDetail | null> {
   if (source === "carvak") return fetchCarvak(url, title);
   if (source === "dod") return fetchDod(url, externalId, title);
   if (source === "otomerkezi") return fetchOtomerkezi(url, externalId);
+  if (source === "vavacars") return fetchVava(url);
   return null;
 }

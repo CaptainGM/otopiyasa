@@ -1,5 +1,5 @@
 // EKSİK DETAY TARAMASI: aktif ilanları tarar, hangi bilginin kaç ilanda eksik olduğunu raporlar
-// ve ilan sayfası okunabilen kaynaklarda (Arabam, Otokoç, Otoplus) eksikleri tamamlar.
+// ve ilan detayı okunabilen kaynaklarda (Arabam ve kurumsal kaynaklar) eksikleri tamamlar.
 //   npx tsx scripts/complete-details.ts            → rapor + tamamlama (tüm adaylar)
 //   npx tsx scripts/complete-details.ts 500        → en fazla 500 ilan tamamla
 //   npx tsx scripts/complete-details.ts --rapor    → yalnızca rapor
@@ -14,7 +14,7 @@ process.env.SCRAPE_MIN_INTERVAL_MS = process.env.SCRAPE_MIN_INTERVAL_MS || "1200
 const reportOnly = process.argv.includes("--rapor");
 const limitArg = Number(process.argv.find((a) => /^\d+$/.test(a)));
 const LIMIT = Number.isFinite(limitArg) && limitArg > 0 ? limitArg : Infinity;
-const DETAIL_SOURCES = ["arabam", "otokoc", "otoplus", "carvak", "dod", "otomerkezi"];
+const DETAIL_SOURCES = ["arabam", "otokoc", "otoplus", "carvak", "dod", "otomerkezi", "vavacars"];
 /** Bir kez okunup yine eksik kalan ilan (kaynak o bilgiyi vermiyor) bu süre dolmadan tekrar denenmez. */
 const RETRY_AFTER_DAYS = 14;
 const ARABAM_CONCURRENCY = 2;
@@ -102,9 +102,10 @@ async function main() {
   console.log(
     `\n🔧 Tamamlanacak: ${candidates.length.toLocaleString("tr-TR")} ilan ` +
       `(Arabam ${bySource("arabam").length}, Otokoç ${bySource("otokoc").length}, Otoplus ${bySource("otoplus").length}, ` +
-      `Carvak ${bySource("carvak").length}, DOD ${bySource("dod").length}, Otomerkezi ${bySource("otomerkezi").length}).` +
+      `Carvak ${bySource("carvak").length}, DOD ${bySource("dod").length}, Otomerkezi ${bySource("otomerkezi").length}, ` +
+      `VavaCars ${bySource("vavacars").length}).` +
       `\n   Son ${RETRY_AFTER_DAYS} günde okunup yine eksik kalanlar atlandı (kaynak o bilgiyi vermiyor).` +
-      `\n   VavaCars ve İkinciyeni ilan detayı sunmadığı için envanter senkronuyla güncellenir.\n`
+      `\n   İkinciyeni ilan detayı sunmadığı için envanter senkronuyla güncellenir.\n`
   );
 
   let stopping = false;

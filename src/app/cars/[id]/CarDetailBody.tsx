@@ -28,6 +28,7 @@ import { PriceScaleCard } from "@/components/PriceScaleCard";
 import { ListingQualityBadge } from "@/components/ListingQualityBadge";
 import { listingCompleteness, showsListingQuality } from "@/lib/listing-completeness";
 import { loadPriceScale } from "@/lib/price-scale-data";
+import { evaluateListingsEquipment } from "@/lib/package-equipment";
 import { MarketTempoCard } from "@/components/MarketTempoCard";
 import { carHeadline } from "@/lib/car-headline";
 import { ShareButton } from "@/components/ShareButton";
@@ -104,7 +105,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
   // Tek ölçü: üstteki gösterge, fiyat analizi ve listelerdeki kart aynı adil değere bakar (bkz. lib/market-fair.ts;
   // anlık sonuç kayıttan farklıysa ilanın üstüne yazılır).
   // Fiyat skalası ve ilan sahibi de aynı grupta: ardışık beklemek soğuk sunucuda saniyeleri ekliyordu.
-  const [marketMap, { prediction, fields: fair }, segment, favoriteCount, fuelCost, priceScale, owner, similar] = await Promise.all([
+  const [marketMap, { prediction, fields: fair }, segment, favoriteCount, fuelCost, priceScale, owner, similar, equipment] = await Promise.all([
     getMarketMap([{ brand, model, year, vehicleClass: carDoc.vehicleClass }]),
     liveFairValue(carDoc),
     cached(`segment:${brand}|${model}|${carDoc.vehicleClass || "otomobil"}`, CACHE_TTL.medium, () => loadSegmentPrices(brand, model, carDoc.vehicleClass)),
@@ -124,6 +125,26 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
       );
       return { total: ids.length, cars: await loadCarsInOrder(ids.slice(0, SIMILAR_PAGE_SIZE)) };
     }),
+    // Değerleme raporundaki donanım matrisi: karşılaştırma ekranıyla aynı hesap (aynı paketteki ilanların payı dahil). Gecikirse
+    // rapor yalnızca metin ve kurallarla kendisi hesaplar.
+    Promise.race([
+      evaluateListingsEquipment([
+        {
+          brand,
+          model,
+          year,
+          vehicleClass: carDoc.vehicleClass,
+          title: carDoc.title,
+          description: carDoc.description,
+          features: carDoc.features,
+          sourceSite: carDoc.sourceSite,
+          listingUrl: carDoc.listingUrl,
+        },
+      ])
+        .then((r) => r[0] ?? null)
+        .catch(() => null),
+      new Promise<null>((r) => setTimeout(() => r(null), 800)),
+    ]),
   ]);
   const similarCars = similar.cars;
 
@@ -255,6 +276,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
           paintChange: car.paintChange,
           damageParts: car.damageParts,
           descDamage: car.descDamage,
+          description: car.description,
           features: car.features,
           fair: fair?.["market.fair"] ?? null,
           fairN: fair?.["market.fairN"] ?? null,
@@ -616,6 +638,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
               fairValue={fair?.["market.fair"] ?? null}
               fairN={fair?.["market.fairN"] ?? null}
               checklist={checklist}
+              equipmentCategories={equipment}
               comparables={similarCars.slice(0, 12).map((c) => ({
                 _id: c._id,
                 title: c.title,
@@ -644,6 +667,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
             damageParts={car.damageParts}
             descDamage={car.descDamage}
             sourceSite={car.sourceSite}
+            description={car.description}
           />
           <BuyerChecklistCard items={checklist} />
           {placed(columns.left)}

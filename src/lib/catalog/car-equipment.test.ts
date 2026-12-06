@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { evaluateCarEquipment } from "./car-equipment";
+import { evaluateCarEquipment, featureStatusInText, textEquipmentStatuses, type PackageEquipmentStats } from "./car-equipment";
 
 describe("car-equipment comprehensive test suite (100+ tests)", () => {
   // Helper to extract a feature present status
@@ -217,7 +217,8 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
     expect(hasFeature(car, "comfort", "seatCooling")).toBe(false);
     expect(hasFeature(car, "multimedia", "carplayAndroidAuto")).toBe(false);
     expect(hasFeature(car, "comfort", "digitalCockpit")).toBe(false);
-    expect(hasFeature(car, "safety", "absEsp")).toBe(true);
+    // 2009'da paket kuralının "ABS/ESP" kaydı ESP sayılmaz.
+    expect(hasFeature(car, "safety", "absEsp")).toBe(false);
   });
 
   it("Ford Focus Trend X (base) excludes sunroof, digital climate, digital cockpit", () => {
@@ -728,14 +729,14 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
   // ==========================================
   // 21. TESLA & TOGG (Unified EV Standard)
   // ==========================================
-  it("Tesla Model Y standard hardware features Autopilot, 360 camera suite, heated seats, glass roof", () => {
-    const car = { brand: "Tesla", model: "Model Y", year: 2023, title: "Tesla Model Y Long Range 2023" };
-    expect(hasFeature(car, "exterior", "camera360")).toBe(true);
-    expect(hasFeature(car, "exterior", "sunroof")).toBe(true);
-    expect(hasFeature(car, "comfort", "seatHeating")).toBe(true);
-    expect(hasFeature(car, "safety", "adaptiveCruise")).toBe(true);
-    expect(hasFeature(car, "safety", "laneAssist")).toBe(true);
-    expect(hasFeature(car, "exterior", "electricTailgate")).toBe(true);
+  it("Tesla Model Y: başlıktan donanım uydurulmaz, ilanda yazanlar okunur", () => {
+    const bare = { brand: "Tesla", model: "Model Y", year: 2023, title: "Tesla Model Y Long Range 2023" };
+    expect(hasFeature(bare, "exterior", "camera360")).toBe(false);
+    const described = { ...bare, description: "Autopilot, ısıtmalı ön koltuklar, panoramik cam tavan, elektrikli bagaj kapağı." };
+    expect(hasFeature(described, "safety", "adaptiveCruise")).toBe(true);
+    expect(hasFeature(described, "comfort", "seatHeating")).toBe(true);
+    expect(hasFeature(described, "exterior", "sunroof")).toBe(true);
+    expect(hasFeature(described, "exterior", "electricTailgate")).toBe(true);
   });
 
   it("Togg T10X V1 has digital end-to-end screen, LED headlights, keyless start", () => {
@@ -1004,7 +1005,8 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
   // 26. REAL USER COMPARISON & HISTORICAL FLEET VERIFICATION
   // ==========================================
   describe("Real Fleet Comparison Cases", () => {
-    it("Mercedes-Benz GLC Coupe 43 AMG (2024) has standard AMG Performance equipment", () => {
+    it("Mercedes-Benz GLC Coupe 43 AMG: başlıktaki km ve güç sayısı lüks donanım uydurmaz", () => {
+      // Eski motor "43 AMG" ve "26.500 KM"yi yüksek performans/yönetici segmenti sayıp 12 donanımı kesin "Var" yazıyordu.
       const car = {
         brand: "Mercedes-Benz",
         model: "GLC Coupe",
@@ -1012,18 +1014,12 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
         title: "Galeriden Mercedes - Benz GLC Coupe 43 AMG 2024 Model İstanbul 26.500 KM Siyah",
         description: "",
       };
-      expect(hasFeature(car, "multimedia", "navigation")).toBe(true);
-      expect(hasFeature(car, "multimedia", "premiumAudio")).toBe(true);
-      expect(hasFeature(car, "multimedia", "wirelessCharging")).toBe(true);
-      expect(hasFeature(car, "exterior", "camera360")).toBe(true);
-      expect(hasFeature(car, "exterior", "sunroof")).toBe(true);
-      expect(hasFeature(car, "comfort", "leatherSeats")).toBe(true);
-      expect(hasFeature(car, "comfort", "electricSeats")).toBe(true);
-      expect(hasFeature(car, "comfort", "seatHeating")).toBe(true);
-      expect(hasFeature(car, "exterior", "electricTailgate")).toBe(true);
-      expect(hasFeature(car, "comfort", "digitalCockpit")).toBe(true);
-      expect(hasFeature(car, "safety", "laneAssist")).toBe(true);
-      expect(hasFeature(car, "safety", "emergencyBrake")).toBe(true);
+      const items = evaluateCarEquipment(car).flatMap((c) => c.items);
+      // Metin boş: hiçbir hücre kesin (ilan) olamaz; görünenler AMG paket kuralının tahminidir.
+      expect(items.some((i) => i.source === "ilan")).toBe(false);
+      expect(items.filter((i) => i.status !== "bilinmiyor").every((i) => i.source === "kural")).toBe(true);
+      // Deri koltuk AMG paket kuralında yok; eski motor bunu başlıktaki sayılardan "yönetici segmenti" sayıp ekliyordu.
+      expect(hasFeature(car, "comfort", "leatherSeats")).toBe(false);
     });
 
     it("Mercedes-Benz EQS 580 Heritage Edition (2023) has standard flagship luxury", () => {
@@ -1062,7 +1058,7 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
       expect(hasFeature(car, "comfort", "seatCooling")).toBe(false);
     });
 
-    it("Audi Q3 35 TFSI Advanced (2024) has wireless charging and active safety; lacks optional B&O audio", () => {
+    it("Audi Q3 35 TFSI Advanced (2024) has active safety from its package; lacks optional B&O audio", () => {
       const car = {
         brand: "Audi",
         model: "Q3",
@@ -1070,14 +1066,11 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
         title: "Galeriden Audi Q3 35 TFSI Advanced 2024 Model Malatya 47.000 KM Siyah",
         description: "",
       };
-      expect(hasFeature(car, "multimedia", "wirelessCharging")).toBe(true);
       expect(hasFeature(car, "multimedia", "touchScreen")).toBe(true);
       expect(hasFeature(car, "comfort", "digitalCockpit")).toBe(true);
       expect(hasFeature(car, "multimedia", "carplayAndroidAuto")).toBe(true);
       expect(hasFeature(car, "exterior", "rearCamera")).toBe(true);
       expect(hasFeature(car, "exterior", "ledMatrixHeadlights")).toBe(true);
-      expect(hasFeature(car, "safety", "laneAssist")).toBe(true);
-      expect(hasFeature(car, "safety", "emergencyBrake")).toBe(true);
       expect(hasFeature(car, "multimedia", "premiumAudio")).toBe(false);
     });
 
@@ -1097,7 +1090,7 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
       expect(hasFeature(car, "safety", "laneAssist")).toBe(true);
     });
 
-    it("Ford Tourneo Connect GLX (2009) has ABS/Airbags; strictly blocks modern luxury/ADAS features", () => {
+    it("Ford Tourneo Connect GLX (2009): eski paket kaydı ESP/6 hava yastığı sayılmaz; modern donanım yok", () => {
       const car = {
         brand: "Ford",
         model: "Tourneo Connect",
@@ -1105,8 +1098,8 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
         title: "Sahibinden Ford Tourneo Connect 1.8 TDCI GLX 2009 Model Van 304.000 KM Kahverengi",
         description: "",
       };
-      expect(hasFeature(car, "safety", "absEsp")).toBe(true);
-      expect(hasFeature(car, "safety", "airbags")).toBe(true);
+      expect(hasFeature(car, "safety", "absEsp")).toBe(false);
+      expect(hasFeature(car, "safety", "airbags")).toBe(false);
       expect(hasFeature(car, "exterior", "camera360")).toBe(false);
       expect(hasFeature(car, "multimedia", "touchScreen")).toBe(false);
       expect(hasFeature(car, "comfort", "seatCooling")).toBe(false);
@@ -1121,12 +1114,12 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
       expect(hasFeature(megane, "exterior", "camera360")).toBe(false);
 
       const palio = { brand: "Fiat", model: "Palio", year: 2004, title: "Fiat Palio 1.2 EL 2004" };
-      expect(hasFeature(palio, "safety", "airbags")).toBe(true);
+      expect(hasFeature(palio, "safety", "airbags")).toBe(false);
       expect(hasFeature(palio, "multimedia", "touchScreen")).toBe(false);
 
       const corolla = { brand: "Toyota", model: "Corolla", year: 2006, title: "Corolla 1.6 Sol 2006" };
       expect(hasFeature(corolla, "comfort", "digitalClimate")).toBe(true);
-      expect(hasFeature(corolla, "safety", "absEsp")).toBe(true);
+      expect(hasFeature(corolla, "safety", "absEsp")).toBe(false);
 
       const octavia = { brand: "Skoda", model: "Octavia", year: 2014, title: "Octavia 1.6 TDI Optimal 2014" };
       expect(hasFeature(octavia, "safety", "absEsp")).toBe(true);
@@ -1146,37 +1139,61 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
   // 10. DONANIM DURUMU (var / yok / bilinmiyor)
   // ==========================================
   describe("donanım durumu (var / yok / bilinmiyor)", () => {
-    function itemOf(car: Parameters<typeof evaluateCarEquipment>[0], categoryId: string, name: string) {
-      const cat = evaluateCarEquipment(car).find((c) => c.id === categoryId);
-      const item = cat?.items.find((i) => i.name === name);
-      if (!item) throw new Error(`${name} bulunamadı`);
+    function itemOf(car: Parameters<typeof evaluateCarEquipment>[0], categoryId: string, id: string, stats?: PackageEquipmentStats | null) {
+      const cat = evaluateCarEquipment(car, stats).find((c) => c.id === categoryId);
+      const item = cat?.items.find((i) => i.id === id);
+      if (!item) throw new Error(`${id} bulunamadı`);
       return item;
     }
 
     it("ilan metninde hiç geçmeyen donanım 'bilinmiyor' olur, 'yok' sayılmaz", () => {
       const car = { brand: "Dacia", model: "Duster", year: 2023, title: "Dacia Duster 1.0 TCe 2023", description: "Temiz araç, 1 el." };
-      const seat = itemOf(car, "comfort", "Koltuk Isıtma (Ön/Arka)");
+      const seat = itemOf(car, "comfort", "seatHeating");
       expect(seat.present).toBe(false);
       expect(seat.status).toBe("bilinmiyor");
+      expect(seat.source).toBeUndefined();
     });
 
-    it("ilan metninde açıkça geçen donanım 'var' olur", () => {
+    it("ilan metninde açıkça geçen donanım kesin 'var' olur (dayanak: ilan)", () => {
       const car = { brand: "Dacia", model: "Duster", year: 2023, title: "Dacia Duster 1.0 TCe 2023", description: "Koltuk ısıtma mevcut." };
-      const seat = itemOf(car, "comfort", "Koltuk Isıtma (Ön/Arka)");
+      const seat = itemOf(car, "comfort", "seatHeating");
       expect(seat.present).toBe(true);
       expect(seat.status).toBe("var");
+      expect(seat.source).toBe("ilan");
     });
 
-    it("dönem kuralı: 2022 öncesi lüks olmayan markada koltuk ısıtma ilan metninde geçse bile 'yok' kalır", () => {
-      const car = { brand: "Toyota", model: "Corolla", year: 2015, title: "Toyota Corolla 1.6 Dream", description: "Koltuk ısıtma mevcut." };
-      const seat = itemOf(car, "comfort", "Koltuk Isıtma (Ön/Arka)");
-      expect(seat.status).toBe("yok");
+    it("ilanın kendi beyanı dönem ve paket kuralını ezer (sonradan takılan multimedya gibi)", () => {
+      const carplay2013 = { brand: "Renault", model: "Clio", year: 2013, title: "Clio 1.5 dCi", description: "Android multimedya, Apple CarPlay mevcut." };
+      expect(itemOf(carplay2013, "multimedia", "carplayAndroidAuto")).toMatchObject({ status: "var", source: "ilan" });
+      // Egea Easy paket kuralı dokunmatik ekranı "yok" sayar; satıcı yazdıysa ilan kazanır.
+      const egea = { brand: "Fiat", model: "Egea", year: 2019, title: "Fiat Egea 1.4 Fire Easy", description: "Sonradan dokunmatik ekran taktırıldı." };
+      expect(itemOf(egea, "multimedia", "touchScreen")).toMatchObject({ status: "var", source: "ilan" });
     });
 
     it("virgül ya da nokta sonrasındaki 'yok' komşu donanımı yok saymaz", () => {
       const car = { brand: "Dacia", model: "Duster", year: 2023, title: "Dacia Duster 1.0 TCe 2023", description: "Koltuk ısıtma var, sunroof yok." };
-      const seat = itemOf(car, "comfort", "Koltuk Isıtma (Ön/Arka)");
-      expect(seat.status).toBe("var");
+      expect(itemOf(car, "comfort", "seatHeating").status).toBe("var");
+      expect(itemOf(car, "exterior", "sunroof")).toMatchObject({ status: "yok", source: "ilan" });
+    });
+
+    it("kural sonucu tahmindir: dayanağı 'kural' olarak işaretlenir", () => {
+      const egea = { brand: "Fiat", model: "Egea", year: 2019, title: "Fiat Egea 1.4 Fire Easy", description: "" };
+      expect(itemOf(egea, "multimedia", "touchScreen")).toMatchObject({ status: "yok", source: "kural" });
+      const old = { brand: "Renault", model: "Clio", year: 2012, title: "Clio 1.2", description: "" };
+      expect(itemOf(old, "multimedia", "carplayAndroidAuto")).toMatchObject({ status: "yok", source: "kural" });
+    });
+
+    it("mevzuat: 2016 ve sonrası binek otomobilde ESP ve lastik basınç uyarısı tahmini 'var'; hafif ticaride uygulanmaz", () => {
+      const sedan = { brand: "Fiat", model: "Linea", year: 2016, title: "Linea 1.3 Multijet", description: "" };
+      expect(itemOf(sedan, "safety", "absEsp")).toMatchObject({ status: "var", source: "kural" });
+      expect(itemOf(sedan, "safety", "tirePressure")).toMatchObject({ status: "var", source: "kural" });
+      const van = { brand: "Fiat", model: "Doblo", year: 2018, title: "Doblo Cargo 1.3", description: "", vehicleClass: "minivan-panelvan" };
+      expect(itemOf(van, "safety", "tirePressure").status).toBe("bilinmiyor");
+    });
+
+    it("eski araçta paket kuralının 'ABS/ESP' kaydı ESP sayılmaz (2012 öncesi ESP çoğu pakette opsiyoneldi)", () => {
+      const car = { brand: "Ford", model: "Tourneo Connect", year: 2009, title: "Ford Tourneo Connect 1.8 TDCI GLX", description: "" };
+      expect(itemOf(car, "safety", "absEsp").status).toBe("bilinmiyor");
     });
 
     it("her donanım öğesi geçerli bir durum taşır ve present ile tutarlıdır", () => {
@@ -1187,6 +1204,113 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
           expect(item.present).toBe(item.status === "var");
         }
       }
+    });
+  });
+
+  describe("paket payı (aynı paketteki ilanlar)", () => {
+    const egea = {
+      brand: "Fiat",
+      model: "Egea",
+      year: 2019,
+      title: "Hatasız Egea",
+      description: "Bakımları yapıldı.",
+      sourceSite: "arabam",
+      listingUrl: "https://www.arabam.com/ilan/galeriden-satilik-fiat-egea-1-4-fire-easy/hatasiz-egea/1",
+    };
+    const item = (stats: PackageEquipmentStats | null, id: string, car: Parameters<typeof evaluateCarEquipment>[0] = egea) =>
+      evaluateCarEquipment(car, stats)
+        .flatMap((c) => c.items)
+        .find((i) => i.id === id)!;
+
+    it("aynı paketteki ilanların en az %40'ı yazıyorsa '~Var' (dayanak paket, pay ve ilan sayısıyla)", () => {
+      const stats: PackageEquipmentStats = { count: 10, features: { bluetooth: [6, 0] } };
+      expect(item(stats, "bluetooth")).toMatchObject({ status: "var", source: "paket", packageShare: 0.6, packageCount: 10 });
+    });
+
+    it("pay düşükse ya da paket 5 ilandan azsa paket payı kullanılmaz", () => {
+      expect(item({ count: 10, features: { bluetooth: [3, 0] } }, "bluetooth").source).not.toBe("paket");
+      expect(item({ count: 4, features: { bluetooth: [4, 0] } }, "bluetooth").source).not.toBe("paket");
+    });
+
+    it("ilanın kendi beyanı paket payının önündedir", () => {
+      const car = { ...egea, description: "Bluetooth yok." };
+      expect(item({ count: 10, features: { bluetooth: [9, 0] } }, "bluetooth", car)).toMatchObject({ status: "yok", source: "ilan" });
+    });
+
+    it("paket kuralı 'yok' dese de aynı paketteki ilanların %15'i (en az 3) yazıyorsa kural uygulanmaz", () => {
+      // Egea Easy kuralı dokunmatik ekranı yok sayar.
+      expect(item(null, "touchScreen")).toMatchObject({ status: "yok", source: "kural" });
+      expect(item({ count: 20, features: { touchScreen: [4, 0] } }, "touchScreen").status).toBe("bilinmiyor");
+    });
+  });
+
+  describe("paket adı kaynağın yapılandırılmış adresinden okunur", () => {
+    it("açıklamadaki 'Lounge' kelimesi Easy paketli ilana Lounge donanımı yazdırmaz", () => {
+      const car = {
+        brand: "Fiat",
+        model: "Egea",
+        year: 2019,
+        title: "Egea",
+        description: "Lounge paketinden daha iyi bakılmış araç.",
+        sourceSite: "arabam",
+        listingUrl: "https://www.arabam.com/ilan/sahibinden-satilik-fiat-egea-1-4-fire-easy/temiz/2",
+      };
+      const items = evaluateCarEquipment(car).flatMap((c) => c.items);
+      expect(items.find((i) => i.id === "touchScreen")).toMatchObject({ status: "yok", source: "kural" });
+      expect(items.find((i) => i.id === "digitalCockpit")?.status).not.toBe("var");
+    });
+  });
+
+  describe("metin desenleri: benzer ama farklı donanımlar karışmaz", () => {
+    const st = (text: string) => textEquipmentStatuses(text);
+
+    it("ısıtmalı ayna/direksiyon koltuk ısıtma sayılmaz", () => {
+      expect(st("ısıtmalı yan aynalar").seatHeating).toBeUndefined();
+      expect(st("ısıtmalı direksiyon").seatHeating).toBeUndefined();
+      expect(st("ısıtmalı direksiyon").heatedSteering).toBe("var");
+      expect(st("ön koltuklar ısıtmalı").seatHeating).toBe("var");
+    });
+
+    it("spor koltuk elektrikli koltuk, suni deri deri koltuk sayılmaz", () => {
+      expect(st("spor koltuklar").electricSeats).toBeUndefined();
+      expect(st("suni deri koltuk").leatherSeats).toBeUndefined();
+      expect(st("deri koltuk döşeme").leatherSeats).toBe("var");
+    });
+
+    it("ABS tek başına ESP değildir; ESP'nin marka adları tanınır", () => {
+      expect(st("ABS fren sistemi").absEsp).toBeUndefined();
+      expect(st("ESP mevcut").absEsp).toBe("var");
+      expect(st("DSC denge kontrol").absEsp).toBe("var");
+    });
+
+    it("geri görüş aynası kamera, GPS takip cihazı navigasyon, 'ses sistemi' premium ses sayılmaz", () => {
+      expect(st("elektrokromik geri görüş aynası").rearCamera).toBeUndefined();
+      expect(st("geri görüş kamerası").rearCamera).toBe("var");
+      expect(st("araçta GPS takip cihazı var").navigation).toBeUndefined();
+      expect(st("ses sistemi temiz").premiumAudio).toBeUndefined();
+      expect(st("Harman Kardon ses sistemi").premiumAudio).toBe("var");
+    });
+
+    it("bi-xenon LED far, start-stop sistemi anahtarsız çalıştırma, ışık paketi ambiyans sayılmaz", () => {
+      expect(st("bi-xenon farlar").ledMatrixHeadlights).toBeUndefined();
+      expect(st("start-stop sistemi").keylessGo).toBeUndefined();
+      expect(st("start stop düğmesi").keylessGo).toBe("var");
+      expect(st("ışık paketi").ambientLighting).toBeUndefined();
+    });
+
+    it("Türkçe harfsiz yazım da tanınır", () => {
+      expect(st("KOR NOKTA UYARI").blindSpot).toBe("var");
+      expect(st("SERIT TAKIP").laneAssist).toBe("var");
+    });
+
+    it("hasar/tramer 'yok'ları donanım olumsuzluğu sayılmaz; kısa olumsuzluk sayılır", () => {
+      expect(st("Hasar kaydı yoktur. Cam tavan mevcut.").sunroof).toBe("var");
+      expect(st("cam tavan yoktur").sunroof).toBe("yok");
+    });
+
+    it("featureStatusInText bilinmeyeni 'bilinmiyor' döner", () => {
+      const def = { id: "x", name: "x", positive: [/cam\s*tavan/] };
+      expect(featureStatusInText("temiz araç", def)).toBe("bilinmiyor");
     });
   });
 });

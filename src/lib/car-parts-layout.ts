@@ -3,7 +3,22 @@
  * bölge geometrisi ve etiketlerin yeri. Bileşenden ayrı tutulur ki yerleşim kuralları (etiket aralığı, ok ucu) test edilebilsin.
  */
 
-export type PartState = "orijinal" | "boyali" | "degisen";
+export type PartState = "orijinal" | "lokal" | "boyali" | "degisen";
+
+/** Şemada işaretlenmiş (orijinal olmayan) parça; tahmin API'sine bu biçimde gider (bkz. predict-form-input.ts). */
+export interface MarkedPart {
+  id: string;
+  state: Exclude<PartState, "orijinal">;
+}
+
+/** Durum döngüsü, hafiften ağıra: Orijinal → Lokal boyalı → Boyalı → Değişen → Orijinal. */
+export function nextPartState(state: PartState): PartState {
+  return state === "orijinal" ? "lokal" : state === "lokal" ? "boyali" : state === "boyali" ? "degisen" : "orijinal";
+}
+
+export function markedParts(parts: CarPart[]): MarkedPart[] {
+  return parts.filter((p): p is CarPart & MarkedPart => p.state !== "orijinal").map((p) => ({ id: p.id, state: p.state }));
+}
 
 export interface CarPart {
   id: string;

@@ -1,28 +1,43 @@
 /**
- * Doğrulanmış Araç Donanım Matrisi ve Kural Motoru
+ * KARŞILAŞTIRMA DONANIM MATRİSİ
  *
- * Satıcıların ilan açıklamalarına hatalı/şablon donanım yazmasını önlemek için;
- * - Dönem/Yıl kısıtlamaları (Era feasibility rules)
- * - Segment/Kasa kısıtlamaları (Gatekeeper rules)
- * - Resmi Donanım Paketleri Broşür Kuralları (Volkswagen Trendline vs Highline, Egea Easy vs Lounge, Chery Luxury vs Excellence vb.)
- * - Bounded Negation Filtreleri ("...hariç", "...yok", "...bulunmamaktadır" - hasar kaydı ile karışmaz!)
- * - Fabrika standart baz donanım kuralları (Porsche Macan Turbo, Mercedes EQS, BMW M Sport vb.)
- * birlikte işletilir.
+ * Her hücrenin bir dayanağı vardır ve ekranda dayanağına göre gösterilir:
+ *  - "ilan": ilanın kendi metninde (başlık + açıklama) açıkça yazıyor ya da açıkça "yok" deniyor. Kesin; düz renk.
+ *  - "paket": ilanda yazmıyor ama AYNI paketteki (kaynağın model adresi + model yılı ±1) ilanların en az %40'ı yazıyor
+ *    (bkz. package-equipment.ts). Ölçülmüş paydır; "~" ile ve yüzdesiyle gösterilir.
+ *  - "kural": paket adı kuralı (trim-packages.ts), dönem ya da mevzuat kuralı. Doğrulanmamış tahmindir; "~" ile gösterilir.
+ *  - yoksa "bilinmiyor" (istemci AI tahminini, paket + yıl başına tek cevap olarak, "~" ile ekleyebilir).
+ *
+ * 6 Ara 2026 ölçümü (52.004 yayındaki ilan, scratch/equip-measure2.ts; metin başvurusu bu dosyadaki desenler): eski motorda
+ * hücrelerin %27,8'i kaynaksız kurallardan DÜZ "Var", %19,2'si düz "Yok" alıyordu; satıcının "var" yazdığı 6.578 hücrede tablo
+ * "Yok" diyordu (dönem/paket kuralı metni eziyordu); metni açık hücrelerde kuralın kararı %5,7 ters düşüyordu. "5\s*\d" gibi
+ * desenler başlıktaki "150.000 KM"yi yakalayıp BMW 1 Serisi'ni yönetici segmenti sayıyor, deri koltuk "Var" yazıyordu; paket adı
+ * açıklamada geçen herhangi bir kelimeden ("life", "business", "style") seçiliyordu. Yeni motorda: çelişki 0, ters düşme %2,1
+ * (kural %3,3, paket payı %0,03), kural sonucu tahmin olarak işaretli. Ayrıntılı ilan testi (açıklamasında ≥8 donanım yazan
+ * 10.132 ilan, ilanın kendisi paketten çıkarılarak; scratch/equip-detail-test.ts): paket payı ≥ %40 olan "~Var" hücrelerinde ilan
+ * da yazıyor %75,7 (≥ %50: %78,6; ≥ %30: %71,9); kural "~Yok" hücrelerinde ilan yazmıyor %94,6. Standart güvenlik donanımı (ESP,
+ * ISOFIX) ayrıntılı ilanlarda bile %20-25 yazıldığından bu oranlar alt sınırdır.
  */
 
 import { matchTrimPackage } from "./trim-packages";
+import { listingVariantKey } from "@/lib/listing-variant";
 
 /**
- * "var": ilan metninde ya da paket/fabrika standardında geçiyor. "yok": kesin olarak yok (paket dışı, dönemde imkânsız ya da
- * satıcı açıkça yazmış). "bilinmiyor": ilan metninde hiç geçmiyor; bu "yok" demek değildir, ayrı gösterilir.
+ * "var": donanım var. "yok": donanım yok. "bilinmiyor": hiçbir dayanak yok; bu "yok" demek değildir, ayrı gösterilir.
  */
 export type EquipmentStatus = "var" | "yok" | "bilinmiyor";
+export type EquipmentSource = "ilan" | "paket" | "kural";
 
 export interface EquipmentItem {
   id: string;
   name: string;
   present: boolean;
   status: EquipmentStatus;
+  /** Durumun dayanağı; "bilinmiyor"da yok. */
+  source?: EquipmentSource;
+  /** Aynı paketteki ilan sayısı ve bu donanımı yazanların payı (0-1); paket istatistiği varsa. */
+  packageCount?: number;
+  packageShare?: number;
 }
 
 export interface EquipmentCategory {
@@ -38,6 +53,8 @@ export interface EvaluatedCarInfo {
   year?: number;
   vehicleClass?: string;
   description?: string;
+  sourceSite?: string;
+  listingUrl?: string;
   features?: {
     fuelType?: string;
     bodyType?: string;
@@ -45,492 +62,235 @@ export interface EvaluatedCarInfo {
   };
 }
 
-/**
- * Dönem ve Segment Bariyerleri (Negatif Kurallar)
- * Bir aracın üretim yılı veya segmenti bu teknolojinin var olmasına imkan tanımıyorsa,
- * ilanın açıklamasında geçse dahi KESİNLİKLE "Yok (false)" olarak işaretlenir.
- */
-function isFeatureFeasible(featureId: string, car: EvaluatedCarInfo): boolean {
-  const year = car.year || 2020;
-  const brand = (car.brand || "").toLowerCase();
-  const model = (car.model || "").toLowerCase();
-  const vClass = (car.vehicleClass || car.features?.bodyType || "").toLowerCase();
-  const hay = `${brand} ${model} ${vClass}`;
-
-  const isLuxuryBrand = /porsche|mercedes|bmw|audi|volvo|lexus|land rover|range rover|maserati|jaguar|tesla/i.test(brand);
-  const isCommercialVan = /tourneo|connect|courier|doblo|fiorino|caddy|partner|berlingo|kangoo|transporter|vito|custom|ducato|boxer|jumper/i.test(hay);
-  const isBudgetEconomy = /symbol|clio 2|clio 3|albea|palio|linea|sandero|logan|taliant|accent era|getz/i.test(hay);
-
-  switch (featureId) {
-    case "camera360":
-      if (year < 2013) return false;
-      if (isCommercialVan && year < 2024) return false;
-      if (isBudgetEconomy) return false;
-      if (year < 2018 && !isLuxuryBrand && !/tiggo|omoda/i.test(hay)) return false;
-      return true;
-
-    case "seatCooling":
-      if (isCommercialVan || isBudgetEconomy) return false;
-      if (!isLuxuryBrand && !/tiggo.*excellence|laurin|l&k|tucson|sportage prestige/i.test(hay) && year < 2022) return false;
-      return true;
-
-    case "carplayAndroidAuto":
-      if (year < 2015) return false;
-      return true;
-
-    case "digitalCockpit":
-      if (year < 2014) return false;
-      if (isCommercialVan && year < 2022) return false;
-      if (isBudgetEconomy && year < 2022) return false;
-      if (year < 2017 && !isLuxuryBrand && !/passat|golf/i.test(hay)) return false;
-      return true;
-
-    case "laneAssist":
-    case "blindSpot":
-    case "emergencyBrake":
-      if (year < 2012) return false;
-      if (isCommercialVan && year < 2020) return false;
-      if (isBudgetEconomy && year < 2021) return false;
-      return true;
-
-    case "adaptiveCruise":
-      if (year < 2012) return false;
-      if (isCommercialVan && year < 2021) return false;
-      if (isBudgetEconomy && year < 2022) return false;
-      if (year < 2017 && !isLuxuryBrand && !/tiggo|omoda/i.test(hay)) return false;
-      return true;
-
-    case "wirelessCharging":
-      if (year < 2016) return false;
-      return true;
-
-    case "ledMatrixHeadlights":
-      if (year < 2014) return false;
-      if (isCommercialVan && year < 2023) return false;
-      if (isBudgetEconomy && year < 2024) return false;
-      return true;
-
-    case "electricTailgate":
-      if (year < 2010) return false;
-      if (isCommercialVan) return false;
-      if (isBudgetEconomy) return false;
-      return true;
-
-    case "heatedSteering":
-      if (year < 2010) return false;
-      if (isCommercialVan && year < 2023) return false;
-      if (isBudgetEconomy) return false;
-      return true;
-
-    default:
-      return true;
-  }
+/** Aynı paketteki ilanların donanım istatistiği: ilan sayısı ve donanım başına [yazan, "yok" diyen] ilan sayısı. */
+export interface PackageEquipmentStats {
+  count: number;
+  features: Record<string, [number, number]>;
 }
 
+/** Paket payı bu kadar ilandan azsa kullanılmaz. */
+export const PACKAGE_MIN_COUNT = 5;
+/**
+ * Aynı paketteki ilanların en az bu payı yazıyorsa hücre "~Var" olur. %40-50 arası payda ilanın da yazma oranı ~%71 (alt sınır);
+ * bu hücreler aksi hâlde AI'nın kanıtsız tahminine kalıyordu.
+ */
+export const PACKAGE_PRESENT_SHARE = 0.4;
+/** Paket kuralı bir donanımı "yok" sayıyor ama aynı paketteki ilanların bu kadarı (ve en az 3'ü) "var" yazıyorsa kural uygulanmaz. */
+const PACKAGE_CONTRADICT_SHARE = 0.15;
+
+/**
+ * Metni karşılaştırma için sadeleştirir: küçük harf, Türkçe harfler ASCII'ye ("ı"→"i", "ş"→"s"...). Satıcılar aynı kelimeyi iki
+ * biçimde de yazıyor ("kör nokta" / "kor nokta"); desenler sade biçimle yazılır.
+ */
 export function normalizeEquipmentText(text: string): string {
   return text
-    .replace(/İ/g, "i")
-    .replace(/I/g, "i")
+    .toLocaleLowerCase("tr-TR")
     .replace(/ı/g, "i")
-    .toLowerCase();
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ş/g, "s")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
 }
 
 /**
- * Açıklamadan özellik ararken KESİNLİKLE SINIRLI (bounded) olumsuzluk kontrolü
- * ÖNEMLİ: Hasar, tramer, boya, değişen ve kaza disclaimers'ları ("HASAR KAYDI : YOKTUR")
- * temizlenir, böylece donanım var/yok kontrolü ile hasar raporu ASLA birbirine karışmaz.
+ * Hasar/tramer/boya cümlelerindeki "yok"lar donanım olumsuzluğuyla karışmasın diye silinir ("HASAR KAYDI: YOKTUR" → donanım değil).
  */
 function cleanDescriptionForEquipment(text: string): string {
-  return normalizeEquipmentText(
-    text
-      .replace(
-        /(?:hasar|tramer|boya|değişen|degisen|hata|kusur|kaza|lokal|şasi|podye|direk)(?:\s+(?:kaydı|kaydi|durumu|bilgisi))?\s*[:=-]?\s*(?:yoktur|yok|bulunmamaktadır|bulunmuyor|0\s*tl)/gi,
-        " "
-      )
-      .replace(/hata\s*kusur(?:\s+\S+)?\s*(?:yoktur|yok)/gi, " ")
-      .replace(/çizik(?:\s+dahi)?\s*(?:yoktur|yok)/gi, " ")
-  );
+  return normalizeEquipmentText(text)
+    .replace(
+      /(?:hasar|tramer|boya|degisen|hata|kusur|kaza|lokal|sasi|podye|direk|cizik|gocuk|cukur)(?:\s+(?:kaydi|durumu|bilgisi|dahi))?\s*[:=-]?\s*(?:yoktur|yok|bulunmamaktadir|bulunmuyor|0\s*tl)/g,
+      " "
+    )
+    .replace(/hata\s*kusur(?:\s+\S+)?\s*(?:yoktur|yok)/g, " ");
 }
 
-function featureStatusInText(text: string, positivePatterns: RegExp[], negativePatterns: RegExp[]): EquipmentStatus {
-  const cleaned = cleanDescriptionForEquipment(text);
+/** Kısa olumsuzluk: donanım adından sonra en çok 3 kelime içinde "yok/hariç/bulunmuyor/değil". */
+const NEGATION_TAIL = String.raw`(?:\s+[^\s,.;!?]+){0,3}?\s+(?:yok|yoktur|haric|bulunmuyor|bulunmamaktadir|mevcut\s+degil|degildir|olmayan)\b`;
 
-  // Olumsuz bir ifade var mı? (Sadece kelimenin hemen yakınındaki olumsuzluk arar)
-  if (negativePatterns.some((neg) => neg.test(cleaned))) return "yok";
-
-  // Olumlu bir eşleşme var mı?
-  if (positivePatterns.some((pos) => pos.test(cleaned))) return "var";
-
-  // İlan metninde hiç geçmiyorsa bu bilgi yoktur; donanımın olmadığı anlamına gelmez.
-  return "bilinmiyor";
-}
-
-/**
- * Fabrika Çıkışı Standart Donanım Belirleme (Resmi Katalog Standartları)
- * Ultra lüks veya modern amiral gemisi araçlarda (Porsche Macan Turbo, Mercedes EQS, BMW M Sport vb.)
- * satıcı tek kelime açıklama yazmamış olsa dahi fabrikasyon standart gelen temel özellikleri doğrular.
- */
-function isStandardFactoryEquipment(featureId: string, car: EvaluatedCarInfo): boolean {
-  const brand = (car.brand || "").toLowerCase();
-  const model = (car.model || "").toLowerCase();
-  const title = (car.title || "").toLowerCase();
-  const year = car.year || 2020;
-  const hay = `${brand} ${model} ${title}`;
-
-  const isCommercialVan =
-    /tourneo|connect|courier|custom|transit|doblo|fiorino|caddy|transporter|crafter|boxer|ducato|combo|vivaro|partner|berlingo/i.test(hay);
-
-  // 1. ABS & ESP: 2004 sonrası tüm binek araçlarda temel fren güvenliği standardı
-  if (featureId === "absEsp") return year >= 2004;
-
-  // 2. ISOFIX: 2012 sonrası tüm binek araçlarda çocuk koltuğu standardı
-  if (featureId === "isofix") return year >= 2012;
-
-  // 3. Lastik Basınç Uyarı Sistemi (TPMS): 2014 sonrası standart
-  if (featureId === "tirePressure") return year >= 2014;
-
-  // 4. Hava Yastığı (Airbag): 2010 sonrası bineklerde temel 6 hava yastığı
-  if (featureId === "airbags") return !isCommercialVan && year >= 2010;
-
-  // 5. Yokuş Kalkış Desteği: 2018 sonrası binek araçlarda
-  if (featureId === "hillHolder") return !isCommercialVan && year >= 2018;
-
-  // 6. TESLA & TOGG (Paket ayrımı olmayan, yekpare donanım ve sensör mimarisine sahip araçlar)
-  if (/tesla|togg/i.test(hay)) {
-    switch (featureId) {
-      case "laneAssist":
-      case "blindSpot":
-      case "emergencyBrake":
-      case "adaptiveCruise":
-      case "seatHeating":
-      case "electricSeats":
-      case "electricTailgate":
-      case "camera360":
-      case "sunroof":
-      case "wirelessCharging":
-      case "navigation":
-      case "touchScreen":
-      case "keylessGo":
-      case "digitalClimate":
-      case "digitalCockpit":
-      case "foldingMirrors":
-      case "rainSensor":
-      case "ledMatrixHeadlights":
-      case "ambientLighting":
-        return true;
-      default:
-        break;
-    }
-  }
-
-  // 7. ULTRA LÜKS VE YÜKSEK PERFORMANS SERİLERİ (Mercedes-AMG 43/53/63, Porsche Turbo/GTS, BMW M/M-Performance, Audi S/RS, Maserati vb.)
-  const isHighPerformanceOrUltraLuxury =
-    /(?:amg\s*(?:43|53|63|65)|(?:43|53|63|65)\s*amg|glc.*(?:43|63)|gle.*(?:53|63)|c\s*63|e\s*63|s\s*63|s\s*class|s\s*serisi|s\s*350|s\s*400|s\s*500|eqs|eqe|maybach)/i.test(hay) ||
-    /(?:porsche.*(?:turbo|gts|taycan|panamera)|macan.*turbo|cayenne.*(?:turbo|gts)|911)/i.test(hay) ||
-    /(?:m135i|m235i|m340i|m440i|m550i|m850i|\bm[23458]\b|x[356]\s*m)/i.test(hay) ||
-    /(?:audi.*(?:rs[3-7]|rs\s*q[38]|s[3-8]|e-tron\s*gt))/i.test(hay) ||
-    /(?:maserati|bentley|ferrari|rolls\s*royce|aston\s*martin)/i.test(hay);
-
-  if (isHighPerformanceOrUltraLuxury) {
-    switch (featureId) {
-      case "navigation":          // Fabrikasyon MBUX / PCM / BMW Pro / MMI Navigasyon
-      case "premiumAudio":        // Burmester, BOSE, Harman Kardon, Bang & Olufsen
-      case "camera360":           // 360 Çevre Görüş Kamerası
-      case "digitalCockpit":      // Dijital Gösterge / Hayalet Ekran
-      case "electricSeats":       // Hafızalı Elektrikli Koltuklar
-      case "seatHeating":         // Ön Koltuk Isıtma
-      case "electricTailgate":    // Elektrikli / Easy-Pack Bagaj
-      case "ledMatrixHeadlights": // Matrix LED / Digital Light / PDLS+
-      case "ambientLighting":     // İç Ambiyans Aydınlatma
-      case "touchScreen":
-      case "bluetooth":
-      case "keylessGo":
-      case "digitalClimate":
-      case "foldingMirrors":
-      case "rainSensor":
-      case "blindSpot":
-        return true;
-      case "wirelessCharging":
-        return year >= 2020;
-      case "sunroof":
-        // Üstü açılır roadster hariç fabrika standardı
-        return !/cabrio|cabriolet|roadster|spider|spyder/i.test(hay);
-      default:
-        break;
-    }
-  }
-
-  // 8. DAHİLİ NAVİGASYON: 2020+ modern dijital kokpit işletim sistemine sahip Alman Premium binek araçlar
-  // (BMW Live Cockpit Plus/Pro, Mercedes MBUX, Audi MMI Navigation Plus, Volvo Google Built-in)
-  if (featureId === "navigation") {
-    if (year >= 2020 && /bmw/i.test(brand) && /(?:1\s*serisi|2\s*serisi|3\s*serisi|4\s*serisi|5\s*serisi|7\s*serisi|x[1-7]|i[3457x])/i.test(hay)) {
-      return true;
-    }
-    if (year >= 2021 && /mercedes/i.test(brand) && /(?:c\s*serisi|c\s*\d|e\s*serisi|e\s*\d|s\s*serisi|s\s*\d|glc|gle|gls|cla|gla|glb|eq[a-z])/i.test(hay)) {
-      return true;
-    }
-    if (year >= 2021 && /volvo/i.test(brand)) {
-      return true;
-    }
-  }
-
-  // 9. KABLOSUZ ŞARJ: 2022+ yeni nesil C/GLC Mercedes, 2022+ Audi Advanced/S line, 2021+ Volvo
-  if (featureId === "wirelessCharging") {
-    if (year >= 2022 && /mercedes/i.test(brand) && /(?:c\s*serisi|c\s*200|glc|e\s*serisi|eq[a-z])/i.test(hay)) {
-      return true;
-    }
-    if (year >= 2022 && /audi/i.test(brand) && /(?:q3|a3|a4|a6)/i.test(hay)) {
-      return true;
-    }
-  }
-
-  // 10. EXECUTIVE & LUXURY SEGMENT BAZ FABRİKA STANDARDI (Segment E / F / Full-Size Luxury)
-  // Mercedes E/S/CLS/GLE/GLS, BMW 5/6/7/8/X5/X6/X7, Audi A6/A7/A8/Q7/Q8, Porsche, Range Rover, Maserati
-  const isExecutiveOrLuxurySegment =
-    /(?:mercedes|benz)/i.test(brand) && /(?:e\s*serisi|e\s*\d|s\s*serisi|s\s*\d|cls|gle|gls|maybach|eqs|eqe)/i.test(hay) ||
-    /bmw/i.test(brand) && /(?:5\s*serisi|5\s*\d|6\s*serisi|7\s*serisi|8\s*serisi|x[567]|i[57x])/i.test(hay) ||
-    /audi/i.test(brand) && /(?:a[678]|q[78]|e-tron)/i.test(hay) ||
-    /porsche|maserati|bentley|rolls\s*royce/i.test(brand) ||
-    /(?:range\s*rover|land\s*rover)/i.test(brand) && /(?:vogue|autobiography|sport|velar|defender)/i.test(hay) ||
-    /volvo/i.test(brand) && /(?:s90|xc90)/i.test(hay);
-
-  if (isExecutiveOrLuxurySegment) {
-    switch (featureId) {
-      case "digitalClimate":   // Çift / Üç bölgeli otomatik iklimlendirme
-      case "rainSensor":       // Otomatik yağmur ve far sensörü
-      case "parkingSensors":   // Ön ve arka park sensörleri
-      case "foldingMirrors":   // Elektrikli ısıtmalı katlanır yan aynalar
-      case "leatherSeats":     // Deri koltuk döşemesi
-      case "electricSeats":    // Elektrikli hafızalı koltuklar
-      case "touchScreen":
-      case "bluetooth":
-        return true;
-      case "sunroof":
-        // Üstü açılır roadster/cabrio değilse cam tavan / sunroof standart
-        return !/cabrio|cabriolet|roadster|spider|spyder/i.test(hay);
-      case "navigation":
-        return year >= 2012;
-      case "rearCamera":
-        return year >= 2016;
-      case "digitalCockpit":
-      case "carplayAndroidAuto":
-      case "ledMatrixHeadlights":
-        return year >= 2018;
-      default:
-        break;
-    }
-  }
-
-  // 11. DOĞRULANMIŞ AKTİF SÜRÜŞ GÜVENLİĞİ (2024+ Yeni Nesil Lüks Binek Serileri)
-  // 2024+ Audi (Audi pre sense front & active lane assist), 2023+ Mercedes (Active Brake & Lane Keeping)
-  if (featureId === "emergencyBrake" || featureId === "laneAssist") {
-    if (year >= 2024 && /audi/i.test(brand) && /(?:q[2-8]|a[3-8]|e-tron)/i.test(hay)) {
-      return true;
-    }
-    if (year >= 2023 && /mercedes/i.test(brand) && /(?:c\s*serisi|c\s*\d|e\s*serisi|e\s*\d|s\s*serisi|s\s*\d|glc|gle|eq[a-z])/i.test(hay)) {
-      return true;
-    }
-    if (year >= 2023 && /bmw/i.test(brand) && /(?:3\s*serisi|5\s*serisi|7\s*serisi|x[3-7]|i[457x])/i.test(hay)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-/**
- * Donanım Özellikleri Sözlüğü ve Doğrulama Kuralları
- * (Negatif kurallarda kesinlikle açgözlü .* yoktur; 1-3 kelimelik lokal olumsuzluk arar!)
- */
 interface FeatureDefinition {
   id: string;
   name: string;
+  /** Donanımı açıkça anlatan ifadeler (sade metinde). */
   positive: RegExp[];
-  negative: RegExp[];
+  /** Ek olumsuz ifadeler; ayrıca her olumlu ifadenin hemen ardından gelen kısa olumsuzluk aranır. */
+  negative?: RegExp[];
+}
+
+function negationOf(re: RegExp): RegExp {
+  return new RegExp(`(?:${re.source})${NEGATION_TAIL}`);
+}
+
+/** İlan metninde açıkça var / yok; hiç geçmiyorsa bilinmiyor. */
+export function featureStatusInText(text: string, def: FeatureDefinition): EquipmentStatus {
+  const cleaned = cleanDescriptionForEquipment(text);
+  if (def.positive.some((re) => negationOf(re).test(cleaned)) || def.negative?.some((re) => re.test(cleaned))) return "yok";
+  if (def.positive.some((re) => re.test(cleaned))) return "var";
+  return "bilinmiyor";
 }
 
 const SAFETY_FEATURES: FeatureDefinition[] = [
   {
     id: "absEsp",
-    name: "ABS & ESP (Elektronik Denge)",
-    positive: [/\b(abs|esp|asr|edl|ebd|stabilite)\b/i, /denge kontrol/i],
-    negative: [/\b(?:abs|esp)\s*(?:yok|hariç|bulunm)/i],
+    name: "ESP (Elektronik Denge Kontrolü)",
+    // Yalnız ABS, ESP demek değildir; elektronik denge kontrolünün marka adları da sayılır (DSC, VDC, VSC, VSA).
+    positive: [/\b(?:esp|esc|dsc|vdc|vsc|vsa)\b/, /elektronik\s*denge/, /(?:denge|stabilite)\s*kontrol/],
   },
   {
     id: "hillHolder",
     name: "Yokuş Kalkış Desteği",
-    positive: [/yokuş kalkış/i, /hill holder/i, /hill assist/i, /auto hold/i],
-    negative: [/yokuş kalkış(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/yokus(?:ta)?\s*kalkis/, /hill\s*(?:holder|hold|start|assist)/],
   },
   {
     id: "laneAssist",
-    name: "Şerit Takip Sistemi",
-    positive: [
-      /şerit\s*(?:takip|koruma|asistan|ihlal|uyarı|destek|ortala)/i,
-      /lane\s*(?:assist|keeping|departure|centering)/i,
-      /şeritte\s*kalma/i,
-    ],
-    negative: [/şerit takip(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    name: "Şerit Takip / Uyarı Sistemi",
+    positive: [/serit\s*(?:takip|koruma|asist|ihlal|uyar|destek|ortala|tutma)/, /lane\s*(?:assist|keeping|keep|departure|centering)/, /seritte\s*kalma/],
   },
   {
     id: "blindSpot",
     name: "Kör Nokta Uyarı Sistemi",
-    positive: [
-      /kör\s*nokta/i,
-      /blind\s*spot/i,
-      /side\s*assist/i,
-      /lane\s*change\s*assist/i,
-      /\bblis\b/i,
-    ],
-    negative: [/kör nokta(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/kor\s*nokta/, /blind\s*spot/, /side\s*assist/, /\b(?:blis|bsm|bsd)\b/],
   },
   {
     id: "emergencyBrake",
     name: "Çarpışma Önleme & Acil Fren",
     positive: [
-      /çarpışma\s*(?:önle|uyarı|ikaz|asistan)/i,
-      /front\s*assist/i,
-      /acil\s*fren/i,
-      /pre-safe/i,
-      /acil\s*durum.*asistanı/i,
-      /yaya\s*koruma/i,
-      /active\s*brake\s*assist/i,
-      /warn\s*and\s*brake/i,
-      /\bcity\s*safety\b/i,
-      /pre-collision/i,
+      /carpisma\s*(?:onle|uyar|ikaz|asist)/,
+      /on\s*carpisma/,
+      /acil\s*(?:durum\s*)?fren/,
+      /otomatik\s*(?:acil\s*)?fren(?:leme)?\b/,
+      /front\s*assist/,
+      /city\s*safety/,
+      /active\s*brake\s*assist/,
+      /pre-?safe\s*brake/,
+      /pre-?collision/,
+      /\b(?:aeb|fcw)\b/,
     ],
-    negative: [/çarpışma(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
   },
   {
     id: "adaptiveCruise",
     name: "Adaptif Hız Sabitleyici (ACC)",
     positive: [
-      /adaptif\s*(?:hız|cruise)/i,
-      /\bacc\b/i,
-      /\bdistronic(?:plus)?\b/i,
-      /otonom\s*sürüş/i,
-      /mesafe\s*takip/i,
-      /\binnodrive\b/i,
-      /\btravel\s*assist\b/i,
-      /\bpilot\s*assist\b/i,
-      /\bautopilot\b/i,
+      /adaptif\s*(?:hiz|cruise|seyir)/,
+      /\bacc\b/,
+      /distronic/,
+      /mesafe\s*(?:takip|ayarli|koruma)/,
+      /innodrive/,
+      /travel\s*assist/,
+      /pilot\s*assist/,
+      /autopilot/,
+      /(?:smart|radar)\s*cruise/,
+      /radarli\s*hiz/,
     ],
-    negative: [/\b(?:acc|distronic|adaptif)\s*(?:yok|hariç)/i],
   },
   {
     id: "airbags",
     name: "Hava Yastığı (En Az 6 Airbag)",
-    positive: [/\b(6|8|10|12)\s*(hava yastığı|airbag)/i, /perde hava yastık/i, /yan hava yastık/i, /çoklu airbag/i],
-    negative: [/airbag(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/\b(?:6|7|8|9|10|12)\s*(?:adet\s*)?(?:hava\s*yastig|airbag)/, /(?:perde|yan|diz)\s*(?:hava\s*yastig|airbag)/],
   },
   {
     id: "isofix",
     name: "ISOFIX Çocuk Koltuğu",
-    positive: [/isofix/i, /çocuk koltuğu sabitleme/i],
-    negative: [/isofix(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/isofix/, /i-size/, /cocuk\s*koltugu\s*sabitleme/],
   },
   {
     id: "tirePressure",
     name: "Lastik Basınç Uyarı Sistemi",
-    positive: [/lastik basınç/i, /tpms/i, /tire pressure/i, /lastik arıza/i],
-    negative: [/lastik basınç(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/lastik\s*(?:hava\s*)?basinc/, /\btpms\b/, /tire\s*pressure/],
   },
 ];
 
 const COMFORT_FEATURES: FeatureDefinition[] = [
   {
     id: "seatHeating",
-    name: "Koltuk Isıtma (Ön/Arka)",
+    name: "Koltuk Isıtma",
+    // "Isıtmalı" tek başına sayılmaz: ısıtmalı ayna, ısıtmalı direksiyon, ısıtmalı cam başka donanımlardır.
     positive: [
-      /koltuk.*[iı]s[iı]tma/i,
-      /[iı]s[iı]tmal[iı].*koltuk/i,
-      /seat\s*heating/i,
-      /[iı]s[iı]tmal[iı]\s*ön\s*koltuk/i,
-      /ön\s*koltuk\s*[iı]s[iı]tma/i,
-      /(?:ön|arka|4|dört)\s*koltuk(?:lar)?(?:da)?\s*[iı]s[iı]tma/i,
-      /\bkoltuk\s*[iı]s[iı]t/i,
-      /\b[iı]s[iı]tmal[iı]\b/i,
+      /koltuk\S*\s+(?:[^\s,.;!?]+\s+){0,2}?isit(?:ma|ici|mali)/,
+      /isitmali\s+(?:[^\s,.;!?]+\s+){0,1}?koltuk/,
+      /seat\s*heat/,
+      /heated\s*seat/,
+      /\bk\.\s*isitma/,
     ],
-    negative: [/(?:koltuk\s*[iı]s[iı]tma|[iı]s[iı]tmal[iı]\s*koltuk)(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç|bulunm)/i],
   },
   {
     id: "seatCooling",
     name: "Koltuk Soğutma / Havalandırma",
     positive: [
-      /koltuk.*soğutma/i,
-      /soğutmal[iı].*koltuk/i,
-      /koltuk.*havaland[iı]rma/i,
-      /havaland[iı]rmal[iı].*koltuk/i,
-      /seat\s*ventilation/i,
-      /\bkoltuk\s*soğut/i,
+      /koltuk\S*\s+(?:[^\s,.;!?]+\s+){0,2}?(?:sogutma|havalandirma|serinletme)/,
+      /(?:sogutmali|havalandirmali|serinletmeli)\s+(?:[^\s,.;!?]+\s+){0,1}?koltuk/,
+      /seat\s*ventilat/,
+      /ventilated\s*seat/,
     ],
-    negative: [/(?:koltuk\s*soğutma|soğutmal[iı]\s*koltuk)(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç|bulunm)/i],
   },
   {
     id: "electricSeats",
-    name: "Elektrikli & Hafızalı Koltuklar",
-    positive: [/haf[iı]zal[iı]\s*koltuk/i, /elektrikli koltuk/i, /memory seat/i, /elektrikli.*haf[iı]zal[iı]/i, /spor koltuk/i],
-    negative: [/(?:elektrikli|haf[iı]zal[iı])\s*koltuk(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    name: "Elektrikli / Hafızalı Koltuk",
+    // "Spor koltuk" elektrikli koltuk değildir.
+    positive: [
+      /elektrikli\s+(?:[^\s,.;!?]+\s+){0,2}?koltuk/,
+      /hafizali\s+(?:[^\s,.;!?]+\s+){0,1}?koltuk/,
+      /koltuk\S*\s+hafiza/,
+      /memory\s*seat/,
+      /power\s*seat/,
+      /\bh\.\s*koltuk/,
+    ],
   },
   {
     id: "leatherSeats",
     name: "Deri Koltuk Döşeme",
-    positive: [/deri koltuk/i, /deri döşeme/i, /leather/i, /alcantara/i, /nappa/i, /artico/i],
-    negative: [/deri koltuk(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i, /kumaş döşeme/i],
+    // Suni deri / deri görünümlü / yarı deri gerçek deri değildir.
+    positive: [/(?<!suni\s)(?<!yari\s)(?<!yapay\s)\bderi\s+(?:[^\s,.;!?]+\s+){0,1}?(?:koltuk|doseme)(?!\s*gorunum)/, /\bnappa\b/, /\bleather\b(?!ette)/, /\b(?:vienna|dakota|merino|valcona)\s*deri/],
+    negative: [/kumas\s*(?:koltuk|doseme)/],
   },
   {
     id: "digitalClimate",
-    name: "Çok Bölgeli Dijital Klima",
-    positive: [/dijital klima/i, /çift bölge/i, /dört bölge/i, /climatronic/i, /thermotronic/i, /otomatik klima/i],
-    negative: [/dijital klima(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i, /manuel klima/i],
+    name: "Otomatik (Dijital) Klima",
+    positive: [/dijital\s*klima/, /otomatik\s*klima/, /(?:cift|iki|uc|dort|2|3|4)\s*bolge\S*\s+(?:[^\s,.;!?]+\s+){0,1}?klima/, /climatronic/, /thermotronic/],
+    negative: [/manuel\s*klima/],
   },
   {
     id: "keylessGo",
     name: "Anahtarsız Giriş & Çalıştırma",
+    // "Start-stop sistemi" motorun kendiliğinden durmasıdır, anahtarsız çalıştırma değildir; tuş/düğme ile birlikte sayılır.
     positive: [
-      /anahtars[iı]z/i,
-      /keyless/i,
-      /start.*stop tuş/i,
-      /start-stop düğme/i,
-      /eller serbest giriş/i,
-      /comfort access/i,
-      /\bkessy\b/i,
+      /anahtarsiz/,
+      /keyless/,
+      /\bkessy\b/,
+      /comfort\s*access/,
+      /smart\s*key/,
+      /akilli\s*anahtar/,
+      /start[\s/-]*stop\s*(?:tus|dugme|buton)/,
+      /push\s*(?:start|button)/,
+      /motor\s*calistirma\s*(?:tus|dugme)/,
     ],
-    negative: [/anahtars[iı]z(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
   },
   {
     id: "digitalCockpit",
-    name: "Hayalet Gösterge (Dijital Kokpit)",
+    name: "Dijital Gösterge (Hayalet Ekran)",
     positive: [
-      /hayalet\s*(?:ekran|gösterge|kadran|panel)/i,
-      /\bhayalet\b/i,
-      /dijital\s*(?:gösterge|kokpit|kadran|panel)/i,
-      /virtual\s*cockpit/i,
-      /hyperscreen/i,
-      /live\s*cockpit/i,
-      /kavisli\s*ekran/i,
-      /\bopenr\b/i,
-      /i-cockpit/i,
+      // Satıcılar dijital göstergeyi çoğu zaman tek kelimeyle yazıyor ("CAM TAVAN + HAYALET + NBT").
+      /\bhayalet\b(?!\s*gibi)/,
+      /dijital\s*(?:gosterge|kokpit|kadran|panel)/,
+      /(?:virtual|digital|live)\s*cockpit/,
+      /sanal\s*kokpit/,
+      /active\s*info\s*display/,
+      /\bi-?cockpit\b/,
+      /\bmbux\b/,
     ],
-    negative: [/(?:hayalet|dijital\s*gösterge)(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
   },
   {
     id: "heatedSteering",
     name: "Isıtmalı Direksiyon",
-    positive: [/[iı]s[iı]tmal[iı]\s*direksiyon/i, /direksiyon\s*[iı]s[iı]tma/i, /heated steering/i],
-    negative: [/direksiyon\s*[iı]s[iı]tma(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/isitmali\s*direksiyon/, /direksiyon\s+(?:[^\s,.;!?]+\s+){0,1}?isit/, /heated\s*steering/, /\bi\.\s*direksiyon/],
   },
   {
     id: "ambientLighting",
     name: "İç Ambiyans Aydınlatma",
-    positive: [
-      /ambiyans|ambiance/i,
-      /ortam\s*ayd[iı]nlatma/i,
-      /ambient lighting/i,
-      /\b(?:10|30|64)\s*renk\b/i,
-      /iç\s*[iı]ş[iı]k\s*paketi|[iı]ş[iı]k\s*paketi?/i,
-    ],
-    negative: [/ambiyans(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    // VW "ışık paketi" otomatik far/yağmur sensörüdür, ambiyans değildir; yalnız "iç ışık paketi" sayılır.
+    positive: [/ambiyans|ambiance|ambient/, /ortam\s*aydinlatma/, /ic\s*(?:ortam\s*)?isik\s*paket/, /\b(?:30|64|256)\s*renk/],
   },
 ];
 
@@ -539,89 +299,70 @@ const EXTERIOR_FEATURES: FeatureDefinition[] = [
     id: "camera360",
     name: "360° Çevre Görüş Kamerası",
     positive: [
-      /(?:360|360°|360')\s*(?:derece)?\s*(?:kamera|görüş|view)/i,
-      /çevre\s*(?:görüş|kamera)/i,
-      /surround\s*view/i,
-      /kuş\s*bak[iı]ş[iı]\s*kamera/i,
-      /area\s*view/i,
-      /aktif\s*park.*çevre\s*görüş/i,
-      /\b(?:4|dört)\s*kamera\b/i,
-      /around\s*view/i,
+      /360\s*(?:°|derece|')?\s*(?:kamera|gorus|view|cevre)/,
+      /cevre\s*(?:gorus|kamera)/,
+      /surround\s*view/,
+      /kus\s*bakisi/,
+      /(?:area|around|top)\s*view/,
+      /\b(?:4|dort)\s*kamera/,
+      /bird'?s?\s*eye/,
     ],
-    negative: [/(?:360|çevre\s*görüş)(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
   },
   {
     id: "rearCamera",
     name: "Geri Görüş Kamerası",
-    positive: [/geri görüş/i, /rear camera/i, /park\s*kameras[iı]/i, /arka kamera/i],
-    negative: [/geri görüş(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    // "Geri görüş" tek başına iç dikiz aynası da olabilir; kamera ile birlikte sayılır.
+    positive: [/geri\s*(?:gorus|vites)\s*kamera/, /park\s*kamera/, /arka\s*(?:park\s*)?kamera/, /rear\s*(?:view\s*)?camera/, /geri\s*kamera/],
   },
   {
     id: "parkingSensors",
-    name: "Ön & Arka Park Sensörü",
-    positive: [/park sensör/i, /ön.*arka park/i, /parktronik/i, /parktronic/i, /park pilot/i, /aktif park/i],
-    negative: [/park sensör(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    name: "Park Sensörü",
+    positive: [/park\s*sensor/, /parktron/, /park\s*pilot/, /park\s*distance/, /\bpdc\b/, /on\s*(?:ve\s*)?arka\s*sensor/, /(?:aktif|otomatik)\s*park/, /park\s*asist/, /park\s*assist/],
   },
   {
     id: "sunroof",
-    name: "Panoramik Cam Tavan / Sunroof",
+    name: "Cam Tavan / Sunroof",
     positive: [
-      /pan[ao]r[ao]m[ia]k(?:\s+[^\s,.;!?]+){0,3}\s*tavan/i,
-      /pan[ao]r[ao]m[ia]k(?:\s+cam|\s+a[çc][iı]l[iı]r|\s+sunroof)?/i,
-      /cam\s*tavan|camtavan/i,
-      /sunroof/i,
-      /panoroma/i,
-      /a[çc][iı]l[iı]r\s*tavan/i,
-    ],
-    negative: [
-      /(?:cam\s*tavan|sunroof|pan[ao]r[ao]m[ia]k)(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç|bulunm)/i,
-      /(?:hariç|olmayan)\s*:\s*(?:cam\s*tavan|sunroof)/i,
+      /cam\s*tavan|camtavan/,
+      /sun\s*roof/,
+      /sunroof/,
+      /acilir\s*tavan/,
+      /pan[ao]r[ao]m(?:ik|a)\b/,
+      /sky\s*pack/,
+      /touch\s*roof/,
+      /moonroof/,
     ],
   },
   {
     id: "ledMatrixHeadlights",
-    name: "LED / Matrix LED Farlar",
-    positive: [
-      /matrix\s*led|led\s*matrix/i,
-      /digital\s*light/i,
-      /multibeam/i,
-      /laser\s*light/i,
-      /iq\.?\s*light/i,
-      /led\s*far/i,
-      /bi-xenon/i,
-      /dynamic\s*far/i,
-      /\bpdls\+?\b/i,
-      /\bintellilux\b/i,
-      /\bpure\s*vision\b/i,
-    ],
-    negative: [/(?:matrix|led\s*far)(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i, /halojen far/i],
+    name: "LED Farlar",
+    // Bi-xenon LED değildir.
+    positive: [/led\s*(?:on\s*)?far/, /full\s*led/, /(?:matrix\s*led|led\s*matrix)/, /multibeam/, /digital\s*light/, /laser\s*light/, /iq\.?\s*light/, /\bpdls\b/, /intellilux/, /\bbi-?led\b/],
+    negative: [/halojen\s*far/],
   },
   {
     id: "electricTailgate",
-    name: "Elektrikli / Eller Serbest Bagaj",
+    name: "Elektrikli Bagaj Kapağı",
     positive: [
-      /elektrikli\s*bagaj/i,
-      /otomatik\s*bagaj/i,
-      /eller\s*serbest\s*bagaj/i,
-      /ayak(?:la|\s+ile)\s*(?:a[çc][iı]lan|açma)/i,
-      /power\s*tailgate/i,
-      /easy\s*open/i,
-      /vakumlu\s*bagaj/i,
-      /smart\s*tailgate/i,
+      /elektrikli\s*bagaj/,
+      /otomatik\s*bagaj/,
+      /eller\s*serbest\s*bagaj/,
+      /ayak(?:la|\s*ile)\s*(?:acilan|acma)/,
+      /power\s*tailgate/,
+      /vakumlu\s*bagaj/,
+      /easy\s*open/,
+      /(?:smart|akilli)\s*(?:tailgate|bagaj)/,
     ],
-    negative: [/elektrikli bagaj(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
   },
   {
     id: "foldingMirrors",
     name: "Elektrikli Katlanır Yan Aynalar",
-    positive: [/katlanır ayna/i, /otomatik katlanan ayna/i, /elektrikli katlanır/i],
-    negative: [/katlanır ayna(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/katlan(?:ir|an|abilir)\s*(?:yan\s*)?ayna/, /ayna\S*\s+(?:otomatik\s*|elektrikli\s*)?katlan/],
   },
   {
     id: "rainSensor",
     name: "Yağmur & Far Sensörü",
-    positive: [/yağmur sensör/i, /far sensör/i, /otomatik yanan far/i, /[iı]ş[iı]k sensör/i],
-    negative: [/yağmur sensör(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/yagmur\s*sensor/, /far\s*sensor/, /isik\s*sensor/, /otomatik\s*(?:yanan\s*)?farlar?\b/, /(?:rain|light)\s*sensor/],
   },
 ];
 
@@ -629,135 +370,161 @@ const MULTIMEDIA_FEATURES: FeatureDefinition[] = [
   {
     id: "carplayAndroidAuto",
     name: "Apple CarPlay & Android Auto",
-    positive: [
-      /carplay/i,
-      /android\s*auto/i,
-      /akıllı\s*telefon\s*entegrasyon/i,
-      /mirrorlink/i,
-      /smartlink/i,
-      /app-?connect/i,
-      /full\s*-?\s*link/i,
-    ],
-    negative: [/(?:carplay|android\s*auto)(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/car\s*play/, /android\s*auto/, /smart\s*link/, /full\s*link/, /app-?connect/, /mirror\s*link/, /akilli\s*telefon\s*(?:entegrasyon|yansit|baglanti)/],
   },
   {
     id: "wirelessCharging",
-    name: "Kablosuz Şarj (Wireless Charge)",
-    positive: [/kablosuz\s*şarj/i, /wireless\s*charg/i, /kablosuz\s*telefon\s*şarj/i, /indüksiyon\s*şarj/i],
-    negative: [/kablosuz şarj(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    name: "Kablosuz Şarj",
+    positive: [/kablosuz\s*(?:telefon\s*)?sarj/, /wireless\s*charg/, /(?:induksiyon|enduktif|qi)\s*sarj/],
   },
   {
     id: "touchScreen",
     name: "Dokunmatik Multimedya Ekranı",
-    positive: [
-      /dokunmatik ekran/i,
-      /multimedya ekran/i,
-      /touchscreen/i,
-      /büyük ekran/i,
-      /merkezi ekran/i,
-      /hyperscreen/i,
-      /tablet ekran/i,
-      /yolcu ekranı/i,
-    ],
-    negative: [/dokunmatik\s*ekran(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/dokunmatik\s+(?:[^\s,.;!?]+\s+){0,1}?ekran/, /touch\s*screen/, /multimedya\s*ekran/, /tablet\s*ekran/, /\d{1,2}(?:[.,]\d)?\s*(?:inc|inch|")\s*(?:dokunmatik|multimedya)/],
   },
   {
     id: "navigation",
     name: "Dahili Navigasyon Sistemi",
-    positive: [/navigasyon/i, /harita sistemi/i, /gps/i, /mbux navigasyon/i, /pcm/i],
-    negative: [/navigasyon(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    // Tek başına "GPS" araç takip cihazı da olabilir (filo araçları); sayılmaz.
+    positive: [/navigasyon/, /navigation/, /harita\s*sistemi/, /gps\s*navig/, /comand\s*online/],
   },
   {
     id: "bluetooth",
     name: "Bluetooth & Eller Serbest",
-    positive: [/bluetooth/i, /eller serbest konuşma/i, /handsfree/i, /telefon bağlantı/i],
-    negative: [/bluetooth(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
+    positive: [/bluetoo?th/, /blutooth/, /eller\s*serbest\s*(?:konusma|telefon)/, /hands\s*free/, /handsfree/],
   },
   {
     id: "premiumAudio",
     name: "Premium Ses Sistemi",
+    // Yalnız ses sistemi marka adları; "ses sistemi" tek başına her araçta vardır.
     positive: [
-      /burmester/i,
-      /harman\s*\/?\s*kardon/i,
-      /\bbose\b/i,
-      /bang\s*&\s*olufsen/i,
-      /\bb&o\b/i,
-      /meridian/i,
-      /focal/i,
-      /\bjbl\b/i,
-      /dynaudio/i,
-      /\bcanton\b/i,
-      /bowers\s*(?:&|ve)?\s*wilkins/i,
-      /\bb&w\b/i,
-      /ses sistemi/i,
-      /elektronik spor ses/i,
+      /burmester/,
+      /harman\s*\/?\s*kardon/,
+      /\bbose\b/,
+      /bang\s*(?:&|and|ve)\s*olufsen/,
+      /\bb\s*&\s*o\b/,
+      /meridian/,
+      /\bfocal\b/,
+      /\bjbl\b/,
+      /dynaudio/,
+      /\bcanton\b/,
+      /bowers\s*(?:&|ve|and)?\s*wilkins/,
+      /\bb\s*&\s*w\b/,
+      /\bkrell\b/,
+      /beats\s*audio/,
+      /mark\s*levinson/,
+      /premium\s*ses\s*sistemi/,
     ],
-    negative: [/ses sistemi(?:\s+[^\s,.;!?]+){0,3}\s+(?:yok|hariç)/i],
   },
 ];
 
-/**
- * Belirli bir araç için 4 ana kategoride donanım matrisini doğrular ve üretir.
- */
-export function evaluateCarEquipment(car: EvaluatedCarInfo): EquipmentCategory[] {
-  const text = `${car.title || ""} ${car.description || ""}`.trim();
-  const trimRules = matchTrimPackage({
-    brand: car.brand,
-    model: car.model,
-    title: car.title,
-    description: car.description,
-    year: car.year,
-  });
+export const EQUIPMENT_DEFINITIONS: ReadonlyArray<{ category: EquipmentCategory["id"]; title: string; features: FeatureDefinition[] }> = [
+  { category: "safety", title: "Güvenlik & Sürüş Destek", features: SAFETY_FEATURES },
+  { category: "comfort", title: "İç Mekan & Konfor", features: COMFORT_FEATURES },
+  { category: "exterior", title: "Dış Donanım & Görüş", features: EXTERIOR_FEATURES },
+  { category: "multimedia", title: "Multimedya & Teknoloji", features: MULTIMEDIA_FEATURES },
+];
 
-  function evaluateList(definitions: FeatureDefinition[]): EquipmentItem[] {
-    const item = (def: FeatureDefinition, status: EquipmentStatus): EquipmentItem => ({
+/** Tüm donanım tanımları (paket istatistiği bu sırayla sayar). */
+export const ALL_EQUIPMENT_FEATURES: ReadonlyArray<FeatureDefinition> = EQUIPMENT_DEFINITIONS.flatMap((c) => c.features);
+
+/** İlan metnindeki açık beyanlar: donanım kimliği → var/yok (bilinmeyenler yok). Paket istatistiği de bunu sayar. */
+export function textEquipmentStatuses(text: string): Record<string, "var" | "yok"> {
+  const out: Record<string, "var" | "yok"> = {};
+  for (const def of ALL_EQUIPMENT_FEATURES) {
+    const st = featureStatusInText(text, def);
+    if (st !== "bilinmiyor") out[def.id] = st;
+  }
+  return out;
+}
+
+const COMMERCIAL_VAN_RE = /tourneo|connect|courier|custom|transit|doblo|fiorino|caddy|transporter|crafter|boxer|ducato|combo|vivaro|partner|berlingo|kangoo|jumper|master|trafic|movano|sprinter|vito|proace|expert|jumpy|nv200|nv300|daily|h-?1|starex/i;
+
+/**
+ * Dönem kuralı: fabrikada henüz sunulmayan donanım ("~Yok", tahmin). Yalnızca tarihi kesin olanlar: CarPlay/Android Auto ilk kez
+ * 2014 sonunda ve 2015 modellerinde çıktı; kablosuz (Qi) şarj 2013 öncesi otomobilde yoktu; tam dijital gösterge 2012 öncesi
+ * yaygın değildi. Eski motordaki segment/marka varsayımları (ör. "lüks olmayan markada 2022 öncesi koltuk soğutma yok",
+ * "2013 öncesi 360 kamera yok") kaldırıldı: Kia Sorento, Hyundai Santa Fe, Volvo City Safety (2008) gibi örneklerde yanlıştı.
+ * İlanda yazıyorsa (sonradan takılmış multimedya gibi) ilan kazanır.
+ */
+function beforeIntroduction(featureId: string, year: number): boolean {
+  switch (featureId) {
+    case "carplayAndroidAuto":
+      return year < 2015;
+    case "wirelessCharging":
+      return year < 2013;
+    case "digitalCockpit":
+      return year < 2012;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Mevzuat kuralı ("~Var", tahmin): AB 661/2009 tüzüğüne göre Kasım 2014'ten sonra satılan tüm yeni binek otomobillerde
+ * elektronik denge kontrolü (ESP) ve lastik basınç izleme zorunlu; ISOFIX bağlantısı da aynı dönemde zorunlu oldu. Türkiye aynı
+ * tip onay mevzuatını uyguluyor. Geçiş yılı belirsizliği yüzünden bir yıl pay bırakılır; hafif ticari (panelvan) dışarıda.
+ */
+function requiredByRegulation(featureId: string, car: EvaluatedCarInfo, variantText: string): boolean {
+  const year = car.year ?? 0;
+  if (COMMERCIAL_VAN_RE.test(variantText) || car.vehicleClass === "minivan-panelvan") return false;
+  switch (featureId) {
+    case "absEsp":
+    case "tirePressure":
+      return year >= 2016;
+    case "isofix":
+      return year >= 2016;
+    default:
+      return false;
+  }
+}
+
+/** Paket kuralı için kullanılan metin: kaynağın yapılandırılmış paket adı; yoksa model ve başlık (üye ilanı). */
+function variantTextOf(car: EvaluatedCarInfo): string {
+  const key = listingVariantKey({ sourceSite: car.sourceSite, listingUrl: car.listingUrl, title: car.title });
+  if (key) return `${car.model || ""} ${key.replace(/-/g, " ")}`;
+  return `${car.model || ""} ${car.title || ""}`;
+}
+
+/** Belirli bir araç için 4 ana kategoride donanım matrisi. packageStats: aynı paketteki ilanların istatistiği (varsa). */
+export function evaluateCarEquipment(car: EvaluatedCarInfo, packageStats?: PackageEquipmentStats | null): EquipmentCategory[] {
+  const text = `${car.title || ""} ${car.description || ""}`.trim();
+  const variantText = variantTextOf(car);
+  const trimRules = matchTrimPackage({ brand: car.brand, model: car.model, title: variantText, year: car.year });
+  const year = car.year ?? 0;
+
+  const evaluate = (def: FeatureDefinition): EquipmentItem => {
+    const stat = packageStats && packageStats.count >= PACKAGE_MIN_COUNT ? packageStats.features[def.id] ?? [0, 0] : null;
+    const pkg = stat && packageStats ? { packageCount: packageStats.count, packageShare: Math.round((stat[0] / packageStats.count) * 100) / 100 } : {};
+    const item = (status: EquipmentStatus, source?: EquipmentSource): EquipmentItem => ({
       id: def.id,
       name: def.name,
       present: status === "var",
       status,
+      ...(source ? { source } : {}),
+      ...pkg,
     });
 
-    return definitions.map((def) => {
-      // 1. Dönem ve segment filtresi — fiziksel/tarihsel olarak imkansızsa KESİNLİKLE "yok"
-      if (!isFeatureFeasible(def.id, car)) return item(def, "yok");
+    // 1. İlanın kendi beyanı her şeyin önündedir (kural, satıcının yazdığını ezmez).
+    const own = featureStatusInText(text, def);
+    if (own !== "bilinmiyor") return item(own, "ilan");
 
-      // 2. Resmi broşür paket kuralında bu donanım KESİNLİKLE YOKSA (örn: Egea Easy'de dokunmatik ekran, CarPlay veya sunroof olamaz)
-      if (trimRules?.excludedFeatures?.includes(def.id)) return item(def, "yok");
+    // 2. Aynı paketteki ilanların çoğu yazıyorsa (ölçülmüş pay).
+    if (stat && packageStats && stat[0] / packageStats.count >= PACKAGE_PRESENT_SHARE) return item("var", "paket");
 
-      // 3. Resmi broşür paket kuralında bu donanım STANDART İSE (örn: Corolla Passion'da sunroof & koltuk ısıtma; Chery Excellence'da koltuk soğutma & 360 kamera)
-      if (trimRules?.standardFeatures?.includes(def.id)) {
-        const isExplicitlyNegated = def.negative.some((neg) => neg.test(text.toLocaleLowerCase("tr-TR")));
-        if (!isExplicitlyNegated) return item(def, "var");
-      }
+    // 3. Kurallar (tahmin): dönem → paket adı kuralı → mevzuat.
+    if (beforeIntroduction(def.id, year)) return item("yok", "kural");
+    const contradicted = Boolean(stat && packageStats && stat[0] >= 3 && stat[0] / packageStats.count >= PACKAGE_CONTRADICT_SHARE);
+    if (trimRules?.excludedFeatures?.includes(def.id) && !contradicted) return item("yok", "kural");
+    // Paket kurallarında "absEsp" eski adıyla "ABS/ESP", "airbags" da "hava yastığı var" anlamındaydı. 2012 öncesinde ESP birçok
+    // pakette opsiyoneldi (ABS standarttı), 6 hava yastığı da azdı (2004 Palio, 2009 Tourneo Connect "Var" görünüyordu): o yıllarda
+    // paket kuralı bu iki öğe için kullanılmaz.
+    const oldSafetyClaim = (def.id === "absEsp" || def.id === "airbags") && year < 2012;
+    if (trimRules?.standardFeatures?.includes(def.id) && !oldSafetyClaim) return item("var", "kural");
+    if (requiredByRegulation(def.id, car, variantText)) return item("var", "kural");
 
-      // 4. Fabrika çıkışı standart donanım teyidi (Porsche Macan Turbo, Mercedes EQS vb.)
-      if (isStandardFactoryEquipment(def.id, car)) return item(def, "var");
+    return item("bilinmiyor");
+  };
 
-      // 5. İlan metni ve açıklamada pozitif arama (olumsuzluk filtreleriyle teyitli)
-      return item(def, featureStatusInText(text, def.positive, def.negative));
-    });
-  }
-
-  return [
-    {
-      id: "safety",
-      title: "Güvenlik & Sürüş Destek",
-      items: evaluateList(SAFETY_FEATURES),
-    },
-    {
-      id: "comfort",
-      title: "İç Mekan & Konfor",
-      items: evaluateList(COMFORT_FEATURES),
-    },
-    {
-      id: "exterior",
-      title: "Dış Donanım & Görüş",
-      items: evaluateList(EXTERIOR_FEATURES),
-    },
-    {
-      id: "multimedia",
-      title: "Multimedya & Teknoloji",
-      items: evaluateList(MULTIMEDIA_FEATURES),
-    },
-  ];
+  return EQUIPMENT_DEFINITIONS.map((cat) => ({ id: cat.category, title: cat.title, items: cat.features.map(evaluate) }));
 }

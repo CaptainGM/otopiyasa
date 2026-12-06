@@ -73,7 +73,7 @@ export function PriceScaleCard({ scale }: { scale: PriceScale }) {
 
       {/* Hesaplanamayan donanım kademeleri "0 ilan" diye gösterilmez: 0, "emsal yok" demek olurdu; oysa bilgi eksikti. */}
       <ul className="divide-y divide-white/5 text-sm">
-        {scale.tiers.filter((t) => !t.missingPackage).map((t) => (
+        {scale.tiers.filter((t) => !t.missingPackage && !t.missingInfo).map((t) => (
           <li key={t.key} className={`flex items-center justify-between gap-3 py-2 ${t.key === scale.chosen ? "text-white" : "text-slate-400"}`}>
             <span>
               {t.label}
@@ -104,9 +104,20 @@ export function PriceScaleCard({ scale }: { scale: PriceScale }) {
         </p>
       )}
 
+      {scale.tiers.some((t) => t.missingInfo && !t.missingPackage) && (
+        <p className="text-[11px] leading-relaxed text-slate-500">
+          {scale.tiers
+            .filter((t) => t.missingInfo && !t.missingPackage)
+            .map((t) => `${t.label}: ${t.note ?? "bilgi eksik"}`)
+            .join(" · ")}
+          .
+        </p>
+      )}
+
       <p className="text-[11px] leading-relaxed text-slate-500">
-        Donanım eşleşmesi motor hacmi, yakıt, vites ve beygir (±%10) ile yapılır; başlıktaki paket adı (ör. GT Line) yapısal veri
-        olmadığı için kullanılmaz. Hasar eşleşmesi yalnızca ilk kademede aranır.
+        Paket eşleşmesi kaynağın kendi paket adıyla (aynı sitede, ör. “1.4 Fire Easy”) yapılır; başlıktaki pazarlama metni kullanılmaz.
+        Donanım eşleşmesi motor hacmi, yakıt, vites ve beygir (±%10) ile yapılır. Hasar durumu (hatasız, hafif, orta, ağır işlem, ağır
+        hasar kaydı) ilk iki kademede aranır.
       </p>
     </section>
   );

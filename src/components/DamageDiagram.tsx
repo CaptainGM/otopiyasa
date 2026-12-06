@@ -1,5 +1,5 @@
 import { parseDamageReport, damageLevelLabel, type DamageLevel } from "@/lib/damage-report";
-import { effectivePaintChange, heavyDamageRecord } from "@/lib/damage-effective";
+import { damageRecordLabel, effectiveDamageParts, effectivePaintChange, heavyDamageRecord } from "@/lib/damage-effective";
 import type { DescDamageRecord } from "@/types";
 
 
@@ -41,6 +41,7 @@ export function DamageDiagram({
   damageParts = [],
   descDamage,
   sourceSite,
+  description,
 }: {
   paintChange?: string;
   damageFlag?: boolean;
@@ -50,14 +51,19 @@ export function DamageDiagram({
   damageParts?: { name: string; state: string }[] | null;
   /** Açıklamadan okunan özet: kaynak şeması boşsa ya da işaretlenmemişse gösterilen bilgi buradan gelir. */
   descDamage?: DescDamageRecord | null;
+  /** İlan açıklaması: kaynağın parça şeması boşsa (eski kayıtlar) parça adları buradan okunur. */
+  description?: string | null;
 }) {
   const effective = effectivePaintChange({ paintChange, descDamage });
   // Açıklama kazandıysa kaynağın şeması boş ya da işaretlenmemiş ("tamamı orijinal") demektir: o şema gösterilmez, çelişki olmasın.
-  const safeParts = effective.fromDescription ? [] : Array.isArray(damageParts) ? damageParts : [];
+  // Kaynak şeması hiç işaretlenmemişse parça adları açıklamadan okunur (bkz. effectiveDamageParts).
+  const partsView = effectiveDamageParts({ paintChange, descDamage, damageParts, description });
+  const safeParts = partsView.parts;
+  const partsFromDescription = partsView.fromDescription;
   const report = parseDamageReport(effective.paintChange);
   const hasDamageRecord = Boolean(damageFlag);
   const heavy = heavyDamageRecord({ damageFlag, sourceSite });
-  const recordLabel = !hasDamageRecord ? "" : heavy && sourceSite !== "user" ? "Ağır hasar kaydı" : heavy ? "Hasar kaydı (tramer ya da ağır hasar)" : "Hasar kaydı (tramer)";
+  const recordLabel = damageRecordLabel({ damageFlag, sourceSite });
   // Şemadaki yazı 114 birimlik alana sığmalı (13 px kalın yazıda ~15 harf); uzun etiket kesiliyordu ("Hasar Kayıtlı (Tra…").
   const recordShort = !hasDamageRecord ? "" : heavy && sourceSite !== "user" ? "Ağır hasar" : heavy ? "Hasar kaydı" : "Tramer kaydı";
   // Eğer hasar kaydı bildirilmiş ama parça dökümü yazılmamışsa gri "bilgi yok" demek çelişkidir:
@@ -70,7 +76,7 @@ export function DamageDiagram({
   );
   // Eski kayıtlarda şema 13 parçanın yalnızca 6'sını taşıyor (okuyucu hatası, 5 Ara 2026'da düzeltildi; ilan yeniden
   // okununca tamamlanır): özet "4 boyalı" derken şemada 1 parça görünüyorsa eksik kısım açıkça yazılır.
-  const missingParts = report.unknown || effective.fromDescription ? 0 : Math.max(0, report.affected - affectedParts.length);
+  const missingParts = report.unknown || (effective.fromDescription && !partsFromDescription) ? 0 : Math.max(0, report.affected - affectedParts.length);
 
   return (
     <div className={`card space-y-4 p-5`}>
@@ -146,15 +152,21 @@ export function DamageDiagram({
             </p>
           )}
 
-          {effective.fromDescription && (
+          {(effective.fromDescription || partsFromDescription) && (
             <p className="rounded-lg border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs leading-relaxed text-sky-100">
-              Kaynak sitedeki hasar şeması boş ya da işaretlenmemiş; bu bilgi satıcının ilan açıklamasından okundu.
+              {effective.fromDescription
+                ? "Kaynak sitedeki hasar şeması boş ya da işaretlenmemiş; bu bilgi satıcının ilan açıklamasından okundu."
+                : "Bu ilanın parça şeması kaynaktan okunmamış; parça adları satıcının ilan açıklamasından okundu."}
             </p>
           )}
 
           <p className="text-xs text-slate-500">
             Bilgi ilan sahibinin/kaynak sitenin beyanıdır.
-            {effective.fromDescription ? " Parça bazlı yer bilgisi açıklamada olmadığı için yalnızca sayılar gösteriliyor." : missingParts > 0
+            {partsFromDescription
+              ? missingParts > 0
+                ? ` Özetteki ${missingParts} işlemli parçanın yeri açıklamada yazmıyor; sayılar ilan özetinden.`
+                : ""
+              : effective.fromDescription ? " Parça bazlı yer bilgisi açıklamada olmadığı için yalnızca sayılar gösteriliyor." : missingParts > 0
               ? ` Özetteki ${missingParts} işlemli parçanın şemadaki yeri kaynaktan okunamadı; sayılar ilan özetinden.`
               : affectedParts.length === 0 &&
                 (safeParts.length > 0

@@ -179,7 +179,7 @@ async function main() {
                   lastVerifiedAt: new Date(),
                   lastVerifyAttemptAt: new Date(),
                 },
-                $unset: { missingSince: 1, missingChecks: 1 },
+                $unset: { missingSince: 1, missingChecks: 1, listMissingAt: 1 },
               },
               { timestamps: priceChanged }
             );

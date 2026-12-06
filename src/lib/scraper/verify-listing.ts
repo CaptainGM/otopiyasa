@@ -440,6 +440,26 @@ type SweepDetail = {
   updated?: boolean;
 };
 
+/** İlan sayfası kontrol partisinde liste taramasında görünmeyenlere ayrılan en büyük pay; kalanı en eski ilanlara gider. */
+export const LIST_MISSING_SHARE = 0.75;
+
+/**
+ * Kontrol partisinin sırası:
+ *  1. Kullanıcının açtığı, kaynakta son kontrolü eski ilanlar (verifyPriorityAt),
+ *  2. Model ailesinin liste sayfaları baştan sona gezildiği halde görünmeyenler (listMissingAt): satılmış olma ihtimali
+ *     yüksek. Partinin en fazla %75'i; kalan pay en eskilere ayrılır ki liste taraması olmayan büyük ailelerin ilanları da
+ *     sırasını alsın ve iki havuzun arşiv oranı yan yana ölçülebilsin.
+ *  3. En uzun süredir canlı teyit edilmemiş ilanlar.
+ * `max`: bu katmandan en fazla kaç ilan alınacağı (önceki katmanların aldıklarına eklenir, parti sınırını aşmaz).
+ */
+export function verifyClaimPlan(limit: number): Array<{ filter: Record<string, unknown>; sort: Record<string, 1 | -1>; max: number }> {
+  return [
+    { filter: { verifyPriorityAt: { $exists: true } }, sort: { verifyPriorityAt: 1 }, max: limit },
+    { filter: { listMissingAt: { $exists: true } }, sort: { listMissingAt: 1 }, max: Math.ceil(limit * LIST_MISSING_SHARE) },
+    { filter: {}, sort: { lastVerifiedAt: 1 }, max: limit },
+  ];
+}
+
 /**
  * Sıradaki (en uzun süredir doğrulanmamış) ilanları kaynaklarında tek tek
  * kontrol eder. Kaldırılanlar arşive taşınır; canlılar "doğrulandı" işaretlenir;
@@ -465,6 +485,8 @@ export async function sweepAndCleanDeadListings(options: {
   /** Bu turda art arda engel yüzünden durdurulan kaynaklar. */
   pausedSources: string[];
   details: SweepDetail[];
+  /** "Listede görünmedi" diye öne alınıp bu partide kontrol edilenler: kaçı canlı, kaçı arşive gitti (işaretin isabeti). */
+  listMissing: { checked: number; alive: number; archived: number };
 }> {
   const limit = Math.min(options.limit || 50, 250);
   const concurrency = Math.min(options.concurrency || 3, 8);
@@ -476,7 +498,16 @@ export async function sweepAndCleanDeadListings(options: {
       ? { sourceSite: options.source }
       : { sourceSite: { $nin: [...INVENTORY_ONLY_SOURCES, ...(options.excludeSource ? [options.excludeSource] : []), ...(options.excludeSources || [])] } };
 
-  type Candidate = { _id: Types.ObjectId; title: string; sourceSite: string; listingUrl: string; externalId?: string; price?: number; lastVerifyStatus?: string };
+  type Candidate = {
+    _id: Types.ObjectId;
+    title: string;
+    sourceSite: string;
+    listingUrl: string;
+    externalId?: string;
+    price?: number;
+    lastVerifyStatus?: string;
+    listMissingAt?: Date;
+  };
   const baseFilter = [
     { status: "active", listingUrl: { $nin: ["", null] } },
     SCRAPED_SOURCE_FILTER,
@@ -494,7 +525,7 @@ export async function sweepAndCleanDeadListings(options: {
         { $set: { verifyClaimUntil: claimUntil, verifyClaimBy: claimBy } },
         { sort: { ...sort, _id: 1 }, new: true, timestamps: false }
       )
-        .select("_id title sourceSite listingUrl externalId price lastVerifyStatus")
+        .select("_id title sourceSite listingUrl externalId price lastVerifyStatus listMissingAt")
         .maxTimeMS(8000)
         .lean<Candidate | null>();
       if (!candidate) break;
@@ -502,12 +533,17 @@ export async function sweepAndCleanDeadListings(options: {
     }
   };
 
-  // Önce kullanıcıların açtığı ilanlar, sonra en eskiler. Her satır bulma ve kilitleme atomiktir.
-  await claimNext({ verifyPriorityAt: { $exists: true } }, { verifyPriorityAt: 1 }, limit);
-  await claimNext({}, { lastVerifiedAt: 1 }, limit);
+  // Sıra (bkz. verifyClaimPlan): kullanıcıların açtığı ilanlar → liste taramasında görünmeyenler → en eskiler.
+  // Her satır bulma ve kilitleme atomiktir.
+  for (const tier of verifyClaimPlan(limit)) {
+    await claimNext(tier.filter, tier.sort, Math.min(limit, candidates.length + tier.max));
+  }
+  const listMissingIds = new Set(candidates.filter((c) => c.listMissingAt).map((c) => String(c._id)));
 
   const details: SweepDetail[] = [];
-  if (candidates.length === 0) return { checked: 0, archived: 0, active: 0, updated: 0, errors: 0, breaker: [], pausedSources: [], details };
+  if (candidates.length === 0) {
+    return { checked: 0, archived: 0, active: 0, updated: 0, errors: 0, breaker: [], pausedSources: [], details, listMissing: { checked: 0, alive: 0, archived: 0 } };
+  }
 
   const aliveIds: Types.ObjectId[] = [];
   const attemptedIds: Types.ObjectId[] = [];
@@ -664,6 +700,7 @@ export async function sweepAndCleanDeadListings(options: {
     { timestamps: false }
   );
 
+  const missingDetails = details.filter((d) => listMissingIds.has(d.id));
   return {
     checked: processed,
     archived: archivedCount,
@@ -673,5 +710,10 @@ export async function sweepAndCleanDeadListings(options: {
     breaker,
     pausedSources: blocks.pausedSources,
     details,
+    listMissing: {
+      checked: missingDetails.length,
+      alive: missingDetails.filter((d) => d.status === "active").length,
+      archived: missingDetails.filter((d) => d.archivedAt).length,
+    },
   };
 }

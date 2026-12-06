@@ -28,6 +28,14 @@ export interface ArabamListSweepDoc {
   skipUntil?: Date | null;
   lastFetchedAt?: Date | null;
   note?: string;
+  /** Bu turun 1. sayfasının çekildiği an: tur bitince bu andan beri canlı görülmeyen aile ilanları "listede yok" sayılır. */
+  sweepStartedAt?: Date | null;
+  /** Bu turda gezilen sayfalarda görülen ilan sayısı (kaynağın toplamıyla karşılaştırılır: eksik gezilen tur hüküm vermez). */
+  sweepSeen?: number;
+  /** Bu turun 1. sayfasında kaynağın bildirdiği toplam ilan sayısı. */
+  sweepTotal?: number | null;
+  /** Son tamamlanan turda listede görünmeyip kontrol sırasında öne alınan ilan sayısı. */
+  lastMissingMarked?: number;
 }
 
 const ArabamListSweepSchema = new Schema<ArabamListSweepDoc>(
@@ -49,6 +57,10 @@ const ArabamListSweepSchema = new Schema<ArabamListSweepDoc>(
     skipUntil: { type: Date, default: null },
     lastFetchedAt: { type: Date, default: null },
     note: { type: String, default: "" },
+    sweepStartedAt: { type: Date, default: null },
+    sweepSeen: { type: Number, default: 0 },
+    sweepTotal: { type: Number, default: null },
+    lastMissingMarked: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

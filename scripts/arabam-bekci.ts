@@ -222,7 +222,7 @@ async function main() {
   process.on("exit", releaseLock);
   const { sweepAndCleanDeadListings, setArabamPageGap } = await import("@/lib/scraper/verify-listing");
   const { closeSharedBrowser } = await import("@/lib/scraper/browser-scrape");
-  const { PACING, planNextStep, ChangeWindow, discoveryShare, DISCOVERY_SHARE, getArabamPacingConfig } = await import("@/lib/scraper/arabam-pacing");
+  const { planNextStep, ChangeWindow, discoveryShare, DISCOVERY_SHARE, getArabamPacingConfig, listShare, LIST_BUDGET } = await import("@/lib/scraper/arabam-pacing");
   const { runSitemapDiscovery } = await import("@/lib/scraper/arabam-discovery");
   const { isSitemapSyncDue, syncArabamSitemap } = await import("@/lib/scraper/arabam-sitemap");
   const { SleepMeter } = await import("@/lib/scraper/sleep-meter");
@@ -233,10 +233,10 @@ async function main() {
 
   const initialPacing = getArabamPacingConfig();
   const baseGap = Number.isFinite(configuredGap) && configuredGap >= 3 ? configuredGap : initialPacing.baseGapSeconds;
-  const maxDiscoveryCreditMs = PACING.maxGapSeconds * 2_000;
-  /** İlan sayfası süresine göre liste taramasına ayrılan pay (ilan:liste ≈ 55:45). */
-  const LIST_SHARE = 0.8;
-  const maxListCreditMs = PACING.maxGapSeconds * 8_000;
+  // Tur başına üst sınırlar: biriken pay bir turda en fazla bu kadar süre harcatır (kullanıcının açtığı ilanlar beklemesin).
+  const maxDiscoveryCreditMs = 5 * 60_000;
+  const MAX_DISCOVERY_PAGES = 15;
+  const maxListCreditMs = 15 * 60_000;
   let state = { gapSeconds: baseGap, pauseMinutes: 0 };
   let rounds = 0;
   let todayChecked = 0;
@@ -247,6 +247,10 @@ async function main() {
   // Keşif payı kontrolün verimine göre ayarlanır: kontrol edilen ilanlar neredeyse hiç değişmiyorsa zaman yeni ilan çekmeye kayar.
   const changeWindow = new ChangeWindow();
   let loggedShare: number = DISCOVERY_SHARE.min;
+  // Liste taramasının payı son liste sayfalarının verimine göre (istek başına bulunan ve kontrol bekleyen ilan).
+  const listYield = new ChangeWindow(60, 12);
+  let loggedListShare: number = LIST_BUDGET.defaultShare;
+  let roundDiscovery = 0;
   let sessionListMatched = 0;
   let sessionListCorrected = 0;
   let listIdleLogged = false;
@@ -418,9 +422,11 @@ async function main() {
         const unverified = rounds % 5 === 1
           ? await Car.countDocuments({ sourceSite: "arabam", status: "active", lastVerifiedAt: { $exists: false } }).catch(() => -1)
           : -1;
+        const lm = res.listMissing;
         log(
           `${res.checked} ilan: ${res.active} canlı, ${res.archived} arşive, ${res.errors} belirsiz (${blocked} engel) | ` +
             `bugün ${todayChecked} kontrol, ${todayArchived} arşiv | aralık ~${pacing.minSec}-${pacing.maxSec} sn (${pacing.isWeekend ? "hafta sonu" : "hafta içi"})` +
+            (lm.checked ? ` | listede görünmeyen ${lm.checked} ilandan ${lm.archived} arşiv, ${lm.alive} canlı` : "") +
             (unverified >= 0 ? ` | hiç doğrulanmamış kalan: ${unverified.toLocaleString("tr-TR")}` : "")
         );
       }
@@ -445,6 +451,7 @@ async function main() {
             pauseMinutes: plan.reason === "blocked-pause" ? plan.sleepMinutes : 0,
             activeSeconds: batchActiveMs / 1000,
             startedAt: new Date(batchStarted),
+            listMissing: res.listMissing,
             events: res.details.map((detail) => ({
               checkedAt: detail.checkedAt,
               status: detail.status as "active" | "archived" | "gone" | "redirected" | "blocked" | "error",
@@ -458,15 +465,23 @@ async function main() {
       }
       if (singleRound) break;
 
-      // Ayırılan aktif süre: varsayılan kontrol 90 / keşif 10 (kontrol verimsizleşirse keşif payı %50'ye kadar artar), liste taraması kontrol süresinin 0,8'i. Hepsi aynı kapı ve
-      // aralığı kullanır. Bilgisayarın kapalı/uykuda olduğu ve Cloudflare molası verilen zaman bütçeye girmez.
+      // Ayırılan aktif süre: keşif, kontrolün (ilan + liste sayfaları) toplam süresine göre taban %20 (kontrol verimsizleşirse
+      // %50'ye kadar); liste taraması ilan sayfası süresinin 0,3-2,5 katı, liste sayfalarının son verimine göre. Hepsi aynı
+      // kapı ve aralığı kullanır. Bilgisayarın kapalı/uykuda olduğu ve Cloudflare molası verilen zaman bütçeye girmez.
+      const currentListShare = listShare(listYield.rate());
+      if (Math.abs(currentListShare - loggedListShare) >= 0.3) {
+        const y = listYield.rate();
+        log(`Liste payı ilan sayfası süresinin ${currentListShare.toFixed(1)} katı oldu (son liste sayfalarında istek başına ${y === null ? "?" : y.toFixed(1)} kontrol bekleyen ilan).`);
+        loggedListShare = currentListShare;
+      }
       if (res.checked > 0) {
         discoveryCreditMs = Math.min(
           maxDiscoveryCreditMs,
           discoveryCreditMs + (batchActiveMs * share) / (1 - share)
         );
-        listCreditMs = Math.min(maxListCreditMs, listCreditMs + batchActiveMs * LIST_SHARE);
+        listCreditMs = Math.min(maxListCreditMs, listCreditMs + batchActiveMs * currentListShare);
       }
+      roundDiscovery = 0;
       const safeToDiscover = blocked === 0 && res.errors === 0 && (plan.sleepMinutes === 0 || plan.reason === "idle");
       if (safeToDiscover && discoveryCreditMs >= state.gapSeconds * 1000) {
         if (await isSitemapSyncDue()) {
@@ -476,7 +491,7 @@ async function main() {
         }
 
         let discoveredPages = 0;
-        while (discoveryCreditMs >= state.gapSeconds * 1000 && discoveredPages < 3) {
+        while (discoveryCreditMs >= state.gapSeconds * 1000 && discoveredPages < MAX_DISCOVERY_PAGES) {
           await setBeat("running", "Yeni ilan detayı güvenli aralıkla çekiliyor", state.gapSeconds);
           const discoveryStarted = Date.now();
           const found = await runSitemapDiscovery(1, { safeForWatcher: true });
@@ -500,17 +515,24 @@ async function main() {
           }
 
           discoveredPages += found.picked;
+          roundDiscovery += found.picked;
           sessionInserted += found.inserted;
           await recordWatcherDiscovery(found.inserted);
           log(`${found.message} | bu çalıştırmada ${sessionInserted} yeni ilan eklendi.`);
         }
       }
 
+      let roundListRequests = 0;
       if (safeToDiscover && listCreditMs >= state.gapSeconds * 1000) {
         let requests = 0;
         let matched = 0;
+        let needed = 0;
         let corrected = 0;
-        while (listCreditMs >= state.gapSeconds * 1000 && requests < 12) {
+        let missingMarked = 0;
+        let missingSeen = 0;
+        const listStarted = Date.now();
+        const listSleptBefore = sleepMeter.total();
+        while (listCreditMs >= state.gapSeconds * 1000 && requests < LIST_BUDGET.maxRequestsPerRound) {
           await setBeat("running", "Model liste sayfaları taranıyor (canlılık/vites/fiyat doğrulama)", state.gapSeconds);
           const stepStarted = Date.now();
           const step = await runListSweepStep();
@@ -525,7 +547,10 @@ async function main() {
           }
           listIdleLogged = false;
           matched += step.matched;
+          needed += step.needed;
           corrected += step.corrected;
+          missingMarked += step.missingMarked;
+          missingSeen += step.missingSeen;
           if (step.blocked) {
             const slower = planNextStep(state, { checked: 1, blocked: 1, errors: 0, paused: false });
             state = { gapSeconds: slower.gapSeconds, pauseMinutes: slower.pauseMinutes };
@@ -536,11 +561,23 @@ async function main() {
           if (step.failed) break;
         }
         if (requests > 0) {
+          roundListRequests = requests;
           sessionListMatched += matched;
           sessionListCorrected += corrected;
-          await recordWatcherListSweep(requests, matched, corrected);
-          log(`  liste taraması: ${requests} sayfa, ${matched} ilan doğrulandı (${corrected} vites düzeltildi) | bu çalıştırmada ${sessionListMatched} ilan, ${sessionListCorrected} düzeltme`);
+          listYield.add(requests, needed);
+          // Liste süresi de kontrol süresidir: keşif payı ona göre de birikir (yoksa liste payı büyüdükçe keşif payı fiilen küçülürdü).
+          const listActiveMs = Math.max(0, Date.now() - listStarted - (sleepMeter.total() - listSleptBefore));
+          discoveryCreditMs = Math.min(maxDiscoveryCreditMs, discoveryCreditMs + (listActiveMs * share) / (1 - share));
+          await recordWatcherListSweep(requests, matched, corrected, new Date(), { needed, missingMarked, missingSeen });
+          log(
+            `  liste taraması: ${requests} sayfa, ${matched} ilan doğrulandı (${needed} kontrol bekliyordu, ${corrected} vites düzeltildi)` +
+              (missingMarked ? `, ${missingMarked} ilan listede görünmedi (öne alındı)` : "") +
+              ` | bu çalıştırmada ${sessionListMatched} ilan, ${sessionListCorrected} düzeltme`
+          );
         }
+      }
+      if (res.checked > 0 || roundListRequests > 0 || roundDiscovery > 0) {
+        log(`  tur dağılımı (istek): ilan sayfası ${res.checked} · liste ${roundListRequests} · yeni ilan ${roundDiscovery}`);
       }
 
       // Tarayıcı günlerce açık kalınca şişer: ~2.000 sayfada bir yenilenir.

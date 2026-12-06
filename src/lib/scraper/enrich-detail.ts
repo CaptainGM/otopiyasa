@@ -4,11 +4,15 @@ import { foldForFilter } from "@/lib/content-filter";
 import type { ScrapedListing } from "@/lib/scraper/types";
 import { classifyRedirect } from "@/lib/scraper/verify-listing";
 import { archiveListings, breakerTripped } from "@/lib/scraper/listing-lifecycle";
-import { EXTRA_DETAIL_SOURCES, fetchExtraDetail, normalizePartState, summarizeParts } from "@/lib/scraper/detail-sources";
+import { EXTRA_DETAIL_SOURCES, fetchExtraDetail, normalizeDrivetrain, normalizePartState, summarizeParts } from "@/lib/scraper/detail-sources";
 import { FUEL_TYPES, normalizeFuelType } from "@/lib/normalize-fuel";
 import { deriveEngineSize } from "@/lib/derive-specs";
+import { normalizeBodyType } from "@/lib/vehicle-attrs";
 import { incompleteReason, lacksGallery } from "@/lib/scraper/listing-quality";
 import { isUnknownFeature, knownFeatureUpdates, type VerifiableFeature } from "@/lib/scraper/feature-merge";
+import { jsonValueAfter, nextFlightText } from "@/lib/scraper/next-flight";
+import { provinceFromLocation } from "@/lib/scraper/location-province";
+import type { DamagePart } from "@/lib/scraper/browser-scrape";
 
 /**
  * KURUMSAL KAYNAKLARDA İLAN DETAYI
@@ -25,8 +29,14 @@ import { isUnknownFeature, knownFeatureUpdates, type VerifiableFeature } from "@
  * Satıcı açıklaması yalnızca sayfada gerçekten varsa alınır; bu iki kaynakta yok,
  * bu yüzden açıklama sayfadaki verilerden derlenir (uydurma bilgi eklenmez).
  */
-/** İlan detayı okunabilen kurumsal kaynaklar; son üçü sitelerin kendi veri uç noktalarından (bkz. detail-sources.ts). */
-export const DETAIL_SOURCES = ["otokoc", "otoplus", "carvak", "dod", "otomerkezi"] as const;
+/** İlan detayı okunabilen kurumsal kaynaklar; son dördü sitelerin kendi veri uç noktalarından (bkz. detail-sources.ts). */
+export const DETAIL_SOURCES = ["otokoc", "otoplus", "carvak", "dod", "otomerkezi", "vavacars"] as const;
+
+/**
+ * Bir kez okunmuş kurumsal ilan bu kadar gün sonra yeniden okunur. Eskiden okunan ilan (tek fotoğraflı kalmadıkça) bir daha hiç
+ * okunmuyordu: kaynakta sonradan değişen açıklama, ekspertiz, galeri ve konum sitede eski hâliyle kalıyordu.
+ */
+export const DETAIL_REFRESH_DAYS = 3;
 export type DetailSource = (typeof DETAIL_SOURCES)[number];
 
 export const isDetailSource = (source?: string): source is DetailSource =>
@@ -46,6 +56,12 @@ export interface DetailPatch {
   horsepower?: number;
   /** Resmi ortalama tüketim ("4,9 lt"); yakıt maliyeti hesabında kullanılır. */
   avgFuelConsumption?: string;
+  /** Aracın bulunduğu il (kaynağın yapılandırılmış konum alanından, doğrulanmış il adı). */
+  city?: string;
+  /** Şube/bayi konumu; il adını içerir (ilan sayfasında "Konum" satırı adresi şehirden önce gösterir). */
+  address?: string;
+  /** "Önden Çekiş" | "Arkadan İtiş" | "4x4" */
+  drivetrain?: string;
 }
 
 const MAX_IMAGES = 24;
@@ -244,9 +260,21 @@ export function parseOtokocDetail(html: string): DetailPatch | null {
   const volume = (text.match(/"engineVolume":"(\d+(?:[.,]\d+)?)"/) || [])[1];
   // Otokoç kendi verisinde elektrikli araca da motor hacmi yazabiliyor (Corsa-e: 1,2 L); bu değer güvenilmez.
   const isElectric = /elektrik/i.test(fuelType);
-  // Kasım 2026'dan beri "engineVolume" alanı yok; motor hacmi sayfanın donanım adında ("… - 1.5 TSI ACT 150 PS …").
+  // İlan bilgileri tablosu: "Motor Gücü":"1.5 Dizel HP:120 KW:88", "Motor Hacmi":"1,5" (Aralık 2026, 18/18 benzinli-dizelde
+  // aynı biçim; elektriklide güç boş, hacim "0"). Aynı nesnedeki plaka gibi alanlar okunmaz: yalnızca bu iki anahtar eşlenir.
+  const powerText = (text.match(/"Motor Gücü":"([^"]{0,60})"/) || [])[1] || "";
+  const hp = Number((powerText.match(/\bHP:\s*(\d{2,4})\b/) || [])[1]);
+  const horsepower = hp > 30 && hp < 2000 ? hp : undefined;
+  const tableVolume = Number(((text.match(/"Motor Hacmi":"(\d+(?:[.,]\d+)?)"/) || [])[1] || "").replace(",", "."));
+  // Kasım 2026'dan beri "engineVolume" alanı yok; tablodaki hacim yoksa donanım adından ("… - 1.5 TSI ACT 150 PS …").
   const trimName = (html.match(/aria-current="page">([^<]{3,160})</) || [])[1] || "";
-  const engineSize = isElectric ? undefined : volume ? Number(volume.replace(",", ".")) : deriveEngineSize(trimName);
+  const engineSize = isElectric
+    ? undefined
+    : volume
+      ? Number(volume.replace(",", "."))
+      : tableVolume > 0.5 && tableVolume < 10
+        ? tableVolume
+        : deriveEngineSize(trimName);
 
   const tramer = classifyTramer((text.match(/"tramerRecords":"([^"]*)"/) || [])[1]);
 
@@ -283,6 +311,7 @@ export function parseOtokocDetail(html: string): DetailPatch | null {
   if (fuelType) facts.push(`yakıt ${fuelType.toLocaleLowerCase("tr-TR")}`);
   if (transmission) facts.push(`vites ${transmission.toLocaleLowerCase("tr-TR")}`);
   if (engineSize) facts.push(`motor hacmi ${engineSize.toLocaleString("tr-TR", { minimumFractionDigits: 1 })} L`);
+  if (horsepower) facts.push(`motor gücü ${horsepower} HP`);
   if (mileage) facts.push(`${mileage.toLocaleString("tr-TR")} km`);
 
   const parts = [`${name || "Araç"} — Otokoç 2. El güvencesiyle satılan ikinci el araç.`];
@@ -312,6 +341,7 @@ export function parseOtokocDetail(html: string): DetailPatch | null {
     fuelType: fuelType || undefined,
     transmission: transmission || undefined,
     engineSize,
+    horsepower,
     paintChange,
     damageFlag,
     damageParts: damageParts.length ? damageParts : undefined,
@@ -322,21 +352,114 @@ export function parseOtokocDetail(html: string): DetailPatch | null {
 // OTOPLUS
 // ---------------------------------------------------------------------------
 
-export function parseOtoplusDetail(html: string): DetailPatch | null {
-  const vehicle = findVehicle(html);
-  if (!vehicle) return null;
+/**
+ * Otoplus ekspertiz kodları, sitenin kendi etiket sözlüğüne göre (painted "Boyalı", changed "Değişen"; good = hasarsız).
+ * normalizePartState kullanılmaz: "need_to_change" orada /chang/ ile Değişmiş, "not_original" /original/ ile Orijinal olurdu.
+ */
+const OTOPLUS_PART_STATE: Array<[string, string]> = [
+  ["changed", "Değişmiş"],
+  ["painted", "Boyanmış"],
+  ["good", "Orijinal"],
+];
+/** Boya/değişen sayılmayan kaporta kusurları (sitenin etiketleriyle). */
+const OTOPLUS_MINOR: Record<string, string> = {
+  scratch: "çizik",
+  minor_scratch: "hafif çizik",
+  hit_major: "göçük",
+  hit_minor: "hafif göçük",
+  broken: "kırık",
+  crack: "çatlak",
+  damaged: "hasarlı",
+  deformed: "deforme",
+};
 
-  const images = cleanImages(vehicle.image);
-  const description = typeof vehicle.description === "string" ? vehicle.description.trim() : "";
-  const color = typeof vehicle.color === "string" ? vehicle.color.trim() : "";
-  const folded = foldForFilter(description);
-  const paintChange = /boyasiz|degisensiz/.test(folded) ? "Boyasız" : undefined;
+interface OtoplusVehicle {
+  city?: unknown;
+  location?: unknown;
+  hardware?: { body_config?: unknown; displacement?: unknown; engine?: unknown; max_power?: unknown; drivetrain?: unknown };
+  inspection?: { report?: { carExterior?: Record<string, unknown> } };
+}
+
+/**
+ * İlan sayfasının gömülü verisindeki araç kaydı (`data.vehicle`). İlan numarası verilirse kaydın numarası da tutmalı.
+ * Kayıtta şase numarası, plaka ve otopark adresi de var; bunlar okunmaz.
+ */
+function otoplusVehicle(html: string, listingId?: string): OtoplusVehicle | null {
+  const data = jsonValueAfter<{ id?: unknown; vehicle?: OtoplusVehicle }>(
+    nextFlightText(html),
+    '"data":',
+    (v) => !!v && typeof v === "object" && !!v.vehicle && typeof v.vehicle === "object" && (!listingId || String(v.id) === listingId)
+  );
+  return data?.vehicle ?? null;
+}
+
+/** Kaporta ekspertizi: yalnızca carExterior (iç mekân ve motor kontrolleri parça şemasına girmez). */
+function otoplusExterior(vehicle: OtoplusVehicle | null): { parts: DamagePart[]; minor: string[] } {
+  const parts: DamagePart[] = [];
+  const minor: string[] = [];
+  const exterior = vehicle?.inspection?.report?.carExterior;
+  for (const list of exterior && typeof exterior === "object" ? Object.values(exterior) : []) {
+    for (const item of Array.isArray(list) ? (list as Array<Record<string, unknown>>) : []) {
+      const name = typeof item?.location === "string" ? item.location.trim().replace(/\s+/g, " ") : "";
+      const types = Array.isArray(item?.damageType) ? (item.damageType as unknown[]).filter((t): t is string => typeof t === "string") : [];
+      if (!name || !types.length) continue;
+      const state = OTOPLUS_PART_STATE.find(([code]) => types.includes(code))?.[1];
+      if (state && !parts.some((p) => p.name === name)) parts.push({ name, state });
+      const labels = [...new Set(types.map((t) => OTOPLUS_MINOR[t]).filter(Boolean))];
+      if (labels.length) minor.push(`${name} (${labels.join(", ")})`);
+    }
+  }
+  return { parts, minor };
+}
+
+export function parseOtoplusDetail(html: string, listingId?: string): DetailPatch | null {
+  const ld = findVehicle(html);
+  if (!ld) return null;
+
+  const images = cleanImages(ld.image);
+  const color = typeof ld.color === "string" ? ld.color.trim() : "";
+  // JSON-LD açıklamasının sonundaki "boyasız" sabit bir şablon: ekspertizinde 3 boyalı parça olan araçta da yazıyor
+  // (Aralık 2026). Boya bilgisi yalnızca ekspertiz kaydından alınır.
+  const rawDescription = typeof ld.description === "string" ? ld.description.trim() : "";
+  const base = rawDescription.replace(/,\s*(boyasız|boyalı|değişensiz)\s*\.?\s*$/iu, ".").trim();
+
+  const vehicle = otoplusVehicle(html, listingId);
+  const hw = vehicle?.hardware || {};
+  const fuel = typeof hw.engine === "string" ? hw.engine : "";
+  const electric = /elektrik/i.test(fuel);
+  const displacement = Number(String(hw.displacement ?? "").replace(",", "."));
+  const power = Number(hw.max_power);
+  const city = typeof vehicle?.city === "string" ? provinceFromLocation(vehicle.city) : null;
+  const location = typeof vehicle?.location === "string" ? vehicle.location.trim().replace(/\s+/g, " ") : "";
+  const address = city
+    ? location && location.length <= 80
+      ? foldForFilter(location).includes(foldForFilter(city))
+        ? location
+        : `${location}, ${city}`
+      : `${city} Otoplus`
+    : undefined;
+
+  // En az 5 parçası okunabilen rapor geçerli sayılır; boş/eksik rapordan "boya/değişen yok" çıkarılmaz.
+  const { parts, minor } = otoplusExterior(vehicle);
+  const reportOk = parts.length >= 5;
+  const paintChange = reportOk ? summarizeParts(parts) : undefined;
+
+  const sentences = [base, "Otoplus ekspertizli araç."].filter(Boolean);
+  if (paintChange) sentences.push(`Kaporta: ${paintChange.toLocaleLowerCase("tr-TR")}.`);
+  if (reportOk && minor.length) sentences.push(`Çizik/göçük: ${minor.join(", ")}.`);
 
   return {
     images: images.length ? images : undefined,
-    description: description ? `${description} Otoplus ekspertizli araç.` : undefined,
+    description: base ? sentences.join(" ") : undefined,
     color: color || undefined,
+    bodyType: normalizeBodyType(typeof hw.body_config === "string" ? hw.body_config : "") ?? undefined,
+    engineSize: !electric && displacement > 0.5 && displacement < 10 ? displacement : undefined,
+    horsepower: power > 30 && power < 2000 ? power : undefined,
+    drivetrain: normalizeDrivetrain(typeof hw.drivetrain === "string" ? hw.drivetrain : ""),
     paintChange,
+    damageParts: reportOk ? parts : undefined,
+    city: city || undefined,
+    address,
   };
 }
 
@@ -376,7 +499,8 @@ export async function fetchDetail(source: string, url: string, externalId?: stri
     return { kind: "gone", reason: "ilan adresi ilan numarası olmayan bir sayfaya yönlendi" };
   }
   const html = await res.text();
-  const patch = source === "otokoc" ? parseOtokocDetail(html) : parseOtoplusDetail(html);
+  const listingId = (externalId || "").match(/(\d+)$/)?.[1] || url.match(/(\d+)\/?$/)?.[1];
+  const patch = source === "otokoc" ? parseOtokocDetail(html) : parseOtoplusDetail(html, listingId);
   if (patch) return { kind: "ok", patch };
   // Otokoç's HTTP 200 soft-404 shell also appears inside live Next.js pages.
   // Without positive listing data, keep the result inconclusive; inventory reconciliation can confirm absence.
@@ -408,6 +532,7 @@ export function mergeDetailIntoListing(listing: ScrapedListing, patch: DetailPat
   if (patch.engineSize && !features.engineSize) features.engineSize = patch.engineSize;
   if (patch.horsepower && !features.horsepower) features.horsepower = patch.horsepower;
   if (patch.avgFuelConsumption && !features.avgFuelConsumption) features.avgFuelConsumption = patch.avgFuelConsumption;
+  if (patch.drivetrain) features.drivetrain = patch.drivetrain;
 
   const images = patch.images && patch.images.length >= (listing.images?.length ?? 0) ? patch.images : listing.images;
   const description = shouldReplaceDetailDescription(listing.description, patch.description)
@@ -415,6 +540,8 @@ export function mergeDetailIntoListing(listing: ScrapedListing, patch: DetailPat
     : listing.description;
   return {
     ...listing,
+    // Detaydaki konum aracın kendi kaydıdır; doğrulanmış işaretlenmezse kayıt sırasında "Türkiye"ye düşer.
+    ...(patch.city ? { city: patch.city, cityVerified: true, address: patch.address || listing.address } : {}),
     confirmedFeatures: [...new Set([...(listing.confirmedFeatures || []), ...confirmed])],
     images,
     imageUrl: images?.[0] || listing.imageUrl,
@@ -440,9 +567,35 @@ export interface BackfillResult {
   failed: number;
 }
 
+/** Kaynağın kendi sözlüğündeki basit çekiş değerleri; detay okuyucusu bunlardan farklı bir değer okursa düzeltir. */
+const SIMPLE_DRIVETRAINS = new Set(["Önden Çekiş", "Arkadan İtiş", "4x4"]);
+
 /**
- * Mevcut kurumsal ilanlar için detay bilgisini arka planda tamamlar. Henüz hiç
- * denenmemiş ilanlar önceliklidir; tek fotoğraflı kalanlar 7 günde bir yeniden denenir.
+ * Detay okumasının kayda yazacağı konum ve çekiş alanları. Konum yalnızca kaynağın doğrulanmış il alanından gelir ve
+ * kayıtlı şehirden farklıysa yazılır (DOD'da "İstanbul" kayıtlı ilanların bir kısmının bayisi başka ilde, Otoplus'ta liste
+ * adresi her ilan için "istanbul" yazıyordu). Çekiş, kayıtlı değer bilinmiyorsa ya da basit sözlükte farklıysa yazılır.
+ */
+export function detailLocationAndDriveUpdates(
+  patch: Pick<DetailPatch, "city" | "address" | "drivetrain">,
+  doc: { city?: string; address?: string; features?: { drivetrain?: string } }
+): Record<string, string> {
+  const set: Record<string, string> = {};
+  if (patch.city) {
+    if (patch.city !== doc.city) set.city = patch.city;
+    const address = patch.address || "";
+    if (address !== (doc.address || "")) set.address = address;
+  }
+  const stored = doc.features?.drivetrain;
+  if (patch.drivetrain && stored !== patch.drivetrain && (isUnknownFeature(stored) || SIMPLE_DRIVETRAINS.has(String(stored)))) {
+    set["features.drivetrain"] = patch.drivetrain;
+  }
+  return set;
+}
+
+/**
+ * Mevcut kurumsal ilanlar için detay bilgisini arka planda tamamlar. Henüz hiç denenmemiş ilanlar önceliklidir; tek
+ * fotoğraflı kalanlar 7 günde bir, okunmuş ilanlar DETAIL_REFRESH_DAYS günde bir yeniden okunur (açıklama, ekspertiz,
+ * galeri ve konum kaynakta değişebiliyor).
  */
 export async function runDetailBackfill(
   limit = 20,
@@ -451,6 +604,7 @@ export async function runDetailBackfill(
   const now = new Date();
   const retryBefore = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const failureRetryBefore = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const refreshBefore = new Date(now.getTime() - DETAIL_REFRESH_DAYS * 24 * 60 * 60 * 1000);
   const sources = options.source ? [options.source] : [...DETAIL_SOURCES];
 
   // ids verilirse (eksik detay taraması) sıra seçimi atlanır, yalnızca o ilanlar işlenir.
@@ -467,12 +621,16 @@ export async function runDetailBackfill(
             // Okunamayan ilan ancak başarısızlık geri çekilmesiyle (24 saat, yukarıdaki satır) yeniden denenir; bu satır onu her turda
             // tekrar kuyruğa sokmasın (eskiden Otomerkezi'nin okunamayan 165 ilanı 5 dakikada bir sürekli dönüyordu).
             { "images.1": { $exists: false }, detailCheckedAt: { $lt: retryBefore }, detailCheckFailedAt: { $exists: false } },
+            // Yenileme: okunmuş ilan DETAIL_REFRESH_DAYS gün sonra yeniden okunur (sıralamada hiç okunmamışlardan sonra gelir).
+            { detailCheckedAt: { $lt: refreshBefore }, detailCheckFailedAt: { $exists: false } },
           ],
         }
   )
     .sort({ detailCheckFailedAt: 1, detailCheckedAt: 1, createdAt: -1 })
     .limit(limit)
-          .select("_id sourceSite listingUrl externalId title images description damageParts features detailCheckedAt detailCheckFailedAt")
+    .select(
+      "_id sourceSite listingUrl externalId title images description damageParts paintChange damageFlag city address features detailCheckedAt detailCheckFailedAt"
+    )
     .lean<
       Array<{
         _id: unknown;
@@ -483,9 +641,22 @@ export async function runDetailBackfill(
         images?: string[];
         description?: string;
         damageParts?: { name: string; state: string }[];
+        paintChange?: string;
+        damageFlag?: boolean;
+        city?: string;
+        address?: string;
         externalId?: string;
         title?: string;
-        features?: { color?: string; bodyType?: string; fuelType?: string; transmission?: string; engineSize?: number; horsepower?: number; avgFuelConsumption?: string };
+        features?: {
+          color?: string;
+          bodyType?: string;
+          fuelType?: string;
+          transmission?: string;
+          engineSize?: number;
+          horsepower?: number;
+          avgFuelConsumption?: string;
+          drivetrain?: string;
+        };
       }>
     >();
 
@@ -536,6 +707,15 @@ export async function runDetailBackfill(
       if (patch.damageParts?.length && patch.damageParts.length >= (doc.damageParts?.length ?? 0)) set.damageParts = patch.damageParts;
       if (patch.paintChange !== undefined) set.paintChange = patch.paintChange;
       if (patch.damageFlag !== undefined) set.damageFlag = patch.damageFlag;
+      Object.assign(set, detailLocationAndDriveUpdates(patch, doc));
+      // Adil değerin girdileri değiştiyse bir sonraki saatlik turda yeniden hesaplanır (açıklama değişikliğini model kancası
+      // zaten yakalıyor; boya, hasar kaydı, motor hacmi ve beygir onun dışında kalıyordu).
+      const fairInputsChanged =
+        (set.paintChange !== undefined && set.paintChange !== doc.paintChange) ||
+        (set.damageFlag !== undefined && Boolean(set.damageFlag) !== Boolean(doc.damageFlag)) ||
+        set["features.engineSize"] !== undefined ||
+        set["features.horsepower"] !== undefined;
+      if (fairInputsChanged) unset["market.fairAt"] = 1;
       result.enriched++;
     } else if (outcome.kind === "gone") {
       result.gone++;

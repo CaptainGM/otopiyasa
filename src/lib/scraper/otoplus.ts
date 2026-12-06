@@ -1,8 +1,9 @@
-import { cityToCoords } from "@/lib/city-coords";
 import { normalizeBrand, isNonCarBrand } from "@/lib/normalize-brand";
 import { reportProgress } from "@/lib/scraper/progress";
 import { CrawlReport, ScrapedListing } from "@/lib/scraper/types";
 import { Car } from "@/models/Car";
+import { jsonValueAfter, nextFlightText } from "@/lib/scraper/next-flight";
+import { provinceFromLocation } from "@/lib/scraper/location-province";
 
 const BASE_URL = "https://www.otoplus.com/ikinci-el-araba";
 const ITEMS_PER_PAGE = 12;
@@ -28,16 +29,20 @@ const FUEL_MAP: Record<string, string> = {
   lpg: "LPG",
 };
 
-function extractCityFromUrl(url: string): string | null {
-  // e.g. -ekspertizli-İzmir-1300000tl-572344
-  const match = url.match(/-([A-Za-zÇĞİÖŞÜçğıöşü]+)-\d+tl-\d+/i);
-  if (match) {
-    const candidate = match[1];
-    if (candidate.length > 2 && candidate.toLowerCase() !== "ekspertizli") {
-      return candidate.charAt(0).toUpperCase() + candidate.slice(1).toLowerCase();
-    }
+/**
+ * Liste sayfasının gömülü verisindeki ilan → il eşlemesi (`"sales":{"total":…,"sales":[{"id":…,"city":"İzmir",…}]}`).
+ * İlan adresindeki şehir kullanılmaz: adres her ilan için "…-ekspertizli-istanbul-…" yazıyor, Aralık 2026 örnekleminde
+ * 25 ilanın 13'ü aslında Ankara ya da İzmir'deydi. Aynı kayıttaki şase numarası ve otopark adresi okunmaz.
+ */
+export function otoplusListCities(html: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const sales = jsonValueAfter<{ sales?: unknown }>(nextFlightText(html), '"sales":', (v) => !!v && Array.isArray(v.sales));
+  for (const sale of Array.isArray(sales?.sales) ? (sales.sales as Array<Record<string, unknown>>) : []) {
+    const id = sale?.id != null ? String(sale.id) : "";
+    const city = typeof sale?.city === "string" ? provinceFromLocation(sale.city) : null;
+    if (/^\d+$/.test(id) && city) out.set(id, city);
   }
-  return null;
+  return out;
 }
 
 export async function scrapeOtoplusListings(
@@ -110,6 +115,7 @@ export async function scrapeOtoplusListings(
       break;
     }
 
+    const cities = otoplusListCities(html);
     let itemsToProcess = vehicles;
 
     if (skipExisting) {
@@ -158,9 +164,9 @@ export async function scrapeOtoplusListings(
 
       const year = Number(v.vehicleModelDate || v.productionDate) || new Date().getFullYear();
       const mileage = Number(v.mileageFromOdometer?.value) || 0;
-      const rawCity = extractCityFromUrl(v.url || "");
-      const city = rawCity || "Türkiye";
-      const cityVerified = Boolean(rawCity && cityToCoords(rawCity));
+      const listCity = cities.get(idMatch[1]);
+      const city = listCity || "Türkiye";
+      const cityVerified = Boolean(listCity);
 
       // Kaynakta yazmayan özellik tahmin edilmez; kasa tipi başlıktan değil ilan sayfasından (enrich-detail) gelir.
       const rawTrans = (v.vehicleTransmission || "").toLowerCase();

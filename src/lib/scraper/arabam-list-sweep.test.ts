@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { LIST_STALE_MS, LIST_SWEEP, matchModelPath, needsListCheckExpr, pickFamily, skipMsForError, sweepRatio } from "./arabam-list-sweep";
-import type { ArabamListDoc, ArabamListPage } from "./arabam-list";
+import { Types } from "mongoose";
+import {
+  LIST_STALE_MS,
+  LIST_SWEEP,
+  SWEEP_MAX_SPAN_MS,
+  familyKeyOf,
+  findBrandNodes,
+  findModelNode,
+  listSlug,
+  matchModelPath,
+  neededListCheck,
+  needsListCheckExpr,
+  pickFamily,
+  pickListMissing,
+  skipMsForError,
+  sweepCompleteForMissing,
+  sweepRatio,
+} from "./arabam-list-sweep";
+import type { ArabamCategoryNode, ArabamListDoc, ArabamListPage } from "./arabam-list";
 
 const fam = (over: Record<string, unknown>) =>
   ({ key: "k", brand: "Chevrolet", model: "Captiva", unverified: 0, ours: 0, nextPage: 1, pagesFetched: 0, matched: 0, total: null, ...over }) as any;
@@ -100,5 +117,103 @@ describe("needsListCheckExpr", () => {
   it("yakında teyit edilmiş ve vitesi doğrulanmış ilanı saymaz; vitesi doğrulanmamışı yine sayar", () => {
     expect(evalExpr(needsListCheckExpr(now), { ...verifiedGear, lastVerifiedAt: new Date(now.getTime() - 86400_000) })).toBe(false);
     expect(evalExpr(needsListCheckExpr(now), { lastVerifiedAt: new Date(now.getTime() - 86400_000) })).toBe(true);
+  });
+});
+
+describe("listSlug", () => {
+  it("Türkçe dışı aksanları da atar (C-Elysée ailesinin adresi 'c-elys-e' oluyordu)", () => {
+    expect(listSlug("C-Elysée")).toBe("c-elysee");
+    expect(listSlug("Şahin")).toBe("sahin");
+    expect(listSlug("Mercedes-Benz")).toBe("mercedes-benz");
+  });
+});
+
+describe("kategori ağacından marka/model bulma", () => {
+  const node = (level: number, name: string, path: string): ArabamCategoryNode => ({ level, name, path, count: 10 });
+  const root = [
+    node(1, "Otomobil", "otomobil"),
+    node(2, "Citroen", "otomobil/citroen"),
+    node(2, "DS Automobiles", "otomobil/ds-automobiles"),
+    node(2, "Dacia", "otomobil/dacia"),
+    node(2, "Ssangyong", "otomobil/ssangyong"),
+  ];
+
+  it("markayı aynı addan, takma addan ya da kaynağın uzun adından bulur", () => {
+    expect(findBrandNodes(root, "Citroen").map((n) => n.path)).toEqual(["otomobil/citroen"]);
+    expect(findBrandNodes(root, "DS").map((n) => n.path)).toEqual(["otomobil/ds-automobiles"]);
+    expect(findBrandNodes(root, "KG Mobility").map((n) => n.path)).toEqual(["otomobil/ssangyong"]);
+    expect(findBrandNodes(root, "Tesla")).toEqual([]);
+  });
+
+  const models = [
+    node(3, "C-Elysée", "otomobil/citroen-c-elysee"),
+    node(3, "DS 7 Crossback", "arazi-suv-pick-up/ds-automobiles-ds-7-crossback"),
+    node(3, "DS 4", "otomobil/ds-automobiles-ds-4"),
+    node(3, "G", "arazi-suv-pick-up/mercedes-benz-g"),
+    node(3, "Cooper Countryman", "otomobil/mini-cooper-countryman"),
+    node(3, "Corolla Cross", "arazi-suv-pick-up/toyota-corolla-cross"),
+    node(3, "Ioniq 5", "arazi-suv-pick-up/hyundai-ioniq-5"),
+    node(3, "Ioniq 6", "otomobil/hyundai-ioniq-6"),
+  ];
+
+  it("aynı adı aksan, tire ve 'Serisi' farkı gözetmeden bulur", () => {
+    expect(findModelNode(models, "Citroen", "C-Elysée")?.path).toBe("otomobil/citroen-c-elysee");
+    expect(findModelNode(models, "Mercedes-Benz", "G Serisi")?.path).toBe("arazi-suv-pick-up/mercedes-benz-g");
+    expect(findModelNode(models, "DS", "DS4")?.path).toBe("otomobil/ds-automobiles-ds-4");
+  });
+
+  it("kaynağın marka ön ekiyle yazdığı modeli bulur", () => {
+    expect(findModelNode(models, "DS", "7 Crossback")?.path).toBe("arazi-suv-pick-up/ds-automobiles-ds-7-crossback");
+  });
+
+  it("'sonu bizim ad' kuralı yalnızca istenince ve tek adayda uygulanır", () => {
+    expect(findModelNode(models, "Mini", "Countryman")).toBeNull();
+    expect(findModelNode(models, "Mini", "Countryman", { allowSuffix: true })?.path).toBe("otomobil/mini-cooper-countryman");
+  });
+
+  it("sonuna kelime eklenmiş başka aracı (Corolla Cross, Ioniq 5) eşleştirmez", () => {
+    expect(findModelNode(models, "Toyota", "Corolla", { allowSuffix: true })).toBeNull();
+    expect(findModelNode(models, "Hyundai", "Ioniq", { allowSuffix: true })).toBeNull();
+  });
+
+  it("marka adıyla aynı ya da boş model adını aramaz", () => {
+    expect(findModelNode([node(3, "SsangYong", "otomobil/ssangyong-x")], "SsangYong", "SsangYong")).toBeNull();
+    expect(findModelNode(models, "Citroen", "")).toBeNull();
+  });
+});
+
+describe("listede görünmeyen ilanlar", () => {
+  it("tur eksiksizse hüküm verir: 1. sayfadan başlamış, toplamın %90'ı görülmüş, 3 günden kısa sürmüş", () => {
+    const startedAt = new Date(now.getTime() - 60 * 60_000);
+    expect(sweepCompleteForMissing({ startedAt, seen: 95, total: 100 }, now)).toBe(true);
+    expect(sweepCompleteForMissing({ startedAt, seen: 60, total: 100 }, now)).toBe(false); // kaynak sayfa sınırı ya da atlanan sayfa
+    expect(sweepCompleteForMissing({ startedAt: null, seen: 95, total: 100 }, now)).toBe(false); // tur 1. sayfadan başlamadı
+    expect(sweepCompleteForMissing({ startedAt, seen: 0, total: 0 }, now)).toBe(false);
+    expect(sweepCompleteForMissing({ startedAt: new Date(now.getTime() - SWEEP_MAX_SPAN_MS - 1), seen: 100, total: 100 }, now)).toBe(false);
+  });
+
+  it("aile üyeliği plandaki anahtarla seçilir; benzer adlı başka model ve başka üst kategori hüküm dışı", () => {
+    const id = () => new Types.ObjectId();
+    const corolla = { _id: id(), brand: "Toyota", model: "Corolla 1.6", vehicleClass: "otomobil" };
+    const cross = { _id: id(), brand: "Toyota", model: "Corolla Cross", vehicleClass: "otomobil" };
+    const suv = { _id: id(), brand: "Toyota", model: "Corolla", vehicleClass: "suv-pickup" };
+    const key = familyKeyOf("Toyota", "Corolla")!;
+    expect(key).toBeTruthy();
+    expect(pickListMissing([corolla, cross, suv], key, "otomobil")).toEqual([corolla._id]);
+  });
+
+  it("liste sayfasında görülen ilanın kontrol bekleyip beklemediği (verim ölçüsü)", () => {
+    const geared = { featuresVerifiedAt: new Date(now.getTime() - 30 * 86400_000), verifiedFeatures: ["transmission"] };
+    expect(neededListCheck({ ...geared, lastVerifiedAt: new Date(now.getTime() - 86400_000) }, now)).toBe(false);
+    expect(neededListCheck({ ...geared, lastVerifiedAt: new Date(now.getTime() - LIST_STALE_MS - 60_000) }, now)).toBe(true);
+    expect(neededListCheck({ lastVerifiedAt: new Date(now.getTime() - 86400_000) }, now)).toBe(true);
+  });
+
+  it("yarıda kalmış yeni tur, orandan bağımsız önce bitirilir; 3 günü geçen tur önceliğini kaybeder", () => {
+    const fresh = fam({ key: "yarim", path: "otomobil/x-y", nextPage: 3, unverified: 0, total: 100, sweepStartedAt: new Date(now.getTime() - 3600_000) });
+    const better = fam({ key: "iyi", unverified: 300, total: 600 });
+    expect(pickFamily([better, fresh], now)?.key).toBe("yarim");
+    const stale = fam({ ...fresh, key: "eski", sweepStartedAt: new Date(now.getTime() - SWEEP_MAX_SPAN_MS - 1) });
+    expect(pickFamily([better, stale], now)?.key).toBe("iyi");
   });
 });

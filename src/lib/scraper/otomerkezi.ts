@@ -1,4 +1,4 @@
-import { cityToCoords } from "@/lib/city-coords";
+import { provinceFromLocation } from "@/lib/scraper/location-province";
 import { normalizeBrand } from "@/lib/normalize-brand";
 import { fetchPageHtml } from "@/lib/scraper/browser-scrape";
 import { reportProgress } from "@/lib/scraper/progress";
@@ -142,11 +142,14 @@ function extractRscVehicles(html: string): RscVehicle[] {
 }
 
 
+/**
+ * Şube adından il: "ELAZIĞ" → Elazığ, "SİLİVRİ" (İstanbul ilçesi) → İstanbul. "Merkez" ve "OTOMERKEZİ GÜLSUYU" gibi il
+ * bilgisi taşımayan şube adları bilinmiyor kalır; bunların ili ilan sayfasının "Lokasyon" alanından okunur (detail-sources).
+ * Eskiden serbest metin cityToCoords'un kısmi eşleşmesine veriliyordu.
+ */
 function resolvableCity(dealer: string): { city: string; verified: boolean } {
-  const cleaned = (dealer || "").trim();
-  if (!cleaned || cleaned === "Merkez") return { city: "Türkiye", verified: false };
-  const candidate = titleCase(cleaned);
-  return cityToCoords(candidate) ? { city: candidate, verified: true } : { city: "Türkiye", verified: false };
+  const province = provinceFromLocation(dealer);
+  return province ? { city: province, verified: true } : { city: "Türkiye", verified: false };
 }
 
 function rscVehicleToListing(vehicle: RscVehicle): ScrapedListing | null {
@@ -272,10 +275,8 @@ function parseOtomerkeziLdJson(html: string): { listings: ScrapedListing[]; unsa
       yearVerified: Number(item.productionDate) > 0,
       price: item.offers.price,
       mileage: mileageFromDescription(description),
-      city: item.offers.seller?.address?.addressLocality && cityToCoords(item.offers.seller.address.addressLocality)
-        ? item.offers.seller.address.addressLocality
-        : "Türkiye",
-      cityVerified: Boolean(item.offers.seller?.address?.addressLocality && cityToCoords(item.offers.seller.address.addressLocality)),
+      city: resolvableCity(item.offers.seller?.address?.addressLocality || "").city,
+      cityVerified: resolvableCity(item.offers.seller?.address?.addressLocality || "").verified,
       description,
       imageUrl: item.image?.[0] || "",
       images: item.image?.filter(Boolean),

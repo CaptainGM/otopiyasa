@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   carvakPartName,
+  normalizeDrivetrain,
   normalizePartState,
   parseCarvakDynamic,
   parseDodDetail,
   parseOtomerkeziDetail,
+  parseVavaDetail,
   summarizeParts,
 } from "./detail-sources";
 
@@ -104,6 +106,33 @@ describe("parseDodDetail", () => {
   it("hiç veri yoksa okumaz", () => {
     expect(parseDodDetail(null, null, null)).toBeNull();
   });
+
+  it("konumu aracı satan bayinin ilinden, çekişi kaynağın kendi alanından alır", () => {
+    const d = parseDodDetail([], null, [{ brandName: "SKODA", modelName: "OCTAVIA", firmCode: "Örnek Otomotiv", firmCity: "Kayseri", transmissionTypeDefinition: "Önden Çekiş" }])!;
+    expect(d.city).toBe("Kayseri");
+    expect(d.address).toBe("Örnek Otomotiv (DOD bayisi), Kayseri");
+    expect(d.drivetrain).toBe("Önden Çekiş");
+  });
+
+  it("il olmayan konumda ve tanınmayan çekişte hüküm vermez", () => {
+    const d = parseDodDetail([], null, [{ brandName: "SKODA", firmCode: "X", firmCity: "Bilinmiyor", transmissionTypeDefinition: "Diğer" }])!;
+    expect(d.city).toBeUndefined();
+    expect(d.address).toBeUndefined();
+    expect(d.drivetrain).toBeUndefined();
+  });
+});
+
+describe("normalizeDrivetrain", () => {
+  it("kaynakların çekiş yazımını sitedeki sözlüğe çevirir", () => {
+    expect(normalizeDrivetrain("Önden Çekiş")).toBe("Önden Çekiş");
+    expect(normalizeDrivetrain("FWD")).toBe("Önden Çekiş");
+    expect(normalizeDrivetrain("Arkadan İtiş")).toBe("Arkadan İtiş");
+    expect(normalizeDrivetrain("RWD")).toBe("Arkadan İtiş");
+    expect(normalizeDrivetrain("4x4")).toBe("4x4");
+    expect(normalizeDrivetrain("AWD")).toBe("4x4");
+    expect(normalizeDrivetrain("")).toBeUndefined();
+    expect(normalizeDrivetrain("Bilinmiyor")).toBeUndefined();
+  });
 });
 
 describe("parseOtomerkeziDetail", () => {
@@ -122,5 +151,65 @@ describe("parseOtomerkeziDetail", () => {
 
   it("aynı adresi paylaşan başka aracın sayfasını yazmaz", () => {
     expect(parseOtomerkeziDetail(page("2718"), "2700")).toBeNull();
+  });
+});
+
+describe("parseOtomerkeziDetail — şube konumu", () => {
+  const page = (id: string, location: string) =>
+    `<script>self.__next_f.push([1,"{\\"images\\":[\\"https://asset.otomerkezi.net/car-photo/${id}_1.jpg\\",\\"https://asset.otomerkezi.net/car-photo/${id}_2.jpg\\"]}"])</script>` +
+    `<dl><div><dt><span><svg></svg></span>Kasa Tipi</dt><dd class="text-sm">Sedan</dd></div>` +
+    `<div><dt><span><svg></svg></span>Lokasyon</dt><dd class="text-sm font-bold">${location}</dd></div></dl>`;
+
+  it("Lokasyon il adıyla başlıyorsa ili ve şubeyi yazar, sitenin varsayılan kasa tipini almaz", () => {
+    const d = parseOtomerkeziDetail(page("2961", "İSTANBUL MALTEPE MERKEZ"), "2961")!;
+    expect(d.city).toBe("İstanbul");
+    expect(d.address).toBe("İstanbul Maltepe Merkez (Otomerkezi)");
+    expect(d.bodyType).toBeUndefined();
+  });
+
+  it("tek ile ait ilçe adını ile çevirir, il bilgisi olmayan şube adında konum yazmaz", () => {
+    expect(parseOtomerkeziDetail(page("2961", "SİLİVRİ"), "2961")!.city).toBe("İstanbul");
+    const d = parseOtomerkeziDetail(page("2961", "OTOMERKEZİ GÜLSUYU"), "2961")!;
+    expect(d.city).toBeUndefined();
+    expect(d.address).toBeUndefined();
+  });
+});
+
+describe("parseVavaDetail", () => {
+  const base = {
+    id: "00000000-0000-4000-8000-000000000001",
+    mainImageUrl: "https://cdn.example/cover.webp",
+    images: [{ url: "https://cdn.example/interior.webp" }, { url: "https://cdn.example/cover.webp" }],
+    colorCode: "DKGY",
+    bodyType: "Hatchback 5 kapi",
+    driveType: "FWD",
+    engineVolumeLiters: 1.4,
+    engineHorsePower: 0,
+    fuelType: "Benzin",
+    transmission: "Otomatik",
+    isRepainted: true,
+    isReplaced: false,
+    hasTramer: false,
+  };
+
+  it("sitenin kendi renk etiketini, çekişi ve motor hacmini okur; kapak fotoğrafını başta tutar", () => {
+    const d = parseVavaDetail(base)!;
+    expect(d.color).toBe("Koyu Gri");
+    expect(d.bodyType).toBe("Hatchback");
+    expect(d.drivetrain).toBe("Önden Çekiş");
+    expect(d.engineSize).toBe(1.4);
+    expect(d.horsepower).toBeUndefined();
+    expect(d.images).toEqual(["https://cdn.example/cover.webp", "https://cdn.example/interior.webp"]);
+    // Liste verisiyle aynı hesap: detay okuyucusuna geçince liste taraması bu alanları güncellemiyor.
+    expect(d.paintChange).toBe("Boyalı parça var");
+    expect(d.damageFlag).toBe(false);
+  });
+
+  it("'Diğer' rengi, sıfır motor hacmini ve elektrikli aracın hacmini bilinmiyor bırakır", () => {
+    const d = parseVavaDetail({ ...base, colorCode: "OTER", engineVolumeLiters: 0 })!;
+    expect(d.color).toBeUndefined();
+    expect(d.engineSize).toBeUndefined();
+    expect(parseVavaDetail({ ...base, fuelType: "Elektrik", engineVolumeLiters: 1 })!.engineSize).toBeUndefined();
+    expect(parseVavaDetail({})).toBeNull();
   });
 });

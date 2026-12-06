@@ -75,6 +75,16 @@ export interface HomeWatcherHourDoc {
   listPages: number;
   listMatched: number;
   listCorrected: number;
+  /** Liste sayfalarında bulunanlardan gerçekten kontrol bekleyenler (liste taramasının verimi). */
+  listNeeded: number;
+  /** Tur sonunda "listede görünmedi" diye kontrol sırasında öne alınan ilanlar. */
+  listMissingMarked: number;
+  /** Önceden "listede görünmedi" denip sonra liste sayfasında görülenler (işaretin yanılma ölçüsü). */
+  listMissingSeen: number;
+  /** "Listede görünmedi" işaretli olup ilan sayfasından kontrol edilenler: kaçı canlı, kaçı arşive gitti. */
+  missingChecked: number;
+  missingAlive: number;
+  missingArchived: number;
 }
 
 const HomeWatcherHourSchema = new Schema<HomeWatcherHourDoc>(
@@ -97,6 +107,12 @@ const HomeWatcherHourSchema = new Schema<HomeWatcherHourDoc>(
     listPages: { type: Number, default: 0 },
     listMatched: { type: Number, default: 0 },
     listCorrected: { type: Number, default: 0 },
+    listNeeded: { type: Number, default: 0 },
+    listMissingMarked: { type: Number, default: 0 },
+    listMissingSeen: { type: Number, default: 0 },
+    missingChecked: { type: Number, default: 0 },
+    missingAlive: { type: Number, default: 0 },
+    missingArchived: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
@@ -137,6 +153,8 @@ export interface WatcherBatchResult {
   }>;
   /** Uyku düşülmüş süreyi gerçek parti aralığına saatlik dağıtmak için. */
   startedAt?: Date;
+  /** Partide "listede görünmedi" işaretiyle öne alınıp kontrol edilenler (bitiş saatine yazılır). */
+  listMissing?: { checked: number; alive: number; archived: number };
 }
 
 /**
@@ -191,6 +209,13 @@ export async function recordWatcherBatch(result: WatcherBatchResult, end = new D
             batches: bucket.batches || 0,
             pauses: bucket.pauses || 0,
             pausedMinutes: bucket.pausedMinutes || 0,
+            ...(bucket === completionBucket && result.listMissing?.checked
+              ? {
+                  missingChecked: result.listMissing.checked,
+                  missingAlive: result.listMissing.alive,
+                  missingArchived: result.listMissing.archived,
+                }
+              : {}),
           },
         },
         { upsert: true }
@@ -228,13 +253,29 @@ export async function recordWatcherDiscovery(inserted: number, now = new Date())
 }
 
 /** Liste sayfası taramasının sonucunu içinde bulunulan saate ekler. */
-export async function recordWatcherListSweep(pages: number, matched: number, corrected: number, now = new Date()): Promise<void> {
+export async function recordWatcherListSweep(
+  pages: number,
+  matched: number,
+  corrected: number,
+  now = new Date(),
+  extra: { needed?: number; missingMarked?: number; missingSeen?: number } = {}
+): Promise<void> {
   if (!(pages > 0)) return;
   try {
     const { timestamp, dateStr, hour } = turkeyHourOf(now);
     await HomeWatcherHour.findOneAndUpdate(
       { watcherId: HOME_WATCHER_ID, timestamp },
-      { $setOnInsert: { dateStr, hour }, $inc: { listPages: pages, listMatched: matched, listCorrected: corrected } },
+      {
+        $setOnInsert: { dateStr, hour },
+        $inc: {
+          listPages: pages,
+          listMatched: matched,
+          listCorrected: corrected,
+          listNeeded: extra.needed || 0,
+          listMissingMarked: extra.missingMarked || 0,
+          listMissingSeen: extra.missingSeen || 0,
+        },
+      },
       { upsert: true }
     );
   } catch (err) {

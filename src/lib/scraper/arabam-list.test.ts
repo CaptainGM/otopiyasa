@@ -140,3 +140,44 @@ describe("parseArabamListPage ilan alanları", () => {
     });
   });
 });
+
+describe("parseArabamListPage sayfa yolu ve kategori ağacı", () => {
+  const withTree = (absolutePath: string, mobileItems: unknown[]) => {
+    const model = { AbsolutePath: absolutePath, Total: 3, TotalPages: 1, Documents: [], CategoryFacets: [{ Items: [], MobileItems: mobileItems }] };
+    return `<html><script>var model = ${JSON.stringify(model)};</script></html>`;
+  };
+
+  it("kaynağın açtığı sayfanın yolunu ve marka sayfasındaki model düğümlerini verir", () => {
+    const html = withTree("otomobil/citroen", [
+      {
+        Name: "Otomobil",
+        AbsoluteUrl: "otomobil",
+        Level: 1,
+        Count: 100,
+        SubCategories: [
+          {
+            Name: "Citroen",
+            AbsoluteUrl: "otomobil/citroen",
+            Level: 2,
+            Count: 40,
+            SubCategories: [{ Name: "C-Elysée", AbsoluteUrl: "otomobil/citroen-c-elysee", Level: 3, Count: 12, SubCategories: [] }],
+          },
+        ],
+      },
+    ]);
+    const page = parseArabamListPage(html);
+    expect(page.absolutePath).toBe("otomobil/citroen");
+    expect(page.categoryTree).toEqual([
+      { name: "Otomobil", path: "otomobil", level: 1, count: 100 },
+      { name: "Citroen", path: "otomobil/citroen", level: 2, count: 40 },
+      { name: "C-Elysée", path: "otomobil/citroen-c-elysee", level: 3, count: 12 },
+    ]);
+  });
+
+  it("AbsoluteUrl yoksa '/ikinci-el/...' adresinden yolu çıkarır", () => {
+    const html = withTree("/Otomobil/", [{ Name: "Dacia", Url: "/ikinci-el/otomobil/dacia", Level: 2, Count: 5 }]);
+    const page = parseArabamListPage(html);
+    expect(page.absolutePath).toBe("otomobil");
+    expect(page.categoryTree).toEqual([{ name: "Dacia", path: "otomobil/dacia", level: 2, count: 5 }]);
+  });
+});

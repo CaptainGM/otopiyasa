@@ -153,6 +153,12 @@ const CarSchema = new Schema(
      */
     verifyPriorityAt: { type: Date, default: undefined },
     /**
+     * Arabam: ilanın model ailesi liste sayfalarında baştan sona gezildi ama ilan görünmedi (satılmış olma ihtimali yüksek).
+     * Yalnızca bekçinin ilan sayfası kontrol sırasını öne alır, arşiv kararı vermez (bkz. scraper/arabam-list-sweep.ts).
+     * İlan canlı görülünce, kontrol denenince ya da arşivlenince silinir.
+     */
+    listMissingAt: { type: Date, default: undefined },
+    /**
      * Açıklamadan okunan boya/değişen/tramer (bkz. lib/description-damage.ts). Kaynak şeması boşsa ya da satıcı işaretlemeden
      * "Tamamı orjinal" bırakmışsa etkin hasar bu özetten gelir (lib/damage-effective.ts). v: ayrıştırıcı sürümü, eskiyse yeniden hesaplanır.
      */
@@ -210,6 +216,7 @@ CarSchema.index({ title: "text", brand: "text", model: "text" });
 CarSchema.index({ status: 1, createdAt: -1 });
 CarSchema.index({ status: 1, vehicleClass: 1, createdAt: -1 });
 CarSchema.index({ verifyPriorityAt: 1 }, { sparse: true });
+CarSchema.index({ listMissingAt: 1 }, { sparse: true });
 // "Haftanın fırsatları" ve tümü listesi: fırsat ilanlar indirime göre sıralı (bkz. lib/market-fair.ts).
 CarSchema.index({ "market.deal": 1, "market.disc": -1 }, { sparse: true });
 CarSchema.index({ "market.deal": 1, "market.dealScore": -1 }, { sparse: true });

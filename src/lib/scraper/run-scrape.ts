@@ -77,6 +77,8 @@ function pickAdapters(source: "sahibinden" | "arabam" | "otomerkezi" | "vavacars
 
   // Dağıtık rotasyon: Hızlı ve temiz kurumsal kaynaklar (Otokoç, VavaCars, Otoplus, DOD vb.)
   // arasına yayılarak Arabam'a tek seferde aşırı yük binmesi ve Cloudflare tetiklenmesi önlenir.
+  // İkinciyeni "hepsi"nde yok: kaynak boş veri döndürüyor ve erişimi reddediyor (7/24 motorda da kapalı). Yalnızca
+  // açıkça istenirse (source: "ikinciyeni") denenir.
   return [
     otokocAdapter,
     vavacarsAdapter,
@@ -84,7 +86,6 @@ function pickAdapters(source: "sahibinden" | "arabam" | "otomerkezi" | "vavacars
     dodAdapter,
     otomerkeziAdapter,
     carvakAdapter,
-    ikinciyeniAdapter,
     arabamAdapter,
   ];
 }
@@ -268,10 +269,10 @@ export async function saveListing(
     // yalnızca "canlı görüldü" bilgisi seyrek olarak işlenir.
     if (!anyChange) {
       const lastSeen = existing.lastVerifiedAt ? new Date(existing.lastVerifiedAt).getTime() : 0;
-      if (markVerified && (existing.missingSince || now.getTime() - lastSeen > SEEN_WRITE_INTERVAL_MS)) {
+      if (markVerified && (existing.missingSince || (existing as any).listMissingAt || now.getTime() - lastSeen > SEEN_WRITE_INTERVAL_MS)) {
         await Car.updateOne(
           { _id: existing._id },
-          { $set: { lastVerifiedAt: now, lastVerifyAttemptAt: now }, $unset: { missingSince: 1, missingChecks: 1, verifyPriorityAt: 1 } },
+          { $set: { lastVerifiedAt: now, lastVerifyAttemptAt: now }, $unset: { missingSince: 1, missingChecks: 1, verifyPriorityAt: 1, listMissingAt: 1 } },
           { timestamps: false }
         );
       }
@@ -372,6 +373,7 @@ export async function saveListing(
       existing.missingSince = undefined;
       existing.missingChecks = undefined;
       (existing as any).verifyPriorityAt = undefined;
+      (existing as any).listMissingAt = undefined;
     }
 
     const damageInfoChanged = damageChanged || damageFlagChanged || paintChanged;

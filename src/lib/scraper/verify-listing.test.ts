@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { BlockStreak, classifyOtokocHtml, classifyRedirect, listingIdFromUrl, sanitizeRefresh, statusAfterArchival } from "./verify-listing";
+import { BlockStreak, LIST_MISSING_SHARE, classifyOtokocHtml, classifyRedirect, listingIdFromUrl, sanitizeRefresh, statusAfterArchival, verifyClaimPlan } from "./verify-listing";
 import type { ScrapedListing } from "./types";
 
 describe("classifyOtokocHtml", () => {
@@ -107,5 +107,20 @@ describe("sanitizeRefresh", () => {
 
   it("eski fiyat bilinmiyorsa pozitif fiyatı korur", () => {
     expect(sanitizeRefresh({ ...base, price: 470000 }).price).toBe(470000);
+  });
+});
+
+describe("verifyClaimPlan", () => {
+  it("sıra: kullanıcının açtığı ilanlar → listede görünmeyenler (partinin en fazla %75'i) → en eskiler", () => {
+    const plan = verifyClaimPlan(20);
+    expect(plan.map((t) => Object.keys(t.sort)[0])).toEqual(["verifyPriorityAt", "listMissingAt", "lastVerifiedAt"]);
+    expect(plan[0]).toMatchObject({ filter: { verifyPriorityAt: { $exists: true } }, max: 20 });
+    expect(plan[1]).toMatchObject({ filter: { listMissingAt: { $exists: true } }, max: Math.ceil(20 * LIST_MISSING_SHARE) });
+    expect(plan[2]).toMatchObject({ filter: {}, max: 20 });
+  });
+
+  it("listede görünmeyenler partiyi tek başına doldurmaz: en eskilere her partide yer kalır", () => {
+    expect(verifyClaimPlan(20)[1].max).toBeLessThan(20);
+    expect(verifyClaimPlan(1)[1].max).toBe(1);
   });
 });

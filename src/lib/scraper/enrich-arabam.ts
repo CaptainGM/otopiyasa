@@ -261,7 +261,7 @@ export async function runEnrichArabamBatch(limit = 25): Promise<{
             lastVerifyAttemptAt: new Date(),
             detailCheckedAt: new Date(),
           },
-          $unset: { missingSince: 1, missingChecks: 1, detailCheckFailedAt: 1 },
+          $unset: { missingSince: 1, missingChecks: 1, detailCheckFailedAt: 1, listMissingAt: 1 },
           ...verifiedAdd(listing),
         },
         { timestamps: priceChanged }

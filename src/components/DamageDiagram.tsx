@@ -1,5 +1,5 @@
 import { parseDamageReport, damageLevelLabel, type DamageLevel } from "@/lib/damage-report";
-import { effectivePaintChange, heavyDamageRecord } from "@/lib/damage-effective";
+import { damageRecordLabel, effectivePaintChange, heavyDamageRecord } from "@/lib/damage-effective";
 import type { DescDamageRecord } from "@/types";
 
 
@@ -57,7 +57,7 @@ export function DamageDiagram({
   const report = parseDamageReport(effective.paintChange);
   const hasDamageRecord = Boolean(damageFlag);
   const heavy = heavyDamageRecord({ damageFlag, sourceSite });
-  const recordLabel = !hasDamageRecord ? "" : heavy && sourceSite !== "user" ? "Ağır hasar kaydı" : heavy ? "Hasar kaydı (tramer ya da ağır hasar)" : "Hasar kaydı (tramer)";
+  const recordLabel = damageRecordLabel({ damageFlag, sourceSite });
   // Şemadaki yazı 114 birimlik alana sığmalı (13 px kalın yazıda ~15 harf); uzun etiket kesiliyordu ("Hasar Kayıtlı (Tra…").
   const recordShort = !hasDamageRecord ? "" : heavy && sourceSite !== "user" ? "Ağır hasar" : heavy ? "Hasar kaydı" : "Tramer kaydı";
   // Eğer hasar kaydı bildirilmiş ama parça dökümü yazılmamışsa gri "bilgi yok" demek çelişkidir:

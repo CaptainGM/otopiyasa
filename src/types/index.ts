@@ -40,8 +40,13 @@ export interface EquipmentItem {
   id: string;
   name: string;
   present: boolean;
-  /** "var" | "yok" | "bilinmiyor" (ilan metninde hiç geçmiyor; "yok" değildir). Eski istemciler yalnızca `present` okur. */
+  /** "var" | "yok" | "bilinmiyor" (hiçbir dayanak yok; "yok" değildir). Eski istemciler yalnızca `present` okur. */
   status?: "var" | "yok" | "bilinmiyor";
+  /** Dayanak: "ilan" ilanın kendi metni (kesin); "paket" aynı paketteki ilanların payı; "kural" paket adı/dönem/mevzuat kuralı (tahmin). */
+  source?: "ilan" | "paket" | "kural";
+  /** Aynı paketteki (model yılı ±1) ilan sayısı ve bu donanımı yazanların payı (0-1). */
+  packageCount?: number;
+  packageShare?: number;
 }
 
 export interface EquipmentCategory {

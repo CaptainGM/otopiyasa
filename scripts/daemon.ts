@@ -252,6 +252,11 @@ async function main() {
       const { refreshConsumptionStatsIfStale } = await import("@/lib/fuel-cost-data");
       const consumption = await refreshConsumptionStatsIfStale(50 * 60 * 1000);
       if (consumption) log(`⛽ [TÜKETİM] ${consumption.models} model anahtarı, ${Math.round(consumption.bytes / 1024)} KB, ${Math.round(consumption.ms / 1000)} sn.`);
+      // Karşılaştırma donanımı için paket istatistiği (aynı paketteki ilanların donanım yazma payı): günde bir yeterli
+      // (bkz. lib/package-equipment.ts). İlan açıklamalarını taradığı için ~3 dk sürer.
+      const { refreshPackageEquipmentIfStale } = await import("@/lib/package-equipment");
+      const pkg = await refreshPackageEquipmentIfStale(20 * 60 * 60 * 1000);
+      if (pkg) log(`🧰 [PAKET DONANIM] ${pkg.groups} paket-yıl grubu, ${pkg.counted} ilan sayıldı (${pkg.scanned} tarandı, ${Math.round(pkg.ms / 1000)} sn).`);
     } catch (err: unknown) {
       console.warn(`[PİYASA] ${(err as Error)?.message || err}`);
     } finally {

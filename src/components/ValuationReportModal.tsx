@@ -6,7 +6,7 @@ import { formatNumber, formatPrice } from "@/lib/utils";
 import { marketPosition } from "@/lib/market-position";
 import { findModelAdvisory } from "@/lib/model-advisories";
 import { resolveTechnicalSpecs } from "@/lib/catalog/specs-catalog";
-import { evaluateCarEquipment } from "@/lib/catalog/car-equipment";
+import { evaluateCarEquipment, type EquipmentCategory, type EquipmentItem } from "@/lib/catalog/car-equipment";
 import { heavyDamageRecord, TRAMER_FLAG_SOURCES } from "@/lib/damage-effective";
 import type { ChecklistItem } from "@/lib/buyer-checklist";
 import { BuyerChecklistList } from "@/components/BuyerChecklistCard";
@@ -59,6 +59,11 @@ interface ValuationReportModalProps {
   fairN?: number | null;
   /** İlandaki (ya da formdaki) bilgilere göre satıcıya/eksperde sorulacaklar; boşsa bölüm gösterilmez. */
   checklist?: ChecklistItem[];
+  /**
+   * Sunucuda hesaplanmış donanım matrisi (ilan sayfası; aynı paketteki ilanların payı dahil, karşılaştırma ekranıyla aynı sonuç).
+   * Verilmezse (tahmin formu) yalnızca metin ve kurallarla burada hesaplanır.
+   */
+  equipmentCategories?: EquipmentCategory[] | null;
   comparables?: Array<{
     _id: string;
     title: string;
@@ -70,6 +75,28 @@ interface ValuationReportModalProps {
     city?: string;
     listingUrl?: string;
   }>;
+}
+
+/** Donanım rozeti: ilanda yazan düz "✓ Var"/"✕ Yok"; paket payı "~Var %62"; kural tahmini "~Var"/"~Yok". */
+function equipmentBadgeText(item: EquipmentItem): string {
+  if (item.status === "bilinmiyor") return "Bilinmiyor";
+  const solid = item.source === "ilan";
+  if (item.status === "var") {
+    if (solid) return "✓ Var";
+    return item.source === "paket" && item.packageShare !== undefined ? `~Var %${Math.round(item.packageShare * 100)}` : "~Var";
+  }
+  return solid ? "✕ Yok" : "~Yok";
+}
+
+function equipmentBadgeClass(item: EquipmentItem): string {
+  const solid = item.source === "ilan";
+  if (item.status === "var") {
+    return solid ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" : "bg-emerald-500/5 text-emerald-300/70 border border-emerald-500/15";
+  }
+  if (item.status === "yok") {
+    return solid ? "bg-rose-500/15 text-rose-300 border border-rose-500/20" : "bg-rose-500/5 text-rose-300/60 border border-rose-500/10";
+  }
+  return "bg-slate-800 text-slate-400 border border-slate-700";
 }
 
 function formatEngineVolume(size?: number | string | null): string {
@@ -90,6 +117,7 @@ export function ValuationReportModal({
   fairN,
   checklist = [],
   comparables = [],
+  equipmentCategories: serverEquipment,
 }: ValuationReportModalProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -254,8 +282,9 @@ export function ValuationReportModal({
     });
   }, [car]);
 
-  // Donanım matrisini kural motoruyla çöz (Güvenlik, Konfor, Multimedya, Dış Donanım)
+  // Donanım matrisi: ilan sayfasında sunucunun sonucu; formda metin ve kurallarla burada (Güvenlik, Konfor, Multimedya, Dış Donanım).
   const equipmentCategories = useMemo(() => {
+    if (serverEquipment && serverEquipment.length > 0) return serverEquipment;
     return evaluateCarEquipment({
       brand: car.brand,
       model: car.model,
@@ -270,7 +299,7 @@ export function ValuationReportModal({
           }
         : undefined,
     });
-  }, [car]);
+  }, [car, serverEquipment]);
 
   // 12 aylık değer projeksiyonu: modelin ölçülen pratikte yıllık kaybından (yaşın etkisi + yılda ~15 bin km). Eskiden her araç
   // için sabit %1,5 / %3 / %6 yazılıyordu; oran hesaplanamıyorsa projeksiyon gösterilmez.
@@ -866,20 +895,24 @@ export function ValuationReportModal({
             <div className="space-y-4 pt-2 border-t border-slate-800/80">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Doğrulanmış Donanım & Güvenlik Özellikleri Matrisi
+                  Donanım & Güvenlik Özellikleri
                 </h3>
-                <div className="flex items-center gap-2.5 text-[10px] text-slate-400 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800">
+                <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-slate-400 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800">
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> ✓ Var
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> ✓ Var / ✕ Yok: ilanda yazıyor
                   </span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-rose-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400" /> ✕ Yok
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-400/70">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/50" /> ~: tahmin
                   </span>
                   <span className="inline-flex items-center gap-1 font-semibold text-slate-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-slate-500" /> Kesin Değil
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-500" /> Bilinmiyor
                   </span>
                 </div>
               </div>
+              <p className="text-[10px] leading-relaxed text-slate-500">
+                “~Var %62”: ilanda yazmıyor ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62’si yazıyor.
+                Diğer “~” değerler paket adı ya da model yılı kuralından gelen, doğrulanmamış tahminlerdir.
+              </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {equipmentCategories.map((cat) => (
@@ -892,7 +925,8 @@ export function ValuationReportModal({
                         {cat.title}
                       </span>
                       <span className="text-[10px] text-slate-400 font-medium">
-                        {cat.items.filter((i) => i.status === "var").length} / {cat.items.length} Özellik Mevcut
+                        {cat.items.filter((i) => i.status === "var" && i.source === "ilan").length} ilanda yazıyor ·{" "}
+                        {cat.items.filter((i) => i.status === "var" && i.source !== "ilan").length} tahmini / {cat.items.length}
                       </span>
                     </div>
 
@@ -905,16 +939,8 @@ export function ValuationReportModal({
                           <span className="mr-1 min-w-0 break-words text-[11px] font-medium text-slate-200">
                             {item.name}
                           </span>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                              item.status === "var"
-                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                : item.status === "yok"
-                                ? "bg-rose-500/15 text-rose-300 border border-rose-500/20"
-                                : "bg-slate-800 text-slate-400 border border-slate-700"
-                            }`}
-                          >
-                            {item.status === "var" ? "✓ Var" : item.status === "yok" ? "✕ Yok" : "Kesin Değil"}
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${equipmentBadgeClass(item)}`}>
+                            {equipmentBadgeText(item)}
                           </span>
                         </div>
                       ))}

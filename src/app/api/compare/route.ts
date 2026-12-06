@@ -5,7 +5,7 @@ import { Car } from "@/models/Car";
 import { getMarketMap, segmentKey } from "@/lib/market-price";
 import { isLeanCarDoc, serializeCarPublic } from "@/lib/serialize-car";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
-import { evaluateCarEquipment } from "@/lib/catalog/car-equipment";
+import { evaluateListingsEquipment } from "@/lib/package-equipment";
 import { resolveTechnicalSpecs } from "@/lib/catalog/specs-catalog";
 
 export async function GET(request: Request) {
@@ -33,11 +33,27 @@ export async function GET(request: Request) {
     const docs = (cars as unknown[]).filter(isLeanCarDoc);
 
     const excludedListingIds = docs.map((car) => new Types.ObjectId(car._id.toString()));
-    const marketMap = await getMarketMap(
-      docs.map((c) => ({ brand: c.brand, model: c.model, year: c.year, vehicleClass: c.vehicleClass })),
-      excludedListingIds
-    );
-    const serialized = docs.map((d) => {
+    const [marketMap, equipmentList] = await Promise.all([
+      getMarketMap(
+        docs.map((c) => ({ brand: c.brand, model: c.model, year: c.year, vehicleClass: c.vehicleClass })),
+        excludedListingIds
+      ),
+      // Donanım: ilanın metni, aynı paketteki ilanların payı ve kurallar (bkz. lib/package-equipment.ts).
+      evaluateListingsEquipment(
+        docs.map((d) => ({
+          brand: d.brand,
+          model: d.model,
+          year: d.year,
+          vehicleClass: d.vehicleClass,
+          title: d.title,
+          description: d.description,
+          features: d.features,
+          sourceSite: d.sourceSite,
+          listingUrl: d.listingUrl,
+        }))
+      ),
+    ]);
+    const serialized = docs.map((d, i) => {
       const publicCar = serializeCarPublic(d, marketMap.get(segmentKey(d.brand, d.model, d.year, d.vehicleClass)));
       const technicalSpecs = resolveTechnicalSpecs({
         brand: d.brand,
@@ -47,15 +63,7 @@ export async function GET(request: Request) {
         title: d.title,
         features: d.features,
       });
-      const equipmentCategories = evaluateCarEquipment({
-        brand: d.brand,
-        model: d.model,
-        year: d.year,
-        vehicleClass: d.vehicleClass,
-        title: d.title,
-        description: d.description,
-        features: d.features,
-      });
+      const equipmentCategories = equipmentList[i];
 
       return {
         ...publicCar,

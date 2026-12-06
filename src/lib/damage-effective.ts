@@ -49,6 +49,13 @@ export function heavyDamageRecord(car: { damageFlag?: boolean | null; sourceSite
   return Boolean(car.damageFlag) && !TRAMER_FLAG_SOURCES.has(car.sourceSite ?? "");
 }
 
+/** Hasar kaydının ekrandaki adı; anlamı kaynağa göre değişir (bkz. heavyDamageRecord). Kayıt yoksa boş. */
+export function damageRecordLabel(car: { damageFlag?: boolean | null; sourceSite?: string | null }): string {
+  if (!car.damageFlag) return "";
+  const heavy = heavyDamageRecord(car);
+  return heavy && car.sourceSite !== "user" ? "Ağır hasar kaydı" : heavy ? "Hasar kaydı (tramer ya da ağır hasar)" : "Hasar kaydı (tramer)";
+}
+
 export type ListingCondition = "clean" | "painted" | "damaged";
 
 /**

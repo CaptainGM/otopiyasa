@@ -1,3 +1,4 @@
+import 'package:otopiyasa/models/damage_report.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
 
 /// İlanın harita konumu: kayıtlı koordinat (exact) ya da ilçe/il merkezi (district/province).
@@ -157,6 +158,24 @@ class FavoritesResult {
   final Map<String, FavoriteMeta> meta;
 }
 
+/// Benzer ilanların medyanı: seçilen kademenin (paket → tam → donanım → km → aile) emsal medyanı, emsal sayısı ve ölçüt
+/// (bkz. src/lib/price-scale.ts). Web karşılaştırmasındaki "Benzer ilan medyanı" ile aynı sayı.
+class SimilarPrice {
+  const SimilarPrice({required this.median, required this.n, required this.label});
+
+  final int median;
+  final int n;
+  final String label;
+
+  static SimilarPrice? tryParse(dynamic raw) {
+    if (raw is! Map) return null;
+    final median = (raw['median'] as num?)?.toInt();
+    final n = (raw['n'] as num?)?.toInt();
+    if (median == null || median <= 0 || n == null || n <= 0) return null;
+    return SimilarPrice(median: median, n: n, label: raw['label']?.toString() ?? '');
+  }
+}
+
 class PricePoint {
   PricePoint({required this.price, required this.recordedAt});
 
@@ -292,20 +311,34 @@ class EquipmentItem {
     required this.name,
     required this.present,
     this.status,
+    this.source,
+    this.packageShare,
   });
 
   final String id;
   final String name;
   final bool present;
 
-  /// 'var' | 'yok' | 'bilinmiyor' (ilan metninde hiç geçmiyor). Eski yanıtlarda yoktur; yalnızca [present] kullanılır.
+  /// 'var' | 'yok' | 'bilinmiyor' (hiçbir dayanak yok). Eski yanıtlarda yoktur; yalnızca [present] kullanılır.
   final String? status;
+
+  /// Dayanak: 'ilan' (ilanın kendi metni, kesin), 'paket' (aynı paketteki ilanların payı), 'kural' (paket adı/dönem kuralı).
+  /// Eski sunucuda yok: o zaman düz gösterilir.
+  final String? source;
+
+  /// Aynı paketteki (model yılı ±1) ilanların bu donanımı yazma payı (0-1).
+  final double? packageShare;
+
+  /// Kesin değil (paket payı ya da kural): "~" ile soluk gösterilir.
+  bool get isEstimate => source != null && source != 'ilan';
 
   factory EquipmentItem.fromJson(Map<String, dynamic> json) => EquipmentItem(
         id: json['id']?.toString() ?? '',
         name: json['name']?.toString() ?? '',
         present: json['present'] == true,
         status: json['status']?.toString(),
+        source: json['source']?.toString(),
+        packageShare: (json['packageShare'] as num?)?.toDouble(),
       );
 }
 
@@ -348,6 +381,7 @@ class CarListing {
     this.marketAvgPrice,
     this.fairPrice,
     this.fairSample,
+    this.similarPrice,
     this.marketListingCount,
     this.marketFamilyLabel,
     this.priceVsMarket,
@@ -375,6 +409,9 @@ class CarListing {
     this.paintChange = '',
     this.damageFlag = false,
     this.damageParts = const [],
+    this.viewDamageParts,
+    this.damagePartsFromDescription = false,
+    this.descDamageSummary = '',
     this.similarCars = const [],
     this.similarTotal,
     this.mapPoint,
@@ -404,6 +441,10 @@ class CarListing {
   /// fiyat analiziyle aynı sayı. Gösterge ve "ucuz/pahalı" yorumu buna göre yapılır.
   final int? fairPrice;
   final int? fairSample;
+
+  /// Benzer ilanların medyanı (aynı paket/motor, yakın yıl ve km, aynı hasar durumu; web karşılaştırmasıyla aynı). Yalnız
+  /// /api/compare doldurur; yoksa null.
+  final SimilarPrice? similarPrice;
   final int? marketListingCount;
 
   /// Doluysa piyasa ortalaması aynı yılın tüm donanımlarından hesaplandı ("Corolla").
@@ -443,7 +484,28 @@ class CarListing {
   final String paintChange;
   final bool damageFlag;
   final List<DamagePart> damageParts;
+
+  /// Hasar şemasında gösterilecek parçalar (ilan detay yanıtı, sunucunun effectiveDamageParts sonucu): kaynak şeması boşsa (eski
+  /// kayıtlar) açıklamadan okunan parçalar. Eski sunucu yanıtında yoksa null.
+  final List<DamagePart>? viewDamageParts;
+  final bool damagePartsFromDescription;
+
+  /// Açıklamadan okunan boya/değişen özeti ("1 değişen, 2 boyalı"); kaynak boşsa ya da işaretlenmemişse bu gösterilir.
+  final String descDamageSummary;
   final List<CarListing> similarCars;
+
+  /// Etkin boya/değişen özeti — web'deki effectivePaintChange ile aynı kural: kaynak bilgi vermiyorsa açıklamadaki özet;
+  /// kaynak "Tamamı orjinal" diyor ama açıklama işlem bildiriyorsa açıklama kazanır (satıcı şemayı işaretlememiş).
+  String get effectivePaintChange {
+    if (descDamageSummary.isEmpty) return paintChange;
+    final source = parseDamageReport(paintChange);
+    if (source.unknown) return descDamageSummary;
+    if (source.allOriginal && descDamageSummary != 'Tamamı orjinal') return descDamageSummary;
+    return paintChange;
+  }
+
+  /// Açıklama özeti kazandıysa kaynağın parça şeması gösterilmez (çelişki olmasın).
+  bool get paintFromDescription => effectivePaintChange != paintChange;
 
   /// Benzer ilanların toplamı (ilan detayı ilk sayfayı taşır; kalanı /api/cars/:id/similar ile sayfa sayfa gelir).
   final int? similarTotal;
@@ -504,6 +566,7 @@ class CarListing {
       marketAvgPrice: (json['marketAvgPrice'] as num?)?.toInt(),
       fairPrice: (json['fairPrice'] as num?)?.toInt(),
       fairSample: (json['fairSample'] as num?)?.toInt(),
+      similarPrice: SimilarPrice.tryParse(json['similarPrice']),
       marketListingCount: (json['marketListingCount'] as num?)?.toInt(),
       marketFamilyLabel: json['marketScope'] == 'family' ? json['marketFamilyLabel'] as String? : null,
       priceVsMarket: (json['priceVsMarket'] as num?)?.toInt(),
@@ -542,6 +605,17 @@ class CarListing {
           .whereType<Map<String, dynamic>>()
           .map(DamagePart.fromJson)
           .toList(),
+      viewDamageParts: json['damagePartsView'] is Map<String, dynamic>
+          ? (((json['damagePartsView'] as Map<String, dynamic>)['parts'] as List<dynamic>?) ?? [])
+              .whereType<Map<String, dynamic>>()
+              .map(DamagePart.fromJson)
+              .toList()
+          : null,
+      damagePartsFromDescription: json['damagePartsView'] is Map<String, dynamic> &&
+          (json['damagePartsView'] as Map<String, dynamic>)['fromDescription'] == true,
+      descDamageSummary: json['descDamage'] is Map<String, dynamic>
+          ? ((json['descDamage'] as Map<String, dynamic>)['summary'] as String? ?? '')
+          : '',
       similarCars: (json['similarCars'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .map(CarListing.fromJson)

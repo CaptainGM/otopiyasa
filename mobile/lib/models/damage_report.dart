@@ -120,6 +120,31 @@ DamageReport parseDamageReport(String? raw) {
   );
 }
 
+/// Hasar işareti tramer kaydı anlamına gelen kurumsal kaynaklar (web: TRAMER_FLAG_SOURCES).
+const tramerFlagSources = {'carvak', 'otomerkezi', 'otokoc', 'vavacars'};
+
+/// Hasar kaydının ekrandaki adı — web'deki damageRecordLabel ile aynı: anlamı kaynağa göre değişir. Kayıt yoksa boş.
+String damageRecordLabel(bool damageFlag, String sourceSite) {
+  if (!damageFlag) return '';
+  final heavy = !tramerFlagSources.contains(sourceSite);
+  if (heavy && sourceSite != 'user') return 'Ağır hasar kaydı';
+  if (heavy) return 'Hasar kaydı (tramer ya da ağır hasar)';
+  return 'Hasar kaydı (tramer)';
+}
+
+/// Karşılaştırma satırı için kısa boya/değişen özeti ("2 boyalı, 1 değişen").
+String paintSummaryText(String? paintChange) {
+  final r = parseDamageReport(paintChange);
+  if (r.unknown) return 'Belirtilmemiş';
+  if (r.allOriginal) return 'Tamamı orijinal';
+  final parts = <String>[
+    if (r.changed > 0) '${r.changed} değişen',
+    if (r.painted > 0) '${r.painted} boyalı',
+    if (r.localPainted > 0) '${r.localPainted} lokal boyalı',
+  ];
+  return parts.isEmpty ? 'Boya/değişen var (adet yazmıyor)' : parts.join(', ');
+}
+
 String damageLevelLabel(DamageLevel level) {
   switch (level) {
     case DamageLevel.original:

@@ -37,10 +37,18 @@ class DamageDiagram extends StatelessWidget {
     this.paintChange,
     this.damageFlag = false,
     this.damageParts = const [],
+    this.partsFromDescription = false,
+    this.sourceSite = '',
   });
+
+  /// Parça adları kaynağın şemasından değil satıcının açıklamasından okundu (eski kayıtlar).
+  final bool partsFromDescription;
 
   final String? paintChange;
   final bool damageFlag;
+
+  /// Hasar işaretinin anlamı kaynağa göre değişir (bkz. damageRecordLabel); boşsa üye ilanı gibi değerlendirilir.
+  final String sourceSite;
   final List<DamagePart> damageParts;
 
   @override
@@ -143,9 +151,25 @@ class DamageDiagram extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Colors.red.withValues(alpha: 0.25)),
                 ),
+                child: Text(
+                  '${damageRecordLabel(damageFlag, sourceSite.isEmpty ? 'user' : sourceSite)} bildirilmiş. Satın almadan önce ekspertiz yaptırman önerilir.',
+                  style: const TextStyle(fontSize: 11.5, color: Colors.redAccent),
+                ),
+              ),
+            ],
+            if (partsFromDescription && affectedParts.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.25)),
+                ),
                 child: const Text(
-                  'Bu araçta hasar kaydı bildirilmiş. Satın almadan önce ekspertiz yaptırman önerilir.',
-                  style: TextStyle(fontSize: 11.5, color: Colors.redAccent),
+                  'Bu ilanın parça şeması kaynaktan okunmamış; parça adları satıcının ilan açıklamasından okundu.',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF7DD3FC), height: 1.35),
                 ),
               ),
             ],

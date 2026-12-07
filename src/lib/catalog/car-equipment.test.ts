@@ -1017,7 +1017,9 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
       const items = evaluateCarEquipment(car).flatMap((c) => c.items);
       // Metin boş: hiçbir hücre kesin (ilan) olamaz; görünenler AMG paket kuralının tahminidir.
       expect(items.some((i) => i.source === "ilan")).toBe(false);
-      expect(items.filter((i) => i.status !== "bilinmiyor").every((i) => i.source === "kural")).toBe(true);
+      // Yalnız yasal zorunluluk (2016+ ESP, lastik basınç) kesin; geri kalan görünenler kural tahmini.
+      expect(items.filter((i) => i.status !== "bilinmiyor").every((i) => i.source === "kural" || i.source === "mevzuat")).toBe(true);
+      expect(items.filter((i) => i.source === "mevzuat").map((i) => i.id).sort()).toEqual(["absEsp", "tirePressure"]);
       // Deri koltuk AMG paket kuralında yok; eski motor bunu başlıktaki sayılardan "yönetici segmenti" sayıp ekliyordu.
       expect(hasFeature(car, "comfort", "leatherSeats")).toBe(false);
     });
@@ -1183,12 +1185,36 @@ describe("car-equipment comprehensive test suite (100+ tests)", () => {
       expect(itemOf(old, "multimedia", "carplayAndroidAuto")).toMatchObject({ status: "yok", source: "kural" });
     });
 
-    it("mevzuat: 2016 ve sonrası binek otomobilde ESP ve lastik basınç uyarısı tahmini 'var'; hafif ticaride uygulanmaz", () => {
+    it("mevzuat: 2016 ve sonrası binek otomobilde ESP ve lastik basınç uyarısı kesin 'var'; hafif ticaride uygulanmaz", () => {
       const sedan = { brand: "Fiat", model: "Linea", year: 2016, title: "Linea 1.3 Multijet", description: "" };
-      expect(itemOf(sedan, "safety", "absEsp")).toMatchObject({ status: "var", source: "kural" });
-      expect(itemOf(sedan, "safety", "tirePressure")).toMatchObject({ status: "var", source: "kural" });
+      expect(itemOf(sedan, "safety", "absEsp")).toMatchObject({ status: "var", source: "mevzuat" });
+      expect(itemOf(sedan, "safety", "tirePressure")).toMatchObject({ status: "var", source: "mevzuat" });
+      // ISOFIX zorunluluğunun tarihi doğrulanmadı: tahmin kalır.
+      expect(itemOf(sedan, "safety", "isofix")).toMatchObject({ status: "var", source: "kural" });
       const van = { brand: "Fiat", model: "Doblo", year: 2018, title: "Doblo Cargo 1.3", description: "", vehicleClass: "minivan-panelvan" };
       expect(itemOf(van, "safety", "tirePressure").status).toBe("bilinmiyor");
+    });
+
+    it("mevzuat motosiklete, ticariye ve 2016 öncesine uygulanmaz; pickup lastik basınç zorunluluğunun dışında", () => {
+      const moto = { brand: "Honda", model: "PCX", year: 2022, title: "Honda PCX 125", description: "", vehicleClass: "motosiklet" };
+      for (const id of ["absEsp", "tirePressure", "isofix"]) expect(itemOf(moto, "safety", id).status).toBe("bilinmiyor");
+      const truck = { brand: "Isuzu", model: "NPR", year: 2020, title: "Isuzu NPR 10", description: "", vehicleClass: "ticari" };
+      expect(itemOf(truck, "safety", "absEsp").status).toBe("bilinmiyor");
+      const old = { brand: "Fiat", model: "Linea", year: 2014, title: "Linea 1.3 Multijet", description: "" };
+      expect(itemOf(old, "safety", "absEsp").source).not.toBe("mevzuat");
+      const pickup = { brand: "Toyota", model: "Hilux", year: 2020, title: "Toyota Hilux 2.4 D-4D Adventure", description: "", vehicleClass: "suv-pickup" };
+      expect(itemOf(pickup, "safety", "absEsp")).toMatchObject({ status: "var", source: "mevzuat" });
+      expect(itemOf(pickup, "safety", "tirePressure").source).not.toBe("mevzuat");
+    });
+
+    it("ilanın kendi beyanı mevzuatın önünde, mevzuat paket payının önünde", () => {
+      const car = { brand: "Fiat", model: "Linea", year: 2017, title: "Linea 1.3 Multijet", description: "Lastik basınç sensörü yok." };
+      expect(itemOf(car, "safety", "tirePressure").source).toBe("ilan");
+      const stats = { count: 10, features: { absEsp: [5, 0] as [number, number] } };
+      const pkg = evaluateCarEquipment({ brand: "Fiat", model: "Linea", year: 2017, title: "Linea 1.3", description: "" }, stats)
+        .flatMap((c) => c.items)
+        .find((i) => i.id === "absEsp");
+      expect(pkg).toMatchObject({ status: "var", source: "mevzuat" });
     });
 
     it("eski araçta paket kuralının 'ABS/ESP' kaydı ESP sayılmaz (2012 öncesi ESP çoğu pakette opsiyoneldi)", () => {

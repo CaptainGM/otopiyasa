@@ -26,7 +26,8 @@ import { listingVariantKey } from "@/lib/listing-variant";
  * "var": donanım var. "yok": donanım yok. "bilinmiyor": hiçbir dayanak yok; bu "yok" demek değildir, ayrı gösterilir.
  */
 export type EquipmentStatus = "var" | "yok" | "bilinmiyor";
-export type EquipmentSource = "ilan" | "paket" | "kural";
+/** Dayanak: "ilan" ve "mevzuat" kesin; "paket" ve "kural" tahmin ("~"). Ekran kararı: lib/certainty.ts isCertainEquipmentSource. */
+export type EquipmentSource = "ilan" | "paket" | "kural" | "mevzuat";
 
 export interface EquipmentItem {
   id: string;
@@ -460,22 +461,31 @@ function beforeIntroduction(featureId: string, year: number): boolean {
   }
 }
 
+/** Pickup (N1 hafif ticari): lastik basınç izleme zorunluluğu (AB 523/2012) yalnız binek otomobil (M1) için. */
+const PICKUP_RE =
+  /\b(hilux|tacoma|tundra|ranger|f-?\s?150|maverick|navara|np\s?300|l\s?200|triton|d-?\s?max|amarok|fullback|strada|toro|bt-?\s?50|x-?(class|serisi|sinifi)|actyon sports|korando sports|musso|rexton sports|poer|steed|wingle|alaskan|landtrek|colorado|silverado|dakota|gladiator)\b/i;
+
 /**
- * Mevzuat kuralı ("~Var", tahmin): AB 661/2009 tüzüğüne göre Kasım 2014'ten sonra satılan tüm yeni binek otomobillerde
- * elektronik denge kontrolü (ESP) ve lastik basınç izleme zorunlu; ISOFIX bağlantısı da aynı dönemde zorunlu oldu. Türkiye aynı
- * tip onay mevzuatını uyguluyor. Geçiş yılı belirsizliği yüzünden bir yıl pay bırakılır; hafif ticari (panelvan) dışarıda.
+ * Mevzuat. AB 661/2009 ve uygulama tüzükleri: 1 Kasım 2014'ten sonra tescil edilen her yeni binek otomobilde elektronik denge
+ * kontrolü (ESP) ve lastik basınç izleme (523/2012) zorunlu; Türkiye aynı tip onay mevzuatını aynı dönemde uyguladı. Geçiş
+ * payıyla model yılı 2016 ve sonrası, yalnız otomobil ve arazi/SUV (motosiklet, ticari, karavan, panelvan değil; eskiden
+ * motosiklete de "~Var" yazılıyordu). Bu ikisi kesin ("mevzuat"); pickup lastik basınç zorunluluğunun dışında. ISOFIX
+ * zorunluluğunun tarihi doğrulanamadı: tahmin ("kural") olarak kalır.
  */
-function requiredByRegulation(featureId: string, car: EvaluatedCarInfo, variantText: string): boolean {
+function regulationSource(featureId: string, car: EvaluatedCarInfo, variantText: string): EquipmentSource | null {
   const year = car.year ?? 0;
-  if (COMMERCIAL_VAN_RE.test(variantText) || car.vehicleClass === "minivan-panelvan") return false;
+  const cls = car.vehicleClass || "otomobil";
+  if (year < 2016 || (cls !== "otomobil" && cls !== "suv-pickup") || COMMERCIAL_VAN_RE.test(variantText)) return null;
+  const pickup = PICKUP_RE.test(`${car.model || ""} ${variantText}`) || /pick/i.test(car.features?.bodyType || "");
   switch (featureId) {
     case "absEsp":
+      return "mevzuat";
     case "tirePressure":
-      return year >= 2016;
+      return pickup ? null : "mevzuat";
     case "isofix":
-      return year >= 2016;
+      return "kural";
     default:
-      return false;
+      return null;
   }
 }
 
@@ -509,10 +519,14 @@ export function evaluateCarEquipment(car: EvaluatedCarInfo, packageStats?: Packa
     const own = featureStatusInText(text, def);
     if (own !== "bilinmiyor") return item(own, "ilan");
 
-    // 2. Aynı paketteki ilanların çoğu yazıyorsa (ölçülmüş pay).
+    // 2. Yasal zorunluluk (kesin): paket payının ve paket adı kuralının önünde.
+    const regulation = regulationSource(def.id, car, variantText);
+    if (regulation === "mevzuat") return item("var", "mevzuat");
+
+    // 3. Aynı paketteki ilanların çoğu yazıyorsa (ölçülmüş pay).
     if (stat && packageStats && stat[0] / packageStats.count >= PACKAGE_PRESENT_SHARE) return item("var", "paket");
 
-    // 3. Kurallar (tahmin): dönem → paket adı kuralı → mevzuat.
+    // 4. Kurallar (tahmin): dönem → paket adı kuralı → ISOFIX dönemi.
     if (beforeIntroduction(def.id, year)) return item("yok", "kural");
     const contradicted = Boolean(stat && packageStats && stat[0] >= 3 && stat[0] / packageStats.count >= PACKAGE_CONTRADICT_SHARE);
     if (trimRules?.excludedFeatures?.includes(def.id) && !contradicted) return item("yok", "kural");
@@ -521,7 +535,7 @@ export function evaluateCarEquipment(car: EvaluatedCarInfo, packageStats?: Packa
     // paket kuralı bu iki öğe için kullanılmaz.
     const oldSafetyClaim = (def.id === "absEsp" || def.id === "airbags") && year < 2012;
     if (trimRules?.standardFeatures?.includes(def.id) && !oldSafetyClaim) return item("var", "kural");
-    if (requiredByRegulation(def.id, car, variantText)) return item("var", "kural");
+    if (regulation === "kural") return item("var", "kural");
 
     return item("bilinmiyor");
   };

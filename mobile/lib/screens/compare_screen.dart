@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:otopiyasa/models/car.dart';
+import 'package:otopiyasa/models/damage_report.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/shell_tabs.dart';
+import 'package:otopiyasa/utils/fit_words.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
+import 'package:otopiyasa/utils/tr_text.dart';
 import 'package:otopiyasa/widgets/compare_add_slot.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,6 +56,7 @@ class _CompareRow {
     this.isBoolean = false,
     this.boolValues = const [],
     this.statuses = const [],
+    this.shares = const [],
   });
 
   final String label;
@@ -71,8 +75,12 @@ class _CompareRow {
   final bool isBoolean;
   final List<bool> boolValues;
 
-  /// Donanım satırlarında her araç için 'var' | 'yok' | 'bilinmiyor' (ilan metninde hiç geçmiyor: "Yok" değildir).
+  /// Donanım satırlarında her araç için 'var' | 'yok' (ilanda yazıyor), 'tahmin-var' | 'tahmin-yok' (paket payı ya da kural),
+  /// 'ai-var' | 'ai-yok' (AI tahmini), 'bilinmiyor' ("Yok" değildir).
   final List<String> statuses;
+
+  /// Donanım satırlarında aynı paketteki ilanların bu donanımı yazma payı (yalnızca dayanak paket payıysa; yoksa null).
+  final List<double?> shares;
 
   /// Bütün araçlarda aynı mı? ("Sadece farkları göster" bunları gizler.)
   bool get allSame {
@@ -89,17 +97,24 @@ class _CompareRow {
 TechnicalSpecs? _specsOf(CarListing c) => c.technicalSpecs;
 bool _isVerifiedSpec(CarListing c) => c.technicalSpecs?.specSource == 'web';
 
-/// Kural motorunun ham durumu: 'var' | 'yok' | 'bilinmiyor'. Eski yanıtta status yoksa yalnızca present'a bakılır.
-String _equipmentStatus(CarListing c, String categoryId, String itemId) {
+EquipmentItem _equipmentItem(CarListing c, String categoryId, String itemId) {
   final category = c.equipmentCategories.firstWhere(
     (ct) => ct.id == categoryId,
     orElse: () => const EquipmentCategory(id: '', title: '', items: []),
   );
-  final found = category.items.firstWhere(
+  return category.items.firstWhere(
     (i) => i.id == itemId,
     orElse: () => const EquipmentItem(id: '', name: '', present: false),
   );
-  return found.status ?? (found.present ? 'var' : 'yok');
+}
+
+/// Motorun durumu: 'var' | 'yok' (ilanda yazıyor, kesin), 'tahmin-var' | 'tahmin-yok' (aynı paketteki ilanların payı ya da
+/// kural), 'bilinmiyor'. Eski yanıtta status/source yoksa present'a bakılır ve düz gösterilir.
+String _equipmentStatus(CarListing c, String categoryId, String itemId) {
+  final found = _equipmentItem(c, categoryId, itemId);
+  final status = found.status ?? (found.present ? 'var' : 'yok');
+  if (status == 'bilinmiyor' || !found.isEstimate) return status;
+  return 'tahmin-$status';
 }
 
 /// KARŞILAŞTIRMA — web'deki `/compare` sayfasının mobil karşılığı.
@@ -298,7 +313,7 @@ class _CompareScreenState extends State<CompareScreen> {
                                 child: Text(
                                   'Yeşil zemin o satırda en avantajlı olanı gösterir. '
                                   'Teknik verilerde ~ doğrulanmamış tahminidir (marka resmi kaynağı yoksa). '
-                                  'Donanımda soluk ~Var/~Yok, ilanda hiç geçmeyen bir özellik için AI\'nın o yıl/pakete göre tahminidir; düz Var/Yok ise ilandan ya da paket kuralından doğrulanmıştır. "–" AI\'nın da tahmin edemediğidir. '
+                                  'Donanımda düz Var/Yok ilanın kendi açıklamasında yazandır. ~Var %62: ilanda yazmıyor ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62\'si yazıyor. Diğer soluk ~Var/~Yok paket adı ya da model yılı kuralından veya AI\'nın o paket ve yıla göre tahmininden gelir, doğrulanmamıştır. "–" bilinmeyendir. '
                                   'Fotoğrafa dokunarak ilana gidebilirsin.',
                                   style: TextStyle(fontSize: 12, color: Colors.white54),
                                   textAlign: TextAlign.center,
@@ -437,14 +452,23 @@ class _CompareScreenState extends State<CompareScreen> {
     result.addAll([
       _CompareRow('Fiyat ₺', [for (final c in _cars) _money.format(c.price)],
           best: _extremes(prices, lowest: true), worst: worst(prices, highest: true)),
-      _CompareRow('Marka/model/yıl ort.', [
+      // İlan sayfasındaki adil değerle aynı sayı (model yılı, km, hasar derecesi, paket; bkz. src/lib/market-fair.ts).
+      _CompareRow('Adil değer', [
         for (final c in _cars)
-          c.marketAvgPrice != null &&
-                  c.marketAvgPrice! > 0 &&
-                  (c.marketListingCount ?? 0) >= 3
-              ? '${_money.format(c.marketAvgPrice)} · ${c.marketListingCount} ilan'
-                  '${c.marketFamilyLabel != null ? ' (${c.marketFamilyLabel}, tüm donanımlar)' : ''}'
-              : 'Yeterli veri yok (${c.marketListingCount ?? 0}/3)',
+          c.fairPrice != null && c.fairPrice! > 0
+              ? '${_money.format(c.fairPrice)}${c.fairSample != null && c.fairSample! > 0 ? ' · ${c.fairSample} emsal' : ''}'
+              : 'Hesaplanmadı',
+      ]),
+      // Benzer ilanların medyanı (aynı paket/motor, yakın yıl ve km, aynı hasar durumu); web karşılaştırmasıyla aynı. Eskiden
+      // aynı marka/model/yılın ham ortalamasıydı (km, hasar ve donanım farkı gözetmeden); o yalnız yedek.
+      _CompareRow('Benzer ilan medyanı', [
+        for (final c in _cars)
+          c.similarPrice != null
+              ? '${_money.format(c.similarPrice!.median)} · ${c.similarPrice!.n} ilan'
+                  '${c.similarPrice!.label.isNotEmpty ? ' (${trLower(c.similarPrice!.label)})' : ''}'
+              : c.marketAvgPrice != null && c.marketAvgPrice! > 0 && (c.marketListingCount ?? 0) >= 3
+                  ? '${_money.format(c.marketAvgPrice)} · ${c.marketListingCount} ilan (aynı marka/model/yıl ortalaması)'
+                  : 'Yeterli benzer ilan yok',
       ]),
       _CompareRow('Yıl', [for (final c in _cars) c.year.toString()],
           best: _extremes(years, lowest: false), worst: worst(years, highest: false)),
@@ -461,8 +485,16 @@ class _CompareScreenState extends State<CompareScreen> {
       _CompareRow('Şehir', [for (final c in _cars) _text(c.city)]),
       _CompareRow('İlan tarihi', [for (final c in _cars) _text(c.listingDate)]),
       _CompareRow('Son kontrol', [for (final c in _cars) lastCheck(c)]),
-      _CompareRow('Hasar', [for (final c in _cars) c.damageFlag ? 'Hasarlı' : 'Kayıt yok'],
-          warn: {for (var i = 0; i < n; i++) if (_cars[i].damageFlag) i}),
+      // Hasar kaydının anlamı kaynağa göre değişir (bir kaynakta ağır hasar, kurumsal kaynaklarda her tramer kaydı).
+      _CompareRow('Hasar kaydı', [
+        for (final c in _cars)
+          damageRecordLabel(c.damageFlag, c.sourceSite).isEmpty ? 'Belirtilmemiş' : damageRecordLabel(c.damageFlag, c.sourceSite)
+      ], warn: {
+        for (var i = 0; i < n; i++)
+          if (_cars[i].damageFlag) i
+      }),
+      // İlan sayfasındaki hasar şemasıyla aynı kaynak: kaynağın özeti, boşsa ya da işaretlenmemişse açıklamadan okunan.
+      _CompareRow('Boya / değişen', [for (final c in _cars) paintSummaryText(c.effectivePaintChange)]),
     ]);
 
     // --- BÖLÜM 2: TEKNİK VERİLER ---
@@ -534,10 +566,14 @@ class _CompareScreenState extends State<CompareScreen> {
         result.add(
           _CompareRow(
             item.name,
-            [for (final s in statuses) s == 'var' || s == 'ai-var' ? 'Var' : (s == 'yok' || s == 'ai-yok' ? 'Yok' : 'Belirtilmemiş')],
+            [for (final s in statuses) s.endsWith('var') ? 'Var' : (s.endsWith('yok') ? 'Yok' : 'Belirtilmemiş')],
             isBoolean: true,
-            boolValues: [for (final s in statuses) s == 'var' || s == 'ai-var'],
+            boolValues: [for (final s in statuses) s.endsWith('var')],
             statuses: statuses,
+            shares: [
+              for (final c in _cars)
+                _equipmentItem(c, cat.id, item.id).source == 'paket' ? _equipmentItem(c, cat.id, item.id).packageShare : null
+            ],
           ),
         );
       }
@@ -570,18 +606,21 @@ class _CompareScreenState extends State<CompareScreen> {
               GestureDetector(
                 onTap: () => _openCar(car),
                 behavior: HitTestBehavior.opaque,
-                child: SizedBox(
-                  width: columnWidth,
-                  height: 40,
+                // Ad sarar (kesilmez); şerit en uzun ada göre uzar, en az 40.
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: columnWidth, maxWidth: columnWidth, minHeight: 40),
                   child: Center(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
                       child: Text(
                         _shortName(car),
-                        maxLines: 2,
                         textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11, height: 1.15, color: _accent),
+                        style: fitWordsStyle(
+                          context,
+                          _shortName(car),
+                          const TextStyle(fontWeight: FontWeight.w700, fontSize: 11, height: 1.15, color: _accent),
+                          columnWidth - 4,
+                        ),
                       ),
                     ),
                   ),
@@ -594,12 +633,13 @@ class _CompareScreenState extends State<CompareScreen> {
     );
   }
 
-  /// Tek kelimelik değerler ("Kahramanmaraş", "15.950.000") sütuna sığmazsa küçülür; çok kelimeli olanlar 2 satıra sarar.
-  Widget _cellText(String text, TextStyle style) {
+  /// Tek kelimelik değerler ("Kahramanmaraş", "15.950.000") sütuna sığmazsa küçülür (sayı bölünmesin); çok kelimeli olanlar
+  /// gerektiği kadar satıra sarar ve satır en uzun hücreye göre uzar. Hiçbir değer "…" ile kesilmez.
+  Widget _cellText(String text, TextStyle style, double maxWidth) {
     if (!text.contains(' ')) {
       return FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: style));
     }
-    return Text(text, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: style.copyWith(height: 1.15));
+    return Text(text, textAlign: TextAlign.center, style: fitWordsStyle(context, text, style.copyWith(height: 1.15), maxWidth));
   }
 
   Widget _table() {
@@ -629,127 +669,97 @@ class _CompareScreenState extends State<CompareScreen> {
       final headerHeight = imageHeight + 4 + 30 + 6;
       final stripe = Colors.white.withValues(alpha: 0.04);
       const headerBg = Color(0xFF1E293B);
+      const labelStyle = TextStyle(color: Colors.white54, fontSize: 10.5, height: 1.15);
+      // Hücre içi yatay boşluklar: dış 2 + iç 3 (her iki yanda).
+      final valueTextWidth = columnWidth - 10;
 
-      Widget labelCell(int i) {
-        final r = rows[i];
-        if (r.isHeader) {
-          return Container(
-            height: 32,
-            width: _labelWidth,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.only(left: 4, right: 2),
-            color: headerBg,
-            child: Text(
-              r.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _accent, fontSize: 10, fontWeight: FontWeight.bold),
+      // Satır yüksekliği sabit değil: her satır en uzun hücresine göre uzar (Table), en az _rowHeight. Böylece hiçbir ad ya da
+      // değer "…" ile kesilmez; sütun genişlikleri sabit olduğu için başlık, bölüm tabloları ve şerit hizalı kalır.
+      Widget labelCell(_CompareRow r) => ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: _rowHeight),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 2, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(r.label, style: fitWordsStyle(context, r.label, labelStyle, _labelWidth - 6)),
+              ),
             ),
           );
-        }
-        return Container(
-          height: _rowHeight,
-          width: _labelWidth,
-          alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.only(left: 4, right: 2),
-          color: i.isOdd ? stripe : null,
-          child: Text(
-            r.label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white54, fontSize: 10.5, height: 1.15),
-          ),
-        );
-      }
 
-      Widget valueCell(int row, int col) {
-        final r = rows[row];
-        if (r.isHeader) {
-          return Container(
-            height: 32,
-            width: columnWidth,
-            color: headerBg,
-          );
-        }
+      Widget valueCell(_CompareRow r, int col) {
         if (r.isBoolean && r.boolValues.length > col) {
           final status = r.statuses.length > col ? r.statuses[col] : (r.boolValues[col] ? 'var' : 'yok');
-          final present = status == 'var' || status == 'ai-var';
-          // 'ai-var'/'ai-yok': kural motoru bilmiyor, AI'nın o yıl/pakete göre tahmini (soluk renk + "~", ilan/paketten
-          // doğrulanmış "Var"/"Yok" ile karıştırılmaz). 'bilinmiyor': AI yanıtı henüz gelmedi ("…") ya da hiç tahmin
-          // vermedi ("–") — boş "Belirtilmemiş" duvarı yerine her hücrede bir şey gösterilir.
-          final aiGuessed = status == 'ai-var' || status == 'ai-yok';
-          final unknown = status == 'bilinmiyor';
-          if (unknown) {
-            return Container(
-              height: _rowHeight,
-              width: columnWidth,
-              color: row.isOdd ? stripe : null,
-              alignment: Alignment.center,
-              child: Text(
-                _aiEquipDone ? '–' : '…',
-                style: const TextStyle(fontSize: 12, color: Colors.white38),
+          final present = status.endsWith('var');
+          // 'tahmin-*': aynı paketteki ilanların payı ya da kural; 'ai-*': motor bilmiyor, AI'nın o paket ve yıla göre tahmini.
+          // İkisi de soluk renk + "~" ile gösterilir, ilanda yazan düz "Var"/"Yok" ile karıştırılmaz. 'bilinmiyor': AI yanıtı
+          // henüz gelmedi ("…") ya da hiç tahmin vermedi ("–") — boş "Belirtilmemiş" duvarı yerine her hücrede bir şey gösterilir.
+          final aiGuessed = status.startsWith('ai-') || status.startsWith('tahmin-');
+          final share = r.shares.length > col ? r.shares[col] : null;
+          if (status == 'bilinmiyor') {
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: _rowHeight),
+              child: Center(
+                child: Text(
+                  _aiEquipDone ? '–' : '…',
+                  style: const TextStyle(fontSize: 12, color: Colors.white38),
+                ),
               ),
             );
           }
           final baseColor = present ? const Color(0xFF34D399) : const Color(0xFFF87171);
           final accent = aiGuessed ? baseColor.withValues(alpha: 0.6) : baseColor;
+          // Simge ve yazı sığmazsa alt alta geçer (dar sütun / büyük yazı): taşma ya da kesme olmaz.
+          // Zemin hafif saydam; tahminde yarısı. (Eskiden withValues(alpha: 1) zemini tam opak yapıyordu: ilanda yazan düz
+          // "Var"/"Yok" yeşil/kırmızı kutu olarak çiziliyor, aynı renkteki yazı okunmuyordu.)
+          final chipBg = present ? const Color(0x2034D399) : const Color(0x18F87171);
           final chip = Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
             decoration: BoxDecoration(
-              color: (present ? const Color(0x2034D399) : const Color(0x18F87171))
-                  .withValues(alpha: aiGuessed ? 0.5 : 1),
+              color: aiGuessed ? chipBg.withValues(alpha: chipBg.a * 0.5) : chipBg,
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 3,
               children: [
-                Icon(
-                  present ? Icons.check_circle_rounded : Icons.cancel_rounded,
-                  size: 13,
-                  color: accent,
-                ),
-                const SizedBox(width: 3),
+                Icon(present ? Icons.check_circle_rounded : Icons.cancel_rounded, size: 13, color: accent),
                 Text(
-                  '${aiGuessed ? "~" : ""}${present ? "Var" : "Yok"}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: present ? FontWeight.w700 : FontWeight.w500,
-                    color: accent,
-                  ),
+                  '${aiGuessed ? "~" : ""}${present ? "Var" : "Yok"}${present && share != null ? " %${(share * 100).round()}" : ""}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, fontWeight: present ? FontWeight.w700 : FontWeight.w500, color: accent),
                 ),
               ],
             ),
           );
-          return Container(
-            height: _rowHeight,
-            width: columnWidth,
-            color: row.isOdd ? stripe : null,
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-            child: Center(
-              child: chip,
+          return ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: _rowHeight),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+              child: Center(child: chip),
             ),
           );
         }
         final isBest = r.best.contains(col);
         final isWorst = r.worst.contains(col);
         final isWarn = r.warn.contains(col);
-        final color = isBest
-            ? Colors.greenAccent
-            : (isWarn || isWorst ? const Color(0xFFFF8A80) : null);
-        return Container(
-          height: _rowHeight,
-          width: columnWidth,
-          color: row.isOdd ? stripe : null,
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-          child: Container(
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 3),
-            decoration: isBest
-                ? BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6))
-                : null,
-            child: _cellText(
-              r.values[col],
-              TextStyle(fontSize: 12.5, fontWeight: isBest ? FontWeight.w800 : FontWeight.w600, color: color),
+        final color = isBest ? Colors.greenAccent : (isWarn || isWorst ? const Color(0xFFFF8A80) : null);
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: _rowHeight),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                decoration: isBest
+                    ? BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6))
+                    : null,
+                child: _cellText(
+                  r.values[col],
+                  TextStyle(fontSize: 12.5, fontWeight: isBest ? FontWeight.w800 : FontWeight.w600, color: color),
+                  valueTextWidth,
+                ),
+              ),
             ),
           ),
         );
@@ -757,10 +767,10 @@ class _CompareScreenState extends State<CompareScreen> {
 
       Widget header(CarListing car) => SizedBox(
             width: columnWidth,
-            height: headerHeight,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.fromLTRB(3, 0, 3, 6),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Stack(
                     children: [
@@ -795,16 +805,17 @@ class _CompareScreenState extends State<CompareScreen> {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => _openCar(car),
-                      behavior: HitTestBehavior.opaque,
-                      child: Text(
+                  GestureDetector(
+                    onTap: () => _openCar(car),
+                    behavior: HitTestBehavior.opaque,
+                    child: Text(
+                      _shortName(car),
+                      textAlign: TextAlign.center,
+                      style: fitWordsStyle(
+                        context,
                         _shortName(car),
-                        maxLines: 2,
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5, height: 1.15),
+                        const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5, height: 1.15),
+                        columnWidth - 6,
                       ),
                     ),
                   ),
@@ -813,44 +824,70 @@ class _CompareScreenState extends State<CompareScreen> {
             ),
           );
 
-      return Row(
+      final columnWidths = <int, TableColumnWidth>{
+        0: const FixedColumnWidth(_labelWidth),
+        for (var c = 1; c <= _slotCount; c++) c: FixedColumnWidth(columnWidth),
+      };
+
+      // Bölüm başlıkları ("📌 GENEL", "⚡ TEKNİK"…) tüm genişliği kaplar; aralarındaki satırlar birer tablo.
+      final children = <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(width: _labelWidth),
+            for (final car in _cars) header(car),
+            // Tek araçta sağdaki boş sütun: başlıkta kesikli "araç ekle" kutusu.
+            if (_cars.length == 1)
+              CompareAddSlot(
+                width: columnWidth,
+                imageWidth: imageWidth,
+                imageHeight: imageHeight,
+                headerHeight: headerHeight,
+                onTap: _goToDiscover,
+              ),
+          ],
+        ),
+      ];
+      var pending = <TableRow>[];
+      void flush() {
+        if (pending.isEmpty) return;
+        children.add(Table(
+          columnWidths: columnWidths,
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: pending,
+        ));
+        pending = <TableRow>[];
+      }
+
+      for (var i = 0; i < rows.length; i++) {
+        final r = rows[i];
+        if (r.isHeader) {
+          flush();
+          children.add(Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(minHeight: 32),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+            color: headerBg,
+            child: Text(r.label, style: const TextStyle(color: _accent, fontSize: 10, fontWeight: FontWeight.bold)),
+          ));
+          continue;
+        }
+        pending.add(TableRow(
+          decoration: i.isOdd ? BoxDecoration(color: stripe) : null,
+          children: [
+            labelCell(r),
+            for (var c = 0; c < _cars.length; c++) valueCell(r, c),
+            if (_cars.length == 1) const SizedBox.shrink(),
+          ],
+        ));
+      }
+      flush();
+
+      return Column(
         key: _tableKey,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Satır adları sütunu.
-          Column(
-            children: [
-              SizedBox(width: _labelWidth, height: headerHeight),
-              for (var i = 0; i < rows.length; i++) labelCell(i),
-            ],
-          ),
-          for (var c = 0; c < _cars.length; c++)
-            Column(
-              children: [
-                header(_cars[c]),
-                for (var r = 0; r < rows.length; r++) valueCell(r, c),
-              ],
-            ),
-          // Tek araçta sağdaki boş sütun: başlıkta kesikli kutu, altında boş hücreler (diğer sütunlarla hizalı).
-          if (_cars.length == 1)
-            Column(
-              children: [
-                CompareAddSlot(
-                  width: columnWidth,
-                  imageWidth: imageWidth,
-                  imageHeight: imageHeight,
-                  headerHeight: headerHeight,
-                  onTap: _goToDiscover,
-                ),
-                for (var r = 0; r < rows.length; r++)
-                  Container(
-                    height: rows[r].isHeader ? 32 : _rowHeight,
-                    width: columnWidth,
-                    color: rows[r].isHeader ? headerBg : (r.isOdd ? stripe : null),
-                  ),
-              ],
-            ),
-        ],
+        children: children,
       );
     });
   }

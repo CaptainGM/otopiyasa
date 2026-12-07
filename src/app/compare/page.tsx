@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { displayTransmission } from "@/lib/transmission-label";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -36,6 +36,20 @@ function CrossIcon() {
     </svg>
   );
 }
+
+/**
+ * Mobilde özellik sütunu (w-22) ve bir araç sütununun en küçük genişliği (px). 88 + 3×90 = 358: 393 px ekranda (iç genişlik
+ * 359) 3 araç kaydırmasız sığar, 320 px'te tablo kayar. Hücrelerde mobilde yatay boşluk 6 px, özellik adı 11 px: böylece
+ * "₺1.170.000", "Belirtilmemiş", "Havalandırma" gibi en uzun sözcükler hücreye sığar, ortasından bölünmez (canlı sayfada ölçüldü).
+ */
+const LABEL_COL_PX = 88;
+const MIN_CAR_COL_PX = 90;
+
+/** Değer hücresinin iç boşluğu: mobilde yatayda dar, geniş ekranda eskisi gibi. */
+const CELL_PAD = "px-1.5 py-2 sm:p-3.5";
+
+/** Özellik adı hücresi: yatay kaydırmada solda sabit kalır (zemin opak, kayan değerler altından geçer). */
+const LABEL_CELL = `sticky left-0 z-10 bg-slate-900 ${CELL_PAD} text-[11px] leading-tight text-slate-400 sm:text-sm`;
 
 /** Boya/değişen özeti: kaynağın özeti, boşsa ya da işaretlenmemişse açıklamadan okunan (ilan sayfasındaki şemayla aynı kural). */
 function paintSummaryOf(c: Car): string {
@@ -424,11 +438,16 @@ function ComparePageInner() {
       </p>
 
       <div className="overflow-x-auto rounded-xl border border-white/10 bg-slate-900/60 shadow-xl backdrop-blur-sm">
-        <table className="w-full table-fixed border-collapse sm:min-w-[700px]">
+        {/* Dar ekranda sütunlar sıkışıp başlık harf harf bölünüyor, fiyatlar üst üste biniyordu: her araç sütunu en az
+            MIN_CAR_COL_PX; sığmazsa tablo yatay kayar, özellik adları solda sabit kalır. */}
+        <table
+          className="w-full min-w-[var(--compare-min)] table-fixed border-collapse sm:min-w-[700px]"
+          style={{ ["--compare-min" as string]: `${LABEL_COL_PX + Math.max(2, items.length) * MIN_CAR_COL_PX}px` } as CSSProperties}
+        >
           {/* HEADER ROW WITH VEHICLE CARDS */}
           <thead>
             <tr className="border-b border-white/10 bg-slate-950/40">
-              <th className="w-28 p-2 text-left align-bottom text-xs font-semibold text-slate-400 sm:w-44 sm:p-4 sm:text-sm">
+              <th className="sticky left-0 z-10 w-22 bg-slate-900 px-1.5 py-2 text-left align-bottom text-[11px] font-semibold text-slate-400 sm:w-44 sm:p-4 sm:text-sm">
                 Özellik
               </th>
               {items.map((c) => (
@@ -447,17 +466,20 @@ function ComparePageInner() {
                         fallback={<CarThumbPlaceholder />}
                       />
                     </Link>
-                    <div className="space-y-0.5 p-2 text-left sm:space-y-1 sm:p-3">
+                    {/* Başlık blok öğe: satır içiyken son sözcük "Çıkar" ile aynı satıra düşüp bitişik okunuyordu ("E6Çıkar")
+                        ve satır aralığı kapsayıcının 24 px'inden geliyordu. Düğme yazı boyutunu kapsayıcıdan alır
+                        (globals.css'teki "button { font: inherit }" düğmedeki text-xs'i ezer), bu yüzden text-xs kapsayıcıda. */}
+                    <div className="space-y-0.5 p-2 text-left text-xs sm:space-y-1 sm:p-3">
                       <Link
                         href={`/cars/${c._id}`}
-                        className="break-words text-[11px] font-semibold leading-snug hover:text-amber-300 sm:text-sm"
+                        className="block break-words text-[11px] font-semibold leading-snug hover:text-amber-300 sm:text-sm"
                       >
                         {c.title}
                       </Link>
                       <button
                         type="button"
                         onClick={() => handleRemoveCar(c._id)}
-                        className="text-xs text-slate-500 transition hover:text-red-400"
+                        className="py-1 text-slate-500 transition hover:text-red-400"
                       >
                         Çıkar
                       </button>
@@ -491,14 +513,14 @@ function ComparePageInner() {
                 colSpan={items.length + (items.length === 1 ? 2 : 1)}
                 className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-amber-400 sm:px-4"
               >
-                📌 Genel İlan & Araç Bilgileri
+                <span className="sticky left-3">📌 Genel İlan & Araç Bilgileri</span>
               </td>
             </tr>
             {basicRows
               .filter((row) => !diffOnly || !row.getRawValue || !isRowSame(row.getRawValue))
               .map((row) => (
                 <tr key={row.label} className="border-t border-white/5 transition hover:bg-white/[0.02]">
-                  <td className="p-2 text-xs leading-tight text-slate-400 sm:p-3.5 sm:text-sm">
+                  <td className={LABEL_CELL}>
                     {row.label}
                   </td>
                   {items.map((c) => {
@@ -506,7 +528,7 @@ function ComparePageInner() {
                     return (
                       <td
                         key={c._id}
-                        className={`break-words p-2 text-xs font-medium sm:p-3.5 sm:text-sm ${
+                        className={`break-words ${CELL_PAD} text-xs font-medium sm:text-sm ${
                           isBest ? "bg-emerald-500/10 text-emerald-300 sm:bg-transparent" : "text-slate-100"
                         }`}
                       >
@@ -521,7 +543,7 @@ function ComparePageInner() {
                       </td>
                     );
                   })}
-                  {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                  {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                 </tr>
               ))}
           </tbody>
@@ -533,14 +555,14 @@ function ComparePageInner() {
                 colSpan={items.length + (items.length === 1 ? 2 : 1)}
                 className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-sky-400 sm:px-4"
               >
-                ⚡ Teknik Veriler (Performans & Kapasite)
+                <span className="sticky left-3">⚡ Teknik Veriler (Performans & Kapasite)</span>
               </td>
             </tr>
             {techRows
               .filter((row) => !diffOnly || !row.getRawValue || !isRowSame(row.getRawValue))
               .map((row) => (
                 <tr key={row.label} className="border-t border-white/5 transition hover:bg-white/[0.02]">
-                  <td className="p-2 text-xs leading-tight text-slate-400 sm:p-3.5 sm:text-sm">
+                  <td className={LABEL_CELL}>
                     {row.label}
                   </td>
                   {items.map((c) => {
@@ -548,7 +570,7 @@ function ComparePageInner() {
                     return (
                       <td
                         key={c._id}
-                        className={`break-words p-2 text-xs font-medium sm:p-3.5 sm:text-sm ${
+                        className={`break-words ${CELL_PAD} text-xs font-medium sm:text-sm ${
                           isBest ? "bg-emerald-500/10 text-emerald-300 sm:bg-transparent" : "text-slate-100"
                         }`}
                       >
@@ -563,7 +585,7 @@ function ComparePageInner() {
                       </td>
                     );
                   })}
-                  {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                  {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                 </tr>
               ))}
           </tbody>
@@ -599,23 +621,25 @@ function ComparePageInner() {
                     colSpan={items.length + (items.length === 1 ? 2 : 1)}
                     className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-emerald-400 sm:px-4"
                   >
-                    {getCatIcon()} {cat.title}
+                    <span className="sticky left-3">
+                      {getCatIcon()} {cat.title}
+                    </span>
                   </td>
                 </tr>
                 {filteredItems.map((itemDef) => (
                   <tr key={itemDef.id} className="border-t border-white/5 transition hover:bg-white/[0.02]">
-                    <td className="p-2 text-xs leading-tight text-slate-400 sm:p-3.5 sm:text-sm">
+                    <td className={LABEL_CELL}>
                       {itemDef.name}
                     </td>
                     {items.map((c) => {
                       const cell = equipmentStatusOf(c, cat.id, itemDef.id);
                       return (
-                        <td key={c._id} className="p-2 align-middle sm:p-3.5">
+                        <td key={c._id} className={`${CELL_PAD} align-middle`}>
                           {renderBadge(cell)}
                         </td>
                       );
                     })}
-                    {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                    {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                   </tr>
                 ))}
               </tbody>

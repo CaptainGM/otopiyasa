@@ -675,7 +675,15 @@ class _DetailScreenState extends State<DetailScreen> {
               ],
               const SizedBox(height: 16),
               ListingDescription(value: car.description),
-              DamageDiagram(paintChange: car.paintChange, damageFlag: car.damageFlag, damageParts: car.damageParts),
+              // Web ilan sayfasıyla aynı: açıklamadaki özet kazandıysa kaynağın (işaretlenmemiş) şeması gösterilmez.
+              DamageDiagram(
+                paintChange: car.effectivePaintChange,
+                damageFlag: car.damageFlag,
+                // Sunucunun parça listesi (kaynak şeması boşsa açıklamadan okunan parçalar); eski yanıtta kaynağın şeması.
+                damageParts: car.viewDamageParts ?? (car.paintFromDescription ? const [] : car.damageParts),
+                partsFromDescription: car.damagePartsFromDescription,
+                sourceSite: car.sourceSite,
+              ),
               if (car.checklist.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 BuyerChecklist(items: car.checklist),

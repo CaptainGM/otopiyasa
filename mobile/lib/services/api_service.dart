@@ -1188,12 +1188,18 @@ class ApiService {
   // FİYAT TAHMİNİ / KARŞILAŞTIRMA / ASİSTAN
   // ---------------------------------------------------------------------------
 
+  /// Tahmin: vites, yakıt, paket ve parça şeması (id + durum: lokal | boyali | degisen) isteğe bağlı; sunucu beyaz listeden geçirir
+  /// (bkz. src/lib/predict-form-input.ts).
   Future<Map<String, dynamic>> predictPrice({
     required String brand,
     required String model,
     required int year,
     required int mileage,
     String condition = 'clean',
+    String? transmission,
+    String? fuelType,
+    String? variant,
+    List<Map<String, String>>? parts,
   }) async {
     final response = await _http.post(
       _uri('/api/predict-price'),
@@ -1205,6 +1211,10 @@ class ApiService {
         'year': year,
         'mileage': mileage,
         'condition': condition,
+        'transmission': ?transmission,
+        'fuelType': ?fuelType,
+        'variant': ?variant,
+        if (parts != null && parts.isNotEmpty) 'parts': parts,
       }),
     );
     if (response.statusCode != 200) {
@@ -1433,6 +1443,17 @@ class ApiService {
   // ---------------------------------------------------------------------------
   // CANLI PİYASA ORTALAMASI + HAFTANIN FIRSATLARI
   // ---------------------------------------------------------------------------
+
+  /// Tahmin formundaki paket listesi: model ailesinin yayındaki ilanlarında görülen paketler ({key, label, count}).
+  Future<List<Map<String, dynamic>>> fetchVariants(String brand, String model, int year) async {
+    final response = await _http.get(
+      _uri('/api/variants', {'brand': brand, 'model': model, 'year': '$year'}),
+      headers: _headers,
+    );
+    if (response.statusCode != 200) return [];
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return (body['variants'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList();
+  }
 
   Future<Map<String, dynamic>?> fetchMarketAverage(
     String brand,

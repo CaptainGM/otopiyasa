@@ -1,15 +1,17 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/utils/fit_words.dart';
 
 /// Fiyat tahmini ekranındaki araç şablonu: üstten görünümde bölgeler duruma göre renklenir, her bölgeden bir ok (kesikli çizgi)
 /// parça adına gider. Hem bölgeye hem yazıya dokunmak durumu değiştirir. Geometri web ile aynıdır (bkz. src/lib/car-parts-layout.ts ve
-/// src/components/InteractiveDamageSelector.tsx); etiketler çizimin dışında gerçek widget'tır: şema küçülünce yazı küçülmez ve ad
-/// hiçbir ekranda "…" ile kesilmez.
+/// src/components/InteractiveDamageSelector.tsx); etiketler çizimin dışında gerçek widget'tır: şema küçülünce yazı küçülmez (yalnız
+/// en uzun sözcük yan sütuna sığmıyorsa, büyük yazı ölçeğinde, tüm etiketler aynı oranda küçülür) ve ad hiçbir ekranda "…" ile
+/// kesilmez ya da harf harf bölünmez.
 class CarPartsDiagram extends StatelessWidget {
   const CarPartsDiagram({super.key, required this.states, required this.names, required this.onToggle});
 
-  /// Parça anahtarı (hood, f_l_door…) → durum: original | painted | replaced.
+  /// Parça anahtarı (hood, f_l_door…) → durum: original | local | painted | replaced.
   final Map<String, String> states;
 
   /// Parça anahtarı → görünen ad.
@@ -34,6 +36,13 @@ class CarPartsDiagram extends StatelessWidget {
         final height = _viewH * scale;
         // Dar şemada (≈300 dp altı) yazı küçülür ve durum sözcüğü gizlenir: etiket zaten renkli, ayrıntı yukarıdaki listede.
         final narrow = width < 300;
+        // Büyük yazı ölçeğinde "Çamurluk" yan sütuna sığmayıp harf harf bölünüyordu ("Çamurlu-k"): en uzun sözcük ölçülür,
+        // sığmıyorsa tüm etiketler aynı oranda küçülür (tutarlı görünüm), sonra sözcük sözcük sarar.
+        final inner = width * _labelColumn - 14; // yatay iç boşluk (2 × 6) + kenarlık
+        final fit = math.min(
+          fitWordsFactor(context, names.values, _nameStyle(narrow, 1), inner),
+          narrow ? 1.0 : fitWordsFactor(context, _states.map((s) => s.upper), _stateStyle(1, const Color(0xFFFFFFFF)), inner),
+        );
         return Center(
           child: SizedBox(
             width: width,
@@ -56,7 +65,7 @@ class CarPartsDiagram extends StatelessWidget {
                       child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onToggle(region.key)),
                     ),
                   ),
-                for (final region in _regions) _label(region, scale: scale, width: width, narrow: narrow),
+                for (final region in _regions) _label(region, scale: scale, width: width, narrow: narrow, fit: fit),
               ],
             ),
           ),
@@ -65,7 +74,7 @@ class CarPartsDiagram extends StatelessWidget {
     );
   }
 
-  Widget _label(_Region region, {required double scale, required double width, required bool narrow}) {
+  Widget _label(_Region region, {required double scale, required double width, required bool narrow, required double fit}) {
     final meta = _meta(states[region.key]);
     final side = region.side;
     final crossAxis = side == _Side.left
@@ -95,14 +104,14 @@ class CarPartsDiagram extends StatelessWidget {
             Text(
               names[region.key] ?? region.key,
               textAlign: textAlign,
-              style: TextStyle(fontSize: narrow ? 9.5 : 11, fontWeight: FontWeight.w600, height: 1.15, color: const Color(0xFFF1F5F9)),
+              style: _nameStyle(narrow, fit),
             ),
             if (!narrow) ...[
               const SizedBox(height: 2),
               Text(
                 meta.upper,
                 textAlign: textAlign,
-                style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: meta.foreground),
+                style: _stateStyle(fit, meta.foreground),
               ),
             ],
           ],
@@ -209,6 +218,15 @@ class _StateMeta {
   final Color stroke;
 }
 
+/// Tüm durumlar (etiket yazısını en uzun durum sözcüğüne göre ölçmek için).
+final List<_StateMeta> _states = [for (final s in const ['original', 'local', 'painted', 'replaced']) _meta(s)];
+
+TextStyle _nameStyle(bool narrow, double fit) =>
+    TextStyle(fontSize: (narrow ? 9.5 : 11) * fit, fontWeight: FontWeight.w600, height: 1.15, color: const Color(0xFFF1F5F9));
+
+TextStyle _stateStyle(double fit, Color color) =>
+    TextStyle(fontSize: 9 * fit, fontWeight: FontWeight.w800, letterSpacing: 0.8 * fit, color: color);
+
 _StateMeta _meta(String? state) {
   switch (state) {
     case 'replaced':
@@ -220,6 +238,16 @@ _StateMeta _meta(String? state) {
         border: Color(0x4DF43F5E),
         fill: Color.fromRGBO(239, 68, 68, 0.62),
         stroke: Color(0xFFEF4444),
+      );
+    case 'local':
+      return const _StateMeta(
+        label: 'Lokal boyalı',
+        upper: 'LOKAL',
+        foreground: Color(0xFF7DD3FC),
+        background: Color(0x2638BDF8),
+        border: Color(0x4D38BDF8),
+        fill: Color.fromRGBO(56, 189, 248, 0.42),
+        stroke: Color(0xFF38BDF8),
       );
     case 'painted':
       return const _StateMeta(

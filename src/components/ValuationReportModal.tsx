@@ -11,6 +11,7 @@ import { heavyDamageRecord, TRAMER_FLAG_SOURCES } from "@/lib/damage-effective";
 import type { ChecklistItem } from "@/lib/buyer-checklist";
 import { BuyerChecklistList } from "@/components/BuyerChecklistCard";
 import { horsepowerText, isCertainEquipmentSource, isCertainSpec, type TechSpecFieldName } from "@/lib/certainty";
+import { formatPriceRange, type PriceRange } from "@/lib/price-interval";
 
 interface ValuationReportModalProps {
   car: {
@@ -62,6 +63,8 @@ interface ValuationReportModalProps {
    */
   fairValue?: number | null;
   fairN?: number | null;
+  /** Adil değerin / tahminin ölçülmüş olası aralığı (bkz. lib/price-interval.ts); yalnızca o değer gösterilirken yazılır. */
+  priceRange?: PriceRange | null;
   /** İlandaki (ya da formdaki) bilgilere göre satıcıya/eksperde sorulacaklar; boşsa bölüm gösterilmez. */
   checklist?: ChecklistItem[];
   /**
@@ -120,6 +123,7 @@ export function ValuationReportModal({
   annualLossPct,
   fairValue,
   fairN,
+  priceRange,
   checklist = [],
   comparables = [],
   equipmentCategories: serverEquipment,
@@ -561,6 +565,12 @@ export function ValuationReportModal({
                           : "Aynı marka, model ve yıldaki aktif ilanların ortalaması"
                         : "Referans: kendi ilan verimizle eğitilen fiyat tahmini"}
                   </p>
+                  {priceRange && (fairPosition || (!hasMarketAverage && predictedPrice)) && (
+                    <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                      Olası aralık: <span className="font-semibold">{formatPriceRange(priceRange.low50, priceRange.high50)}</span> (her 2
+                      benzer ilandan 1&apos;i), {formatPriceRange(priceRange.low80, priceRange.high80)} (her 5 ilandan 4&apos;ü)
+                    </p>
+                  )}
                 </div>
                 <div className="text-xs text-slate-400 pt-2 border-t border-slate-800/80">
                   Hesap dayanağı:{" "}

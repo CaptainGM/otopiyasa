@@ -111,6 +111,10 @@ describe("imzalı durum belirteci", () => {
     const token = await signPurposeToken({ state: "abc" }, "google-oauth", "10m");
     expect(await verifyPurposeToken(token, "baska-amac")).toBeNull();
     expect(await verifyPurposeToken(undefined, "google-oauth")).toBeNull();
-    expect(await verifyPurposeToken(token.slice(0, -2) + "xx", "google-oauth")).toBeNull();
+    // İmzanın İLK karakteri değiştirilir: son karakterin 2 biti dolgu olduğundan sonu değiştirmek bazen aynı baytları verir
+    // (imza zaten "xx" ya da denk karakterle bitiyorsa test ~1/1000 olasılıkla düşüyordu).
+    const [head, body, sig] = token.split(".");
+    const tampered = `${head}.${body}.${sig[0] === "A" ? "B" : "A"}${sig.slice(1)}`;
+    expect(await verifyPurposeToken(tampered, "google-oauth")).toBeNull();
   });
 });

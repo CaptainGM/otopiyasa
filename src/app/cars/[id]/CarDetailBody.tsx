@@ -39,6 +39,7 @@ import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { getMarketMap, segmentKey } from "@/lib/market-price";
 import { liveFairValue } from "@/lib/market-fair";
+import { intervalScale, priceRange, rangeFactorsFromScale } from "@/lib/price-interval";
 import { detectPriceAnomaly } from "@/lib/anomaly";
 import { formatNumber, formatPrice, formatRelativeTr } from "@/lib/utils";
 import { featureChips } from "@/lib/feature-chips";
@@ -154,6 +155,10 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
   const scaleTier =
     priceScale?.chosen && priceScale.chosen !== "aile" ? priceScale.tiers.find((t) => t.key === priceScale.chosen) ?? null : null;
   const car = serializeCar(carDoc, market);
+  // Olası fiyat aralığı: kayıtlı adil değerle saklanan ölçekten (market.fs); anlık hesaplandıysa tahminin kendisinden. Merkez fiyat
+  // analizindeki adil değerle aynı (bkz. lib/price-interval.ts).
+  const fairScale = (fair as { "market.fs"?: number } | null)?.["market.fs"] ?? intervalScale(prediction, carDoc.year);
+  const fairRange = priceRange(prediction.predictedPrice, rangeFactorsFromScale(fairScale, prediction.sampleSize, "ilan"));
 
   // Hiç yeniden doğrulanmamış ilanda son kontrol, ilanın kaynakta ilk görüldüğü andır.
   const lastChecked = car.lastVerifiedAt || car.createdAt;
@@ -519,6 +524,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
             marketAvgPrice={scaleTier?.median ?? undefined}
             marketListingCount={scaleTier?.n ?? undefined}
             marketBasisLabel={scaleTier ? scaleTier.label : undefined}
+            range={fairRange}
           />
 
           {priceScale && <AdminPriceScaleIsland scale={priceScale} />}
@@ -633,6 +639,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
               predictedPrice={(prediction?.sampleSize ?? 0) >= 3 ? prediction?.predictedPrice : undefined}
               fairValue={fair?.["market.fair"] ?? null}
               fairN={fair?.["market.fairN"] ?? null}
+              priceRange={fairRange}
               checklist={checklist}
               equipmentCategories={equipment}
               comparables={similarCars.slice(0, 12).map((c) => ({

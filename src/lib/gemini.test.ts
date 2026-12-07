@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { parseEquipmentGuessResponse, type EquipmentGuessCarInput } from "./gemini";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { analyzeCarPhoto, parseEquipmentGuessResponse, type EquipmentGuessCarInput, type PhotoFailureReason } from "./gemini";
 
 const REQUESTED: EquipmentGuessCarInput[] = [
   {
@@ -81,5 +81,43 @@ describe("parseEquipmentGuessResponse", () => {
   it("hiç istek yoksa her şeyi atar", () => {
     const text = JSON.stringify({ guesses: [{ key: "car1:seatHeating", present: true }] });
     expect(parseEquipmentGuessResponse(text, [])).toEqual([]);
+  });
+});
+
+describe("fotoğraf hasar incelemesinde hata nedeni", () => {
+  const IMG = [{ data: "eA==", mimeType: "image/jpeg" }];
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  async function run(statuses: number[]) {
+    vi.stubEnv("GEMINI_API_KEY", "test");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: statuses.shift() ?? 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const reasons: PhotoFailureReason[] = [];
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await analyzeCarPhoto(IMG, { damage: true, onFailure: (r) => reasons.push(r) });
+    errorSpy.mockRestore();
+    return { result, reasons, calls: fetchMock.mock.calls.length };
+  }
+
+  it("bütün modeller günlük kotaya takıldıysa neden kota (gün içinde yeniden denemek işe yaramaz)", async () => {
+    const { result, reasons, calls } = await run([429, 429, 429]);
+    expect(result).toBeNull();
+    expect(reasons).toEqual(["quota"]);
+    expect(calls).toBe(3);
+  });
+
+  it("modellerden biri yoğunsa (503) neden yoğunluk", async () => {
+    const { reasons } = await run([429, 503, 429]);
+    expect(reasons).toEqual(["busy"]);
+  });
+
+  it("geçersiz istekte (400) yedek modele geçilmez, neden verilmez", async () => {
+    const { result, reasons, calls } = await run([400]);
+    expect(result).toBeNull();
+    expect(reasons).toEqual([]);
+    expect(calls).toBe(1);
   });
 });

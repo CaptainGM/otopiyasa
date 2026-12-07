@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatPrice, formatNumber } from "@/lib/utils";
 import { ValuationReportModal } from "@/components/ValuationReportModal";
@@ -9,8 +9,12 @@ import { findModelAdvisory } from "@/lib/model-advisories";
 import type { PredictionAccuracy } from "@/lib/prediction-accuracy";
 import type { ChecklistItem } from "@/lib/buyer-checklist";
 import { FORM_FUELS, FORM_TRANSMISSIONS } from "@/lib/predict-form-input";
-import type { MarkedPart } from "@/lib/car-parts-layout";
+import { INITIAL_PARTS, summarizeParts, type CarPart, type MarkedPart, type PartState } from "@/lib/car-parts-layout";
+import { unmarkedPhotoFindings, type CarSide, type PhotoFinding } from "@/lib/photo-damage";
+import { PhotoDamageFindings, PhotoDamageWarnings } from "@/components/PhotoDamageFindings";
 import type { VariantOption } from "@/lib/model-variants";
+import type { PriceRange } from "@/lib/price-interval";
+import { PriceRangeBar } from "@/components/PriceRangeBar";
 
 type Condition = "clean" | "painted" | "damaged";
 
@@ -41,6 +45,8 @@ interface PredictionResult {
   /** Şema ve paket de girilseydi bu kademede ölçülen isabet; girildiyse null. */
   accuracyFull?: PredictionAccuracy | null;
   checklist?: ChecklistItem[];
+  /** Ölçülmüş olası fiyat aralığı (bkz. lib/price-interval.ts). */
+  range?: PriceRange | null;
 }
 
 
@@ -100,6 +106,23 @@ export function PricePredictorForm() {
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
   const [photoNote, setPhotoNote] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  // Fotoğraftaki parça bazında kusurlar; şemayla karşılaştırma her şema değişiminde yeniden yapılır (yeni yapay zeka çağrısı yok).
+  const [photoFindings, setPhotoFindings] = useState<{ findings: PhotoFinding[]; unseen: CarSide[] } | null>(null);
+  const [dismissedParts, setDismissedParts] = useState<string[]>([]);
+  // Parça şeması durumu formda tutulur: fotoğraf uyarısından tek dokunuşla parça işaretlenebilsin.
+  const [diagramParts, setDiagramParts] = useState<CarPart[]>(INITIAL_PARTS);
+  const photoWarnings = useMemo(
+    () => (photoFindings ? unmarkedPhotoFindings(photoFindings.findings, parts).filter((w) => !dismissedParts.includes(w.key)) : []),
+    [photoFindings, parts, dismissedParts]
+  );
+
+  function markFromPhoto(id: string, state: Exclude<PartState, "orijinal">) {
+    const updated = diagramParts.map((p) => (p.id === id ? { ...p, state } : p));
+    setDiagramParts(updated);
+    const summary = summarizeParts(updated, condition);
+    setCondition(summary.condition);
+    setParts(summary.marked);
+  }
 
   
   useEffect(() => {
@@ -145,6 +168,8 @@ export function PricePredictorForm() {
     if (files.length === 0) return;
     setPhotoError(null);
     setPhotoNote(null);
+    setPhotoFindings(null);
+    setDismissedParts([]);
     setPhotoLoading(true);
     try {
       const processed = await Promise.all(files.map(fileToBase64));
@@ -163,12 +188,15 @@ export function PricePredictorForm() {
       if (a.brand) setBrand(a.brand);
       if (a.model) setModel(a.model);
       if (typeof a.year === "number") setYear(a.year);
-      // Fotoğraftaki görünür hasar (ezik, çizik, kırık) bir hasar kaydı (pert/ağır hasar) değildir; fiyat modelinde en yakın sınıf
-      // "boya/değişen var". Kayıt bilgisi fotoğraftan anlaşılamaz, kullanıcı gerekirse "Ağır hasar kaydı"nı kendisi seçer.
-      if (a.condition) setCondition(a.condition === "damaged" ? "painted" : a.condition);
-      setPhotoNote(
-        [a.note, a.damageNote ? `Hasar: ${a.damageNote}` : ""].filter(Boolean).join(" ")
-      );
+      // Hasar durumu fotoğraftan kendiliğinden değiştirilmez (eskiden "hasarlı" görünce "boyalı" seçiliyordu): onarılmamış çizik ya da
+      // göçük bir onarım geçmişi değildir ve doğrulanmamış bir bulgu fiyatı değiştirmemeli. Parça bazında bulgular gösterilir, şemada
+      // işaretlenmemiş parçadaki kusur için kullanıcıya en yakın fiyat sınıfı önerilir (bkz. PhotoDamageWarnings).
+      if (Array.isArray(a.findings)) {
+        setPhotoFindings({ findings: a.findings, unseen: Array.isArray(a.unseen) ? a.unseen : [] });
+        setPhotoNote(a.note || null);
+      } else {
+        setPhotoNote([a.note, a.damageNote ? `Hasar: ${a.damageNote}` : ""].filter(Boolean).join(" "));
+      }
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : "Fotoğraf analiz edilemedi.");
     } finally {
@@ -237,9 +265,10 @@ export function PricePredictorForm() {
           <div>
             <p className="font-semibold">Fotoğrafla otomatik doldur</p>
             <p className="text-xs text-slate-500">
-              Araç fotoğrafı yükle — AI markayı, modeli ve hasar durumunu tanıyıp formu doldursun.{" "}
+              Araç fotoğrafı yükle: yapay zeka markayı, modeli ve yılı doldursun, kaportayı parça parça incelesin; görünen çizik, göçük
+              ya da kırık şemada işaretli değilse uyarsın.{" "}
               <span className="text-amber-300/80">
-                Farklı açılardan birden fazla fotoğraf daha isabetli sonuç verir (en fazla 6).
+                Aracın dört yanından ve hasarlı yerin yakından çekilmiş fotoğrafı daha isabetli sonuç verir (en fazla 6).
               </span>
             </p>
           </div>
@@ -260,13 +289,11 @@ export function PricePredictorForm() {
           {photoPreviews.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {photoPreviews.map((preview, i) => (
-               
-                <img
-                  key={i}
-                  src={preview}
-                  alt={`Yüklenen araç ${i + 1}`}
-                  className="h-16 w-24 rounded-lg object-cover ring-1 ring-white/10"
-                />
+                // Numara, bulgulardaki "fotoğraf N" ile eşleşsin diye.
+                <span key={i} className="relative inline-block">
+                  <img src={preview} alt={`Yüklenen araç ${i + 1}`} className="h-16 w-24 rounded-lg object-cover ring-1 ring-white/10" />
+                  <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 text-[11px] font-semibold leading-5 text-white">{i + 1}</span>
+                </span>
               ))}
             </div>
           )}
@@ -286,6 +313,7 @@ export function PricePredictorForm() {
             </span>
           </p>
         )}
+        {photoFindings && <PhotoDamageFindings findings={photoFindings.findings} unseen={photoFindings.unseen} />}
         {photoError && (
           <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-200">{photoError}</p>
         )}
@@ -388,6 +416,8 @@ export function PricePredictorForm() {
         <div className="sm:col-span-2">
           <InteractiveDamageSelector
             condition={condition}
+            parts={diagramParts}
+            onPartsChange={setDiagramParts}
             onChange={(c: Condition, note?: string, marked?: MarkedPart[] | null) => {
               setCondition(c);
               if (marked !== undefined) setParts(marked);
@@ -397,6 +427,15 @@ export function PricePredictorForm() {
             }}
           />
         </div>
+        {photoWarnings.length > 0 && (
+          <div className="sm:col-span-2">
+            <PhotoDamageWarnings
+              warnings={photoWarnings}
+              onMark={markFromPhoto}
+              onDismiss={(part) => setDismissedParts((prev) => [...prev, part])}
+            />
+          </div>
+        )}
         <div className="sm:col-span-2">
           <button className="btn btn-primary" disabled={loading}>
             {loading ? "Tahmin ediliyor..." : "Fiyat Tahmin Et"}
@@ -418,11 +457,7 @@ export function PricePredictorForm() {
                 ML tahmini (kendi verimiz)
               </p>
               <p className="text-3xl font-black">{formatPrice(result.predictedPrice)}</p>
-              {result.lowerBound && result.upperBound && (
-                <p className="text-sm font-medium text-emerald-300">
-                  Tahmini aralık: {formatPrice(result.lowerBound)} – {formatPrice(result.upperBound)}
-                </p>
-              )}
+              {result.range && <PriceRangeBar range={result.range} center={result.predictedPrice} context="form" />}
               {(() => {
                 // Güven bilgisi geriye dönük testte ölçülen isabetten gelir (src/lib/prediction-accuracy.ts). Eskiden emsal sayısından
                 // uydurulan "%90+ güven" ve "±%4 sapma" gibi metinler gösteriliyordu.
@@ -636,6 +671,7 @@ export function PricePredictorForm() {
               marketBasisLabel: liveMarket?.mode === "benzer" ? liveMarket.source : undefined,
             }}
             predictedPrice={result.predictedPrice}
+            priceRange={result.range ?? null}
             annualLossPct={result.annualDepreciationPct ?? null}
             checklist={result.checklist ?? []}
             comparables={result.comparables}

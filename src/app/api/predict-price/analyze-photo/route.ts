@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
-import { analyzeCarPhoto, isGeminiConfigured, CarPhotoInput } from "@/lib/gemini";
+import { analyzeCarPhoto, isGeminiConfigured, CarPhotoInput, type PhotoFailureReason } from "@/lib/gemini";
 import { checkAiRateLimit } from "@/lib/ai-guard";
+
+/** Web ve mobil bu metni olduğu gibi gösterir. Günlük sınır dolduysa "birkaç saniye sonra tekrar dene" demek kullanıcıyı boşuna uğraştırır. */
+const FAILURE_MESSAGES: Record<PhotoFailureReason | "unreadable", string> = {
+  quota: "Yapay zekanın günlük fotoğraf analizi sınırı doldu; yarın tekrar dene. Bu arada bilgileri elle girip hasarı şemadan işaretleyebilirsin.",
+  busy: "Yapay zeka servisi şu an yoğun; birkaç saniye sonra tekrar dene.",
+  unreadable: "Fotoğraf analiz edilemedi. Aracın ya da hasarlı yerin net göründüğü bir fotoğraf seç.",
+};
 
 /**
  * Toplam base64 uzunluk sınırı (~3 MB ham görsel) ve en fazla görsel sayısı.
@@ -14,8 +21,8 @@ import { checkAiRateLimit } from "@/lib/ai-guard";
 const MAX_TOTAL_BASE64_LEN = 4_200_000;
 const MAX_IMAGES = 6;
 
-/** Vision çağrısı en uzun süren AI işi; Vercel'in 10 sn varsayılanı yetmiyor. */
-export const maxDuration = 40;
+/** Vision çağrısı en uzun süren AI işi: parça bazlı inceleme deneme başına 25 sn, yoğunlukta yedek modellerle en çok ~50 sn. */
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
@@ -60,12 +67,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Görseller çok büyük." }, { status: 413 });
     }
 
-    const analysis = await analyzeCarPhoto(images);
+    const fail: { reason?: PhotoFailureReason } = {};
+    const analysis = await analyzeCarPhoto(images, { damage: true, onFailure: (reason) => { fail.reason = reason; } });
     if (!analysis) {
-      return NextResponse.json(
-        { error: "Fotoğraf analiz edilemedi. Daha net bir araç fotoğrafı deneyin." },
-        { status: 502 }
-      );
+      return NextResponse.json({ error: FAILURE_MESSAGES[fail.reason ?? "unreadable"] }, { status: 502 });
     }
 
     return NextResponse.json({ analysis });

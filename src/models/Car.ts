@@ -195,6 +195,11 @@ const CarSchema = new Schema(
           fair: Number,
           /** Adil değerin dayandığı emsal ilan sayısı. */
           fairN: Number,
+          /**
+           * Olası fiyat aralığının ölçeği (log ölçeğinde tipik hata; emsal sayısı ve benzer ilanların fiyat tutarlılığından, bkz.
+           * lib/price-interval.ts). İlan sayfası aralığı tahmini yeniden kurmadan bundan hesaplar.
+           */
+          fs: Number,
           /** (adil − fiyat) / adil: artı = piyasanın altında. */
           disc: Number,
           /** "Haftanın fırsatları" ölçütünü karşılıyor mu (bkz. isDealCandidate). */

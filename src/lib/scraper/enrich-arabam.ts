@@ -58,6 +58,7 @@ type StoredCar = {
   description?: string;
   damageParts?: { name: string; state: string }[];
   title?: string;
+  model?: string;
   features?: { color?: string; bodyType?: string; fuelType?: string; transmission?: string } & FillDoc["features"];
 };
 
@@ -66,11 +67,11 @@ type StoredCar = {
  * aralıktan seçilmiş tam değeri ezmez (bkz. lib/spec-fill.ts). Çağıranlar yalnız $set kullandığı için silinecek doldurma işareti
  * null yazılır (okuyan taraf null'u "doldurulmamış" sayar).
  */
-function sourceSpecSet(car: StoredCar, x: ScrapedListing["features"], title?: string): Record<string, unknown> {
+function sourceSpecSet(car: StoredCar, x: ScrapedListing["features"], title?: string, model?: string): Record<string, unknown> {
   const specs = mergeSourceSpecs(
     car.features,
     { engineSize: x.engineSize, horsepower: x.horsepower, horsepowerRange: x.horsepowerRange, drivetrain: x.drivetrain, fuelTank: x.fuelTank },
-    { title: title || car.title, sourceSite: "arabam" }
+    { title: title || car.title, model: model || car.model, sourceSite: "arabam" }
   );
   const out: Record<string, unknown> = { ...specs.set };
   for (const path of specs.unset) out[path] = null;
@@ -124,7 +125,7 @@ export function arabamDetailSet(listing: ScrapedListing, car: StoredCar): Record
     ...(x.transmission && !isUnknownValue(x.transmission) && x.transmission !== f.transmission
       ? { "features.transmission": x.transmission }
       : {}),
-    ...sourceSpecSet(car, x, listing.title),
+    ...sourceSpecSet(car, x, listing.title, listing.model),
     ...(x.avgFuelConsumption ? { "features.avgFuelConsumption": x.avgFuelConsumption } : {}),
     detailCheckedAt: new Date(),
     ...(confirmed.size > 0 ? { featuresVerifiedAt: new Date() } : {}),

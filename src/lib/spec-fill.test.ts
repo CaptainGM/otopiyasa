@@ -52,6 +52,14 @@ describe("aralıklar", () => {
     expect(canonicalEngineSize(undefined, "Clio 1.5 dCi")).toEqual({ value: 1.5, fromTitle: true });
     expect(canonicalEngineSize(1.6, "Golf 1.6 TDI")).toEqual({ value: 1.6, fromTitle: false });
   });
+  it("motor hacmi: başlıkta yoksa model adındaki sürüme bakılır; başlıktaki her zaman önce gelir", () => {
+    expect(canonicalEngineSize(1.2, "2021 FABIA PREMIUM 32.000 KM KAMERALI", "Fabia 1.0 TSI Premium")).toEqual({ value: 1.0, fromTitle: true });
+    expect(canonicalEngineSize(2.5, "HATASIZ BOYASIZ 18 BIN KM", "Cayenne 3.0")).toEqual({ value: 3.0, fromTitle: true });
+    expect(canonicalEngineSize(1.2, "Egea 1.3 Multijet", "Egea 1.4 Fire")).toEqual({ value: 1.3, fromTitle: true });
+    // Model adında da hacim yoksa ya da çelişki büyükse kayıt korunur; "1.000 km" hacim sayılmaz.
+    expect(canonicalEngineSize(1.6, "1.000 KM'DE TERTEMIZ", "Golf")).toEqual({ value: 1.6, fromTitle: false });
+    expect(canonicalEngineSize(2.0, "TEMIZ", "Corolla 1.4 D-4D")).toEqual({ value: 2.0, fromTitle: false });
+  });
 });
 
 describe("decideHorsepower", () => {
@@ -139,6 +147,11 @@ describe("FillReference + planFills", () => {
     expect(plan?.set).toEqual({ "features.engineSize": 1.6, "features.filledFrom.engineSize": "surum-adi", "features.engineSizeRaw": 1.4 });
   });
 
+  it("başlıkta hacim yoksa model adındaki sürümden düzeltilir", () => {
+    const doc = car({ model: "Golf 1.6 TDI Comfortline", title: "HATASIZ BOYASIZ GOLF", features: { engineSize: 1.4, horsepower: 115, drivetrain: "Önden Çekiş", fuelTank: "50 lt" } });
+    expect(planFills(doc, refOf(sources))?.set).toEqual({ "features.engineSize": 1.6, "features.filledFrom.engineSize": "surum-adi", "features.engineSizeRaw": 1.4 });
+  });
+
   it("kaynağın kendi tam değerine ve doldurma sınıfı dışına dokunulmaz", () => {
     expect(planFills(car({ features: { horsepower: 110, drivetrain: "Önden Çekiş", fuelTank: "55 lt" } }), refOf(sources))).toBeNull();
     expect(planFills(car({ vehicleClass: "motosiklet", features: {} }), refOf(sources))).toBeNull();
@@ -157,6 +170,13 @@ describe("mergeSourceSpecs", () => {
     const res = mergeSourceSpecs(filled, { horsepower: 101, horsepowerRange: [101, 125], engineSize: 1.6 }, { title: "Golf 1.6 TDI", sourceSite: "arabam" });
     expect(res).toEqual({ set: {}, unset: [] });
   });
+  it("aralıksız gelen Arabam alt sınırı (101) da aralık sayılır: doldurulmuş 115 korunur, adil değer silinmez", () => {
+    expect(mergeSourceSpecs(filled, { horsepower: 101 }, { title: "Golf 1.6 TDI", sourceSite: "arabam" })).toEqual({ set: {}, unset: [] });
+    // Aralık dışına düşen doldurma (kaynak başka aralık bildiriyor) kaynağa bırakılır.
+    const moved = mergeSourceSpecs(filled, { horsepower: 126 }, { title: "Golf 1.6 TDI", sourceSite: "arabam" });
+    expect(moved.set).toEqual({ "features.horsepower": 126, "features.horsepowerRange": [126, 150] });
+    expect(moved.unset).toEqual(["features.filledFrom.horsepower"]);
+  });
   it("kaynağın tam değeri doldurulanın yerine yazar, işaret ve aralık silinir", () => {
     const res = mergeSourceSpecs(filled, { horsepower: 116 }, { title: "Golf 1.6 TDI", sourceSite: "otokoc" });
     expect(res.set).toEqual({ "features.horsepower": 116 });
@@ -165,6 +185,13 @@ describe("mergeSourceSpecs", () => {
   it("motor hacmi her taramada sürüm adına göre kanonikleşir (eski hatalı değere dönmez)", () => {
     const stored = { engineSize: 1.6, engineSizeRaw: 1.4, filledFrom: { engineSize: "surum-adi" } };
     expect(mergeSourceSpecs(stored, { engineSize: 1.4 }, { title: "Golf 1.6 TDI", sourceSite: "arabam" })).toEqual({ set: {}, unset: [] });
+  });
+  it("başlıkta hacim yoksa model adındaki sürümle kanonikleşir, tarama düzeltmeyi geri almaz", () => {
+    const stored = { engineSize: 1.0, engineSizeRaw: 1.2, filledFrom: { engineSize: "surum-adi" } };
+    const ctx = { title: "2021 FABIA PREMIUM KAMERALI", model: "Fabia 1.0 TSI Premium", sourceSite: "arabam" };
+    expect(mergeSourceSpecs(stored, { engineSize: 1.2 }, ctx)).toEqual({ set: {}, unset: [] });
+    const fresh = mergeSourceSpecs({ engineSize: 1.2 }, { engineSize: 1.2 }, ctx);
+    expect(fresh.set).toEqual({ "features.engineSize": 1.0, "features.filledFrom.engineSize": "surum-adi", "features.engineSizeRaw": 1.2 });
   });
   it("gerçek çekiş doldurulmuş çekişin yerine geçer", () => {
     const res = mergeSourceSpecs({ drivetrain: "Önden Çekiş", filledFrom: { drivetrain: "esdeger" } }, { drivetrain: "4WD (Sürekli)" }, { title: "", sourceSite: "dod" });

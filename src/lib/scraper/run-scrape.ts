@@ -51,6 +51,7 @@ import { verifiedCityUpdate } from "@/lib/scraper/city-merge";
 import { normalizeVehicleTransmission } from "@/lib/vehicle-attrs";
 import { isIncompleteRemoval, lacksGallery } from "@/lib/scraper/listing-quality";
 import { isDamagePartsUpgrade } from "@/lib/scraper/browser-scrape";
+import { mergeSourceSpecs } from "@/lib/spec-fill";
 import { ListingSource } from "@/types";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { invalidateMarketSegments, SEGMENT_TARGET_SAMPLE, selectSparseMarketSegments } from "@/lib/market-price";
@@ -339,10 +340,17 @@ export async function saveListing(
       for (const [key, value] of Object.entries(featureUpdates)) existing.set(`features.${key}`, value);
       // Motor bilgileri: detayı ilan sayfasından tamamlanmış kurumsal ilanda liste verisi ezmez.
       if (!detailKept || confirmedKeys.length > 0) {
-        for (const key of ["engineSize", "horsepower", "drivetrain", "avgFuelConsumption"] as const) {
-          const value = listing.features[key];
-          if (value !== undefined && value !== null && value !== "") existing.set(`features.${key}`, value);
-        }
+        // Motor hacmi sürüm adına göre kanonikleşir, aralık beygir aralıktan doldurulmuş tam değeri ezmez, kaynağın gerçek
+        // değeri doldurma işaretini siler (bkz. lib/spec-fill.ts).
+        const lf = listing.features;
+        const specs = mergeSourceSpecs(
+          (existing as any).features,
+          { engineSize: lf.engineSize, horsepower: lf.horsepower, horsepowerRange: lf.horsepowerRange, drivetrain: lf.drivetrain, fuelTank: lf.fuelTank },
+          { title: listing.title || existing.title, sourceSite: listing.sourceSite }
+        );
+        for (const [path, value] of Object.entries(specs.set)) existing.set(path, value);
+        for (const path of specs.unset) existing.set(path, undefined);
+        if (lf.avgFuelConsumption) existing.set("features.avgFuelConsumption", lf.avgFuelConsumption);
       }
       if (listing.features.avgFuelConsumption) existing.set("features.avgFuelConsumptionSource", "listing");
     }

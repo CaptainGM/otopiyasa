@@ -18,6 +18,15 @@ const CarFeaturesSchema = new Schema(
     color: { type: String, required: true },
     engineSize: Number,
     horsepower: Number,
+    /** Kaynak beygiri aralık verdiyse ("101 - 125 HP" → [101, 125]); horsepower o zaman alt sınır ya da aralık içinden doldurulmuş tam değer. */
+    horsepowerRange: { type: [Number], default: undefined },
+    /** Motor hacmi sürüm adından düzeltildiyse kaynağın kaydettiği değer (geri alma için; bkz. lib/spec-fill.ts). */
+    engineSizeRaw: Number,
+    /** Sürüm adından ya da eşdeğer ilanlardan doldurulan alanların yöntemi (bkz. lib/spec-fill.ts); kaynağın kendi değeri gelince silinir. */
+    filledFrom: {
+      type: new Schema({ horsepower: String, engineSize: String, drivetrain: String, fuelTank: String }, { _id: false }),
+      default: undefined,
+    },
     drivetrain: String,
     avgFuelConsumption: String,
     /** listing: kaynakta yer alan değer; model-median: aynı motor/yakıt/model ilanlarının medyanı. */

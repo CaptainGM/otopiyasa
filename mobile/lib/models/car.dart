@@ -1,4 +1,5 @@
 import 'package:otopiyasa/models/damage_report.dart';
+import 'package:otopiyasa/utils/certainty.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
 
 /// İlanın harita konumu: kayıtlı koordinat (exact) ya da ilçe/il merkezi (district/province).
@@ -284,6 +285,7 @@ class TechnicalSpecs {
     this.fuelTank,
     this.curbWeight,
     this.specSource,
+    this.fieldSource = const {},
   });
 
   final double? acceleration;
@@ -294,6 +296,13 @@ class TechnicalSpecs {
   final int? curbWeight;
   final String? specSource;
 
+  /// Alan bazında kaynak (acceleration, topSpeed, torque, trunkCapacity, fuelTank, curbWeight → 'listing' | 'equivalent' |
+  /// 'web' | 'catalog' | 'derived'); eski sunucuda boş, o zaman [specSource] geçerli.
+  final Map<String, String> fieldSource;
+
+  /// Değer kesin mi (ilanın kendisi, eşdeğer ilanlar ya da marka resmi sitesi)? Değilse "~" ile yazılır.
+  bool isCertain(String field) => isCertainSpecSource(fieldSource[field], specSource);
+
   factory TechnicalSpecs.fromJson(Map<String, dynamic> json) => TechnicalSpecs(
         acceleration: (json['acceleration'] as num?)?.toDouble(),
         topSpeed: (json['topSpeed'] as num?)?.toInt(),
@@ -302,6 +311,11 @@ class TechnicalSpecs {
         fuelTank: json['fuelTank']?.toString(),
         curbWeight: (json['curbWeight'] as num?)?.toInt(),
         specSource: json['specSource']?.toString(),
+        fieldSource: {
+          if (json['fieldSource'] is Map)
+            for (final e in (json['fieldSource'] as Map).entries)
+              if (e.value != null) e.key.toString(): e.value.toString(),
+        },
       );
 }
 
@@ -322,15 +336,15 @@ class EquipmentItem {
   /// 'var' | 'yok' | 'bilinmiyor' (hiçbir dayanak yok). Eski yanıtlarda yoktur; yalnızca [present] kullanılır.
   final String? status;
 
-  /// Dayanak: 'ilan' (ilanın kendi metni, kesin), 'paket' (aynı paketteki ilanların payı), 'kural' (paket adı/dönem kuralı).
-  /// Eski sunucuda yok: o zaman düz gösterilir.
+  /// Dayanak: 'ilan' (ilanın kendi metni, kesin), 'mevzuat' (yasal zorunluluk, kesin), 'paket' (aynı paketteki ilanların
+  /// payı), 'kural' (paket adı/dönem kuralı). Eski sunucuda yok: o zaman düz gösterilir.
   final String? source;
 
   /// Aynı paketteki (model yılı ±1) ilanların bu donanımı yazma payı (0-1).
   final double? packageShare;
 
   /// Kesin değil (paket payı ya da kural): "~" ile soluk gösterilir.
-  bool get isEstimate => source != null && source != 'ilan';
+  bool get isEstimate => !isCertainEquipmentSource(source);
 
   factory EquipmentItem.fromJson(Map<String, dynamic> json) => EquipmentItem(
         id: json['id']?.toString() ?? '',
@@ -391,6 +405,8 @@ class CarListing {
     this.color = '',
     this.engineSize,
     this.horsepower,
+    this.horsepowerRange,
+    this.horsepowerFilled = false,
     this.drivetrain = '',
     this.avgFuelConsumption = '',
     this.listingDate = '',
@@ -456,6 +472,20 @@ class CarListing {
   final String color;
   final double? engineSize;
   final int? horsepower;
+
+  /// Kaynağın beygir aralığı ([alt, üst]; "50 HP'ye kadar" → [0, 50]); tam değerde null.
+  final List<int>? horsepowerRange;
+
+  /// Beygir sürüm adından ya da aynı marka/model/motordaki başka ilanlardan dolduruldu (tam değer, kesin).
+  final bool horsepowerFilled;
+
+  /// Ekrandaki beygir ("110 HP", "101–125 HP", "50 HP'ye kadar"); bilinmiyorsa null. Web ile aynı kural.
+  String? get horsepowerLabel => horsepowerText(
+        sourceSite: sourceSite,
+        horsepower: horsepower,
+        horsepowerRange: horsepowerRange,
+        horsepowerFilled: horsepowerFilled,
+      );
   final String drivetrain;
   final String avgFuelConsumption;
 
@@ -576,6 +606,11 @@ class CarListing {
       color: features['color'] as String? ?? '',
       engineSize: (features['engineSize'] as num?)?.toDouble(),
       horsepower: (features['horsepower'] as num?)?.toInt(),
+      horsepowerRange: features['horsepowerRange'] is List
+          ? [for (final v in features['horsepowerRange'] as List) if (v is num) v.toInt()]
+          : null,
+      horsepowerFilled: features['filledFrom'] is Map &&
+          ((features['filledFrom'] as Map)['horsepower']?.toString() ?? '').isNotEmpty,
       drivetrain: features['drivetrain'] as String? ?? '',
       avgFuelConsumption: features['avgFuelConsumption']?.toString() ?? '',
       listingDate: json['listingDate'] as String? ?? '',

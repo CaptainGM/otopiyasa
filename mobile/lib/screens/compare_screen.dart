@@ -93,9 +93,10 @@ class _CompareRow {
   }
 }
 
-/// Tüm kaynaklar gösterilir (web/katalog/tahmin); doğrulanmamış (web dışı) değerler "~" ile işaretlenir, gizlenmez.
+/// Tüm kaynaklar gösterilir; doğrulanmamış (katalog/türetilmiş) değerler "~" ile işaretlenir, gizlenmez. Kesinlik alan
+/// bazındadır (utils/certainty.dart): ilanın kendi değeri, eşdeğer ilanlardan doldurulan ve marka resmi verisi düz yazılır.
 TechnicalSpecs? _specsOf(CarListing c) => c.technicalSpecs;
-bool _isVerifiedSpec(CarListing c) => c.technicalSpecs?.specSource == 'web';
+bool _isCertainSpec(CarListing c, String field) => c.technicalSpecs?.isCertain(field) ?? false;
 
 EquipmentItem _equipmentItem(CarListing c, String categoryId, String itemId) {
   final category = c.equipmentCategories.firstWhere(
@@ -108,8 +109,8 @@ EquipmentItem _equipmentItem(CarListing c, String categoryId, String itemId) {
   );
 }
 
-/// Motorun durumu: 'var' | 'yok' (ilanda yazıyor, kesin), 'tahmin-var' | 'tahmin-yok' (aynı paketteki ilanların payı ya da
-/// kural), 'bilinmiyor'. Eski yanıtta status/source yoksa present'a bakılır ve düz gösterilir.
+/// Motorun durumu: 'var' | 'yok' (ilanda yazıyor ya da yasal zorunlu, kesin), 'tahmin-var' | 'tahmin-yok' (aynı paketteki
+/// ilanların payı ya da kural), 'bilinmiyor'. Eski yanıtta status/source yoksa present'a bakılır ve düz gösterilir.
 String _equipmentStatus(CarListing c, String categoryId, String itemId) {
   final found = _equipmentItem(c, categoryId, itemId);
   final status = found.status ?? (found.present ? 'var' : 'yok');
@@ -312,8 +313,9 @@ class _CompareScreenState extends State<CompareScreen> {
                                 padding: EdgeInsets.symmetric(vertical: 12),
                                 child: Text(
                                   'Yeşil zemin o satırda en avantajlı olanı gösterir. '
-                                  'Teknik verilerde ~ doğrulanmamış tahminidir (marka resmi kaynağı yoksa). '
-                                  'Donanımda düz Var/Yok ilanın kendi açıklamasında yazandır. ~Var %62: ilanda yazmıyor ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62\'si yazıyor. Diğer soluk ~Var/~Yok paket adı ya da model yılı kuralından veya AI\'nın o paket ve yıla göre tahmininden gelir, doğrulanmamıştır. "–" bilinmeyendir. '
+                                  'Teknik verilerde düz değer kesindir: ilanın kendisinde, aynı marka, model ve motordaki başka ilanlarda ya da marka resmi sitesinde yazar; ~ doğrulanmamış tahmindir. '
+                                  'Beygir kaynakta aralık verildiyse aralık gösterilir (101–125 HP). '
+                                  'Donanımda düz Var/Yok ilanın kendi açıklamasından ya da yasal zorunluluktan gelir (2016 ve sonrası otomobilde ESP ve lastik basınç uyarısı). ~Var %62: ilanda yazmıyor ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62\'si yazıyor. Diğer soluk ~Var/~Yok paket adı ya da model yılı kuralından veya AI\'nın o paket ve yıla göre tahmininden gelir, doğrulanmamıştır. "–" bilinmeyendir. '
                                   'Fotoğrafa dokunarak ilana gidebilirsin.',
                                   style: TextStyle(fontSize: 12, color: Colors.white54),
                                   textAlign: TextAlign.center,
@@ -479,7 +481,8 @@ class _CompareScreenState extends State<CompareScreen> {
       _CompareRow('Kasa', [for (final c in _cars) _text(c.bodyType)]),
       _CompareRow('Renk', [for (final c in _cars) _text(c.color)]),
       _CompareRow('Motor', [for (final c in _cars) c.engineSize != null ? '${c.engineSize} L' : '-']),
-      _CompareRow('Güç', [for (final c in _cars) c.horsepower != null ? '${c.horsepower} HP' : '-']),
+      // Kaynak beygiri aralık verdiyse aralık yazılır ("101–125 HP"); tam sayı uydurulmaz (web ile aynı).
+      _CompareRow('Güç', [for (final c in _cars) c.horsepowerLabel ?? '-']),
       _CompareRow('Çekiş', [for (final c in _cars) _drivetrain(c.drivetrain)]),
       _CompareRow('Tüketim', [for (final c in _cars) _text(c.avgFuelConsumption)]),
       _CompareRow('Şehir', [for (final c in _cars) _text(c.city)]),
@@ -498,49 +501,50 @@ class _CompareScreenState extends State<CompareScreen> {
     ]);
 
     // --- BÖLÜM 2: TEKNİK VERİLER ---
-    // Doğrulanmamış (katalog/tahmin, specSource != 'web') değerler "~" ile işaretlenir ama gösterilir; "en iyi/en kötü"
-    // yarışına girmez (sentinel değerle dışarıda bırakılır), çünkü doğruluğu garanti edilmiyor.
+    // Doğrulanmamış (katalog/türetilmiş) değerler "~" ile işaretlenir ama gösterilir; "en iyi/en kötü" yarışına girmez
+    // (sentinel değerle dışarıda bırakılır), çünkü doğruluğu garanti edilmiyor. Kesinlik alan bazında.
     final hasAnyTech = _cars.any((c) => _specsOf(c) != null);
     if (hasAnyTech) {
-      String mark(CarListing c, String text) => _isVerifiedSpec(c) ? text : '~$text';
-      final accs = [for (final c in _cars) _isVerifiedSpec(c) ? (_specsOf(c)?.acceleration ?? 99.0) : 99.0];
-      final speeds = [for (final c in _cars) _isVerifiedSpec(c) ? (_specsOf(c)?.topSpeed ?? 0) : 0];
-      final torques = [for (final c in _cars) _isVerifiedSpec(c) ? (_specsOf(c)?.torque ?? 0) : 0];
-      final trunks = [for (final c in _cars) _isVerifiedSpec(c) ? (_specsOf(c)?.trunkCapacity ?? 0) : 0];
+      String mark(CarListing c, String field, String text) => _isCertainSpec(c, field) ? text : '~$text';
+      final accs = [for (final c in _cars) _isCertainSpec(c, 'acceleration') ? (_specsOf(c)?.acceleration ?? 99.0) : 99.0];
+      final speeds = [for (final c in _cars) _isCertainSpec(c, 'topSpeed') ? (_specsOf(c)?.topSpeed ?? 0) : 0];
+      final torques = [for (final c in _cars) _isCertainSpec(c, 'torque') ? (_specsOf(c)?.torque ?? 0) : 0];
+      final trunks = [for (final c in _cars) _isCertainSpec(c, 'trunkCapacity') ? (_specsOf(c)?.trunkCapacity ?? 0) : 0];
 
       result.add(_CompareRow('⚡ TEKNİK', [for (var i = 0; i < n; i++) ''], isHeader: true));
       result.addAll([
         _CompareRow(
-          '0-100 km/s',
-          [for (final c in _cars) _specsOf(c)?.acceleration != null ? mark(c, '${_specsOf(c)!.acceleration} sn') : '-'],
+          // Sözcük birleştirici (U+2060): dar etiket sütununda "km/" ile "s" ayrı satıra bölünmesin.
+          '0-100 km/\u2060s',
+          [for (final c in _cars) _specsOf(c)?.acceleration != null ? mark(c, 'acceleration', '${_specsOf(c)!.acceleration} sn') : '-'],
           best: _extremes(accs, lowest: true),
           worst: worst(accs, highest: true),
         ),
         _CompareRow(
           'Azami Hız',
-          [for (final c in _cars) _specsOf(c)?.topSpeed != null ? mark(c, '${_specsOf(c)!.topSpeed} km/s') : '-'],
+          [for (final c in _cars) _specsOf(c)?.topSpeed != null ? mark(c, 'topSpeed', '${_specsOf(c)!.topSpeed} km/s') : '-'],
           best: _extremes(speeds, lowest: false),
           worst: worst(speeds, highest: false),
         ),
         _CompareRow(
           'Tork',
-          [for (final c in _cars) _specsOf(c)?.torque != null ? mark(c, '${_specsOf(c)!.torque} Nm') : '-'],
+          [for (final c in _cars) _specsOf(c)?.torque != null ? mark(c, 'torque', '${_specsOf(c)!.torque} Nm') : '-'],
           best: _extremes(torques, lowest: false),
           worst: worst(torques, highest: false),
         ),
         _CompareRow(
           'Bagaj',
-          [for (final c in _cars) _specsOf(c)?.trunkCapacity != null ? mark(c, '${_specsOf(c)!.trunkCapacity} L') : '-'],
+          [for (final c in _cars) _specsOf(c)?.trunkCapacity != null ? mark(c, 'trunkCapacity', '${_specsOf(c)!.trunkCapacity} L') : '-'],
           best: _extremes(trunks, lowest: false),
           worst: worst(trunks, highest: false),
         ),
         _CompareRow(
           'Depo/Bat.',
-          [for (final c in _cars) _specsOf(c)?.fuelTank != null ? mark(c, _specsOf(c)!.fuelTank!) : '-'],
+          [for (final c in _cars) _specsOf(c)?.fuelTank != null ? mark(c, 'fuelTank', _specsOf(c)!.fuelTank!) : '-'],
         ),
         _CompareRow(
           'Boş Ağırlık',
-          [for (final c in _cars) _specsOf(c)?.curbWeight != null ? mark(c, '${_specsOf(c)!.curbWeight} kg') : '-'],
+          [for (final c in _cars) _specsOf(c)?.curbWeight != null ? mark(c, 'curbWeight', '${_specsOf(c)!.curbWeight} kg') : '-'],
         ),
       ]);
     }

@@ -39,8 +39,10 @@ export function AppDownloadBanner() {
       className="border-b border-amber-400/30 bg-amber-400/10 text-sm text-amber-100"
     >
       <div className="container flex items-center gap-3 py-2">
-        <p className="min-w-0 flex-1 truncate sm:whitespace-normal">
-          Android uygulaması{version ? ` v${version}` : ""} yayında. En yeni sürümü yükle; uygulama içi güncellemeler otomatik gelir.
+        {/* Telefonda "..." ile kesmek yerine kısa cümle (gerekirse iki satıra sarar); ayrıntı geniş ekranda. */}
+        <p className="min-w-0 flex-1 break-words">
+          Android uygulaması{version ? ` v${version}` : ""} yayında.
+          <span className="hidden sm:inline"> En yeni sürümü yükle; uygulama içi güncellemeler otomatik gelir.</span>
         </p>
         <a
           href="/indir"

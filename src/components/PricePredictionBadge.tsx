@@ -2,7 +2,9 @@ import { formatPrice } from "@/lib/utils";
 import { PricePrediction } from "@/lib/price-prediction";
 import { SUSPICIOUS_DISCOUNT } from "@/lib/deals";
 import { FAIR_BAND_PCT } from "@/lib/market-position";
+import type { PriceRange } from "@/lib/price-interval";
 import { Icon } from "@/components/Icon";
+import { PriceRangeBar } from "@/components/PriceRangeBar";
 
 const METHOD_LABELS: Record<PricePrediction["method"], string> = {
   segment: "Aynı marka/model segmenti",
@@ -33,9 +35,12 @@ export function PricePredictionBadge({
   marketScope,
   marketFamilyLabel,
   marketBasisLabel,
+  range,
 }: {
   actualPrice: number;
   prediction: PricePrediction;
+  /** Ölçülmüş olası fiyat aralığı (bkz. price-interval.ts); hesaplanamadıysa gösterilmez. */
+  range?: PriceRange | null;
   marketAvgPrice?: number;
   marketListingCount?: number;
   marketScope?: "model" | "family";
@@ -137,6 +142,8 @@ export function PricePredictionBadge({
           </div>
         ) : null}
       </dl>
+
+      {range && <PriceRangeBar range={range} price={actualPrice} center={prediction.predictedPrice} />}
 
       <div className="space-y-1.5" aria-hidden>
         <div

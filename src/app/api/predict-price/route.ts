@@ -6,6 +6,7 @@ import { checkSharedRateLimit } from "@/lib/api-rate-limit";
 import { accuracyInputLevel, predictionAccuracy } from "@/lib/prediction-accuracy";
 import { buildBuyerChecklist, formChecklistInput } from "@/lib/buyer-checklist";
 import { familyDepreciationEffects } from "@/lib/family-depreciation";
+import { priceRange, priceRangeFactors } from "@/lib/price-interval";
 
 export async function POST(request: Request) {
   try {
@@ -49,8 +50,15 @@ export async function POST(request: Request) {
     // Rapordaki "satıcıya / eksperde sorulacaklar" formdaki beyana göre (yıl, km, durum, işaretlenen parçalar, vites, yakıt).
     // Yıllık değer kaybı Değer Kaybı sayfası ve ilan sayfasındaki raporla aynı ilan kümesinden (ailenin yayındaki ilanları); o
     // hesap yapılamazsa tahminin kendi eğitim örneğinden.
+    // Olası fiyat aralığı geriye dönük testte ölçüldü (bkz. price-interval.ts): emsal sayısı ve benzer ilanların fiyat tutarlılığına
+    // göre daralır/genişler; formdaki bilgi düzeyi (temel/şema/paket) ayrı ölçüldü. lowerBound/upperBound %80 aralıktır (mobil
+    // uygulama bu iki alanı "Adil Emsal Aralığı" olarak gösteriyor); eskiden eğitim kalıntısından ölçülmemiş ±1 sapmaydı.
+    const range = priceRange(result.predictedPrice, priceRangeFactors(result, year, inputLevel));
     return NextResponse.json({
       ...result,
+      lowerBound: range?.low80,
+      upperBound: range?.high80,
+      range,
       annualDepreciationPct: familyEffects?.typicalAnnualLossPct ?? result.annualDepreciationPct,
       accuracy: predictionAccuracy(result.sampleSize, result.method, inputLevel),
       // Şema ve paket girilseydi bu kademede ölçülen isabet (formda "doldurursan" ipucu için); zaten girildiyse null.

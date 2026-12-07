@@ -1,7 +1,8 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { displayTransmission } from "@/lib/transmission-label";
+import { horsepowerText, isCertainEquipmentSource, isCertainSpec, type TechSpecFieldName } from "@/lib/certainty";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Car } from "@/types";
@@ -36,6 +37,20 @@ function CrossIcon() {
     </svg>
   );
 }
+
+/**
+ * Mobilde özellik sütunu (w-22) ve bir araç sütununun en küçük genişliği (px). 88 + 3×90 = 358: 393 px ekranda (iç genişlik
+ * 359) 3 araç kaydırmasız sığar, 320 px'te tablo kayar. Hücrelerde mobilde yatay boşluk 6 px, özellik adı 11 px: böylece
+ * "₺1.170.000", "Belirtilmemiş", "Havalandırma" gibi en uzun sözcükler hücreye sığar, ortasından bölünmez (canlı sayfada ölçüldü).
+ */
+const LABEL_COL_PX = 88;
+const MIN_CAR_COL_PX = 90;
+
+/** Değer hücresinin iç boşluğu: mobilde yatayda dar, geniş ekranda eskisi gibi. */
+const CELL_PAD = "px-1.5 py-2 sm:p-3.5";
+
+/** Özellik adı hücresi: yatay kaydırmada solda sabit kalır (zemin opak, kayan değerler altından geçer). */
+const LABEL_CELL = `sticky left-0 z-10 bg-slate-900 ${CELL_PAD} text-[11px] leading-tight text-slate-400 sm:text-sm`;
 
 /** Boya/değişen özeti: kaynağın özeti, boşsa ya da işaretlenmemişse açıklamadan okunan (ilan sayfasındaki şemayla aynı kural). */
 function paintSummaryOf(c: Car): string {
@@ -228,7 +243,8 @@ function ComparePageInner() {
     { label: "Kasa", render: (c) => c.features.bodyType, getRawValue: (c) => c.features.bodyType },
     { label: "Renk", render: (c) => c.features.color, getRawValue: (c) => c.features.color },
     { label: "Motor", render: (c) => (c.features.engineSize ? `${c.features.engineSize} L` : "-"), getRawValue: (c) => c.features.engineSize },
-    { label: "Güç", render: (c) => (c.features.horsepower ? `${c.features.horsepower} HP` : "-"), getRawValue: (c) => c.features.horsepower },
+    // Kaynak beygiri aralık verdiyse aralık ("101–125 HP"); eşdeğer ilanlardan doldurulmuş tam değer düz (bkz. lib/certainty.ts).
+    { label: "Güç", render: (c) => horsepowerText(c.features, c.sourceSite) ?? "-", getRawValue: (c) => horsepowerText(c.features, c.sourceSite) },
     { label: "Çekiş", render: (c) => c.features.drivetrain || "-", getRawValue: (c) => c.features.drivetrain },
     { label: "Ort. tüketim", render: (c) => c.features.avgFuelConsumption || "-", getRawValue: (c) => c.features.avgFuelConsumption },
     { label: "Şehir", render: (c) => c.city, getRawValue: (c) => c.city },
@@ -258,14 +274,14 @@ function ComparePageInner() {
   ];
 
   // --- Teknik Veri Satırları ---
-  // specSource "web" = marka resmi sitesinden beygir gücüyle eşleştirilmiş gerçek veri. "catalog"/"derived" doğrulanmamış,
-  // tahminidir (rows aşağıda "~" ile işaretlenir) ve "en iyi" karşılaştırmasına girmez; yalnızca "web" girer.
+  // Kesinlik değer başına (lib/certainty.ts): ilanın kendi değeri, eşdeğer ilanlardan doldurulmuş değer (ör. depo) ve marka resmi
+  // verisi düz; katalog/türetilmiş tahmin "~" ile işaretlenir ve "en iyi" karşılaştırmasına girmez.
   const specsOf = (c: Car) => c.technicalSpecs;
-  const isVerified = (c: Car) => specsOf(c)?.specSource === "web";
-  const accelerations = items.filter(isVerified).map((c) => specsOf(c)?.acceleration).filter((v): v is number => typeof v === "number");
-  const topSpeeds = items.filter(isVerified).map((c) => specsOf(c)?.topSpeed).filter((v): v is number => typeof v === "number");
-  const torques = items.filter(isVerified).map((c) => specsOf(c)?.torque).filter((v): v is number => typeof v === "number");
-  const trunks = items.filter(isVerified).map((c) => specsOf(c)?.trunkCapacity).filter((v): v is number => typeof v === "number");
+  const certain = (field: TechSpecFieldName) => (c: Car) => isCertainSpec(specsOf(c), field);
+  const accelerations = items.filter(certain("acceleration")).map((c) => specsOf(c)?.acceleration).filter((v): v is number => typeof v === "number");
+  const topSpeeds = items.filter(certain("topSpeed")).map((c) => specsOf(c)?.topSpeed).filter((v): v is number => typeof v === "number");
+  const torques = items.filter(certain("torque")).map((c) => specsOf(c)?.torque).filter((v): v is number => typeof v === "number");
+  const trunks = items.filter(certain("trunkCapacity")).map((c) => specsOf(c)?.trunkCapacity).filter((v): v is number => typeof v === "number");
 
   const minAcc = accelerations.length > 0 ? Math.min(...accelerations) : undefined;
   const maxSpeed = topSpeeds.length > 0 ? Math.max(...topSpeeds) : undefined;
@@ -273,14 +289,11 @@ function ComparePageInner() {
   const maxTrunk = trunks.length > 0 ? Math.max(...trunks) : undefined;
 
   // Doğrulanmamış (katalog/tahmin) değer "~" ile işaretlenir, "-" ile gizlenmez (kullanıcı tercihi: boş olmaktansa tahmini göster).
-  const specCell = (c: Car, value: number | undefined, unit: string) => {
-    if (value === undefined) return "-";
-    const text = `${value} ${unit}`;
-    return isVerified(c) ? text : <span className="text-slate-500">~{text}</span>;
-  };
-  const specCellText = (c: Car, text: string | undefined) => {
-    if (!text) return "-";
-    return isVerified(c) ? text : <span className="text-slate-500">~{text}</span>;
+  const specCell = (c: Car, field: TechSpecFieldName, unit: string) => {
+    const value = specsOf(c)?.[field];
+    if (value === undefined || value === null || value === "") return "-";
+    const text = unit ? `${value} ${unit}` : String(value);
+    return isCertainSpec(specsOf(c), field) ? text : <span className="text-slate-500">~{text}</span>;
   };
 
   const techRows: {
@@ -291,36 +304,36 @@ function ComparePageInner() {
   }[] = [
     {
       label: "0-100 km/s Hızlanma",
-      render: (c) => specCell(c, specsOf(c)?.acceleration, "sn"),
-      best: (c) => Boolean(isVerified(c) && minAcc !== undefined && specsOf(c)?.acceleration === minAcc),
+      render: (c) => specCell(c, "acceleration", "sn"),
+      best: (c) => Boolean(certain("acceleration")(c) && minAcc !== undefined && specsOf(c)?.acceleration === minAcc),
       getRawValue: (c) => specsOf(c)?.acceleration,
     },
     {
       label: "Azami Hız",
-      render: (c) => specCell(c, specsOf(c)?.topSpeed, "km/s"),
-      best: (c) => Boolean(isVerified(c) && maxSpeed !== undefined && specsOf(c)?.topSpeed === maxSpeed),
+      render: (c) => specCell(c, "topSpeed", "km/s"),
+      best: (c) => Boolean(certain("topSpeed")(c) && maxSpeed !== undefined && specsOf(c)?.topSpeed === maxSpeed),
       getRawValue: (c) => specsOf(c)?.topSpeed,
     },
     {
       label: "Maksimum Tork",
-      render: (c) => specCell(c, specsOf(c)?.torque, "Nm"),
-      best: (c) => Boolean(isVerified(c) && maxTorque !== undefined && specsOf(c)?.torque === maxTorque),
+      render: (c) => specCell(c, "torque", "Nm"),
+      best: (c) => Boolean(certain("torque")(c) && maxTorque !== undefined && specsOf(c)?.torque === maxTorque),
       getRawValue: (c) => specsOf(c)?.torque,
     },
     {
       label: "Bagaj Hacmi",
-      render: (c) => specCell(c, specsOf(c)?.trunkCapacity, "L"),
-      best: (c) => Boolean(isVerified(c) && maxTrunk !== undefined && specsOf(c)?.trunkCapacity === maxTrunk),
+      render: (c) => specCell(c, "trunkCapacity", "L"),
+      best: (c) => Boolean(certain("trunkCapacity")(c) && maxTrunk !== undefined && specsOf(c)?.trunkCapacity === maxTrunk),
       getRawValue: (c) => specsOf(c)?.trunkCapacity,
     },
     {
       label: "Depo / Batarya",
-      render: (c) => specCellText(c, specsOf(c)?.fuelTank),
+      render: (c) => specCell(c, "fuelTank", ""),
       getRawValue: (c) => specsOf(c)?.fuelTank,
     },
     {
       label: "Boş Ağırlık",
-      render: (c) => specCell(c, specsOf(c)?.curbWeight, "kg"),
+      render: (c) => specCell(c, "curbWeight", "kg"),
       getRawValue: (c) => specsOf(c)?.curbWeight,
     },
   ];
@@ -342,8 +355,8 @@ function ComparePageInner() {
     const item = c.equipmentCategories?.find((ct) => ct.id === catId)?.items.find((i) => i.id === itemId);
     const status: "var" | "yok" | "bilinmiyor" = item?.status ?? (item?.present ? "var" : "yok");
     if (status !== "bilinmiyor") {
-      // Eski yanıtta dayanak yok: eskisi gibi düz gösterilir.
-      const solid = !item?.source || item.source === "ilan";
+      // Eski yanıtta dayanak yok: eskisi gibi düz gösterilir. İlan metni ve yasal zorunluluk ("mevzuat") kesin.
+      const solid = !item?.source || isCertainEquipmentSource(item.source);
       return { status, solid, share: item?.source === "paket" ? item.packageShare : undefined };
     }
     const guess = aiGuesses[c._id]?.[itemId];
@@ -420,15 +433,20 @@ function ComparePageInner() {
       </p>
 
       <p className="-mt-3 text-xs leading-relaxed text-slate-500">
-        Teknik veriler önünde “~” varsa doğrulanmamış tahminidir (marka resmi kaynağı yoksa). “~” olmayan değer marka resmi sitesinden beygir gücüyle eşleştirilmiş gerçek veridir. Donanımda düz renkli “Var”/“Yok” ilanın kendi açıklamasında yazandır. “~Var %62” ilanda yazmayan ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62’sinin yazdığı donanımdır. Diğer “~Var”/“~Yok” değerler paket adı ya da model yılı kuralından veya AI’nın o paket ve yıla göre tahmininden gelir, doğrulanmamıştır. “–” bilinmeyen özelliktir.
+        Düz yazılan değer kesindir: ilanın kendisinde, aynı marka, model ve motordaki başka ilanlarda (başka sitedeki aynı araç) ya da marka resmi sitesinde yazar. Önünde “~” olan değer doğrulanmamış tahmindir. Beygir kaynakta aralık olarak verildiyse aralık gösterilir (“101–125 HP”). Donanımda düz renkli “Var”/“Yok” ilanın kendi açıklamasından ya da yasal zorunluluktan gelir (2016 ve sonrası otomobilde ESP ve lastik basınç uyarısı). “~Var %62” ilanda yazmayan ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62’sinin yazdığı donanımdır. Diğer “~Var”/“~Yok” değerler paket adı ya da model yılı kuralından veya AI’nın o paket ve yıla göre tahmininden gelir. “–” bilinmeyen özelliktir.
       </p>
 
       <div className="overflow-x-auto rounded-xl border border-white/10 bg-slate-900/60 shadow-xl backdrop-blur-sm">
-        <table className="w-full table-fixed border-collapse sm:min-w-[700px]">
+        {/* Dar ekranda sütunlar sıkışıp başlık harf harf bölünüyor, fiyatlar üst üste biniyordu: her araç sütunu en az
+            MIN_CAR_COL_PX; sığmazsa tablo yatay kayar, özellik adları solda sabit kalır. */}
+        <table
+          className="w-full min-w-[var(--compare-min)] table-fixed border-collapse sm:min-w-[700px]"
+          style={{ ["--compare-min" as string]: `${LABEL_COL_PX + Math.max(2, items.length) * MIN_CAR_COL_PX}px` } as CSSProperties}
+        >
           {/* HEADER ROW WITH VEHICLE CARDS */}
           <thead>
             <tr className="border-b border-white/10 bg-slate-950/40">
-              <th className="w-28 p-2 text-left align-bottom text-xs font-semibold text-slate-400 sm:w-44 sm:p-4 sm:text-sm">
+              <th className="sticky left-0 z-10 w-22 bg-slate-900 px-1.5 py-2 text-left align-bottom text-[11px] font-semibold text-slate-400 sm:w-44 sm:p-4 sm:text-sm">
                 Özellik
               </th>
               {items.map((c) => (
@@ -447,17 +465,19 @@ function ComparePageInner() {
                         fallback={<CarThumbPlaceholder />}
                       />
                     </Link>
-                    <div className="space-y-0.5 p-2 text-left sm:space-y-1 sm:p-3">
+                    {/* Başlık blok öğe: satır içiyken son sözcük "Çıkar" ile aynı satıra düşüp bitişik okunuyordu ("E6Çıkar").
+                        "Çıkar" yazı boyutunu kapsayıcının text-xs'inden alır. */}
+                    <div className="space-y-0.5 p-2 text-left text-xs sm:space-y-1 sm:p-3">
                       <Link
                         href={`/cars/${c._id}`}
-                        className="break-words text-[11px] font-semibold leading-snug hover:text-amber-300 sm:text-sm"
+                        className="block break-words text-[11px] font-semibold leading-snug hover:text-amber-300 sm:text-sm"
                       >
                         {c.title}
                       </Link>
                       <button
                         type="button"
                         onClick={() => handleRemoveCar(c._id)}
-                        className="text-xs text-slate-500 transition hover:text-red-400"
+                        className="py-1 text-slate-500 transition hover:text-red-400"
                       >
                         Çıkar
                       </button>
@@ -491,14 +511,14 @@ function ComparePageInner() {
                 colSpan={items.length + (items.length === 1 ? 2 : 1)}
                 className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-amber-400 sm:px-4"
               >
-                📌 Genel İlan & Araç Bilgileri
+                <span className="sticky left-3">📌 Genel İlan & Araç Bilgileri</span>
               </td>
             </tr>
             {basicRows
               .filter((row) => !diffOnly || !row.getRawValue || !isRowSame(row.getRawValue))
               .map((row) => (
                 <tr key={row.label} className="border-t border-white/5 transition hover:bg-white/[0.02]">
-                  <td className="p-2 text-xs leading-tight text-slate-400 sm:p-3.5 sm:text-sm">
+                  <td className={LABEL_CELL}>
                     {row.label}
                   </td>
                   {items.map((c) => {
@@ -506,7 +526,7 @@ function ComparePageInner() {
                     return (
                       <td
                         key={c._id}
-                        className={`break-words p-2 text-xs font-medium sm:p-3.5 sm:text-sm ${
+                        className={`break-words ${CELL_PAD} text-xs font-medium sm:text-sm ${
                           isBest ? "bg-emerald-500/10 text-emerald-300 sm:bg-transparent" : "text-slate-100"
                         }`}
                       >
@@ -521,7 +541,7 @@ function ComparePageInner() {
                       </td>
                     );
                   })}
-                  {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                  {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                 </tr>
               ))}
           </tbody>
@@ -533,14 +553,14 @@ function ComparePageInner() {
                 colSpan={items.length + (items.length === 1 ? 2 : 1)}
                 className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-sky-400 sm:px-4"
               >
-                ⚡ Teknik Veriler (Performans & Kapasite)
+                <span className="sticky left-3">⚡ Teknik Veriler (Performans & Kapasite)</span>
               </td>
             </tr>
             {techRows
               .filter((row) => !diffOnly || !row.getRawValue || !isRowSame(row.getRawValue))
               .map((row) => (
                 <tr key={row.label} className="border-t border-white/5 transition hover:bg-white/[0.02]">
-                  <td className="p-2 text-xs leading-tight text-slate-400 sm:p-3.5 sm:text-sm">
+                  <td className={LABEL_CELL}>
                     {row.label}
                   </td>
                   {items.map((c) => {
@@ -548,7 +568,7 @@ function ComparePageInner() {
                     return (
                       <td
                         key={c._id}
-                        className={`break-words p-2 text-xs font-medium sm:p-3.5 sm:text-sm ${
+                        className={`break-words ${CELL_PAD} text-xs font-medium sm:text-sm ${
                           isBest ? "bg-emerald-500/10 text-emerald-300 sm:bg-transparent" : "text-slate-100"
                         }`}
                       >
@@ -563,7 +583,7 @@ function ComparePageInner() {
                       </td>
                     );
                   })}
-                  {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                  {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                 </tr>
               ))}
           </tbody>
@@ -599,23 +619,25 @@ function ComparePageInner() {
                     colSpan={items.length + (items.length === 1 ? 2 : 1)}
                     className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-emerald-400 sm:px-4"
                   >
-                    {getCatIcon()} {cat.title}
+                    <span className="sticky left-3">
+                      {getCatIcon()} {cat.title}
+                    </span>
                   </td>
                 </tr>
                 {filteredItems.map((itemDef) => (
                   <tr key={itemDef.id} className="border-t border-white/5 transition hover:bg-white/[0.02]">
-                    <td className="p-2 text-xs leading-tight text-slate-400 sm:p-3.5 sm:text-sm">
+                    <td className={LABEL_CELL}>
                       {itemDef.name}
                     </td>
                     {items.map((c) => {
                       const cell = equipmentStatusOf(c, cat.id, itemDef.id);
                       return (
-                        <td key={c._id} className="p-2 align-middle sm:p-3.5">
+                        <td key={c._id} className={`${CELL_PAD} align-middle`}>
                           {renderBadge(cell)}
                         </td>
                       );
                     })}
-                    {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                    {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                   </tr>
                 ))}
               </tbody>

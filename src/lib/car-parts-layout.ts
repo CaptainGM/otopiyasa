@@ -20,6 +20,26 @@ export function markedParts(parts: CarPart[]): MarkedPart[] {
   return parts.filter((p): p is CarPart & MarkedPart => p.state !== "orijinal").map((p) => ({ id: p.id, state: p.state }));
 }
 
+/**
+ * Şemadan formun durumu ve özeti. Değişen parça da fiyat modelinde "boya/değişen var" sınıfıdır (ilanlardaki "2 boyalı 1 değişen"
+ * gibi). "Ağır hasar kaydı" ayrı bir beyandır (pert/ağır hasar kaydı): şemadan çıkarılmaz, seçildiyse korunur.
+ */
+export function summarizeParts(
+  parts: CarPart[],
+  current: "clean" | "painted" | "damaged"
+): { condition: "clean" | "painted" | "damaged"; note: string; marked: MarkedPart[] } {
+  const marked = markedParts(parts);
+  const count = (s: PartState) => marked.filter((p) => p.state === s).length;
+  const [degisen, boyali, lokal] = [count("degisen"), count("boyali"), count("lokal")];
+  const condition = current === "damaged" ? "damaged" : marked.length ? "painted" : "clean";
+  const note = marked.length
+    ? [degisen ? `${degisen} parça değişen` : null, boyali ? `${boyali} parça boyalı` : null, lokal ? `${lokal} parça lokal boyalı` : null]
+        .filter(Boolean)
+        .join(", ")
+    : "Tüm parçalar orijinal";
+  return { condition, note, marked };
+}
+
 export interface CarPart {
   id: string;
   name: string;

@@ -95,7 +95,7 @@ async function main() {
   })
     .sort({ detailCheckedAt: 1, createdAt: -1 })
     .limit(Number.isFinite(LIMIT) ? LIMIT : 0)
-    .select("_id sourceSite listingUrl price city address features")
+    .select("_id sourceSite listingUrl title model price city address features")
     .lean<Array<{ _id: unknown; sourceSite: string; listingUrl: string; price: number; city?: string; address?: string; features?: Record<string, string> }>>();
 
   const bySource = (s: string) => candidates.filter((c) => c.sourceSite === s);

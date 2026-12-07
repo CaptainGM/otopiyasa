@@ -87,6 +87,19 @@ export interface PricePrediction {
   /** Paket sapması (log ölçeği) ve onu besleyen aynı paketteki satır sayısı; uygulanmadıysa yok. */
   variantShift?: number;
   variantSamples?: number;
+  /** Hedef yıla yakın eğitim satırlarının modele göre dağınıklığı (fiyat aralığı için; bkz. localResidualStats). */
+  local?: LocalResidualStats;
+}
+
+/** Hedefin model yılına yakın eğitim satırlarında log(fiyat) − model tahmini kalıntılarının özeti. */
+export interface LocalResidualStats {
+  /** Kalıntıların medyan mutlak değeri (log ölçeği; 0,05 ≈ %5). */
+  medAbs: number;
+  /** Ağırlıklı kalıntı ortalaması (yerel sapma; modelin bu yılda sistematik olarak altta/üstte kalması). */
+  bias: number;
+  /** Kullanılan satır sayısı ve yıl penceresi (±1, az satırda ±2). */
+  rows: number;
+  gap: number;
 }
 
 export interface TrainingRow {
@@ -898,13 +911,16 @@ export async function predictFromTiers(
 
   // sampleSize kullanıcıya gösterilen aynı marka/model/yıl emsal sayısıdır. Daha geniş marka/genel
   // regresyon havuzu yalnızca trainingSampleSize alanında tutulur.
-  const publish = (prediction: PricePrediction, basis: "paket" | "model" = "model"): PricePrediction => ({
+  const publish = (prediction: PricePrediction, basis: "paket" | "model" = "model", local?: LocalResidualStats | null): PricePrediction => ({
     ...prediction,
     ...extra,
     sampleSize: comparableSegmentSize,
     trainingSampleSize: prediction.sampleSize,
     basis,
+    ...(local ? { local } : {}),
   });
+  const localOf = (prediction: PricePrediction, rows: TrainingRow[], base = 0) =>
+    prediction.coeffs && prediction.medians ? localResidualStats(rows, input, prediction.coeffs, prediction.medians, tuning, base) : null;
   // Paket sapması: aynı paketteki (motor + donanım) ilanlar modelin tahmininden ortalama ne kadar farklı; az ilanda sıfıra büzülür.
   const shiftByVariant = (prediction: PricePrediction, rows: TrainingRow[], base = 0): PricePrediction => {
     if (tuning.variantK === null || !input.variant || !prediction.coeffs || !prediction.medians) return prediction;
@@ -922,7 +938,7 @@ export async function predictFromTiers(
     };
   };
   const attempt = tryPredict(trainRows, withSegmentSpecs(trainRows), "segment", comparables, tuning);
-  if (attempt) return publish(shiftByVariant(attempt, trainRows), basis);
+  if (attempt) return publish(shiftByVariant(attempt, trainRows), basis, localOf(attempt, trainRows));
 
   const brandRows = withArchiveDrift(await tiers.brand(), tuning.archiveDriftPerMonth);
   const brandAttempt = tryPredict(
@@ -934,7 +950,7 @@ export async function predictFromTiers(
   );
   if (brandAttempt) {
     const { prediction, offset } = applyModelOffset(brandAttempt, segmentRows, tuning);
-    return publish(shiftByVariant(prediction, segmentRows, offset));
+    return publish(shiftByVariant(prediction, segmentRows, offset), "model", localOf(brandAttempt, segmentRows, offset));
   }
 
   const globalRows = withArchiveDrift(await tiers.global(), tuning.archiveDriftPerMonth);
@@ -947,7 +963,7 @@ export async function predictFromTiers(
   );
   if (globalAttempt) {
     const { prediction, offset } = applyModelOffset(globalAttempt, segmentRows, tuning);
-    return publish(shiftByVariant(prediction, segmentRows, offset));
+    return publish(shiftByVariant(prediction, segmentRows, offset), "model", localOf(globalAttempt, segmentRows, offset));
   }
 
   const activeGlobal = globalRows.filter((r) => !r.archived);
@@ -1044,6 +1060,45 @@ function applyModelOffset(
     },
     offset,
   };
+}
+
+/** Yerel dağınıklık için en az satır: ±1 yılda bundan az satır varsa pencere ±2 yıla genişler; orada da 3'ten azsa hesaplanmaz. */
+const LOCAL_MIN_ROWS = 6;
+
+/**
+ * Hedef yıla yakın (±1, az satırda ±2 model yılı) eğitim satırlarında log(fiyat) − model tahmini kalıntılarının medyan mutlak değeri
+ * ve ağırlıklı ortalaması. Nokta tahmini değiştirmez; fiyat aralığının genişliğini besler (bkz. price-interval.ts): aynı yaştaki
+ * ilanların fiyatı modelin çevresinde sıkı toplanıyorsa aralık dar, dağınıksa geniş. base: marka/genel modelde model sapması.
+ */
+export function localResidualStats(
+  rows: TrainingRow[],
+  input: FeatureInput,
+  coeffs: number[],
+  medians: FeatureMedians,
+  tuning: PredictTuning = DEFAULT_TUNING,
+  base = 0
+): LocalResidualStats | null {
+  const featureTuning = tuningForCoeffs(coeffs, tuning);
+  for (const gap of [1, 2]) {
+    const near = rows.filter((r) => r.price > 0 && Math.abs(r.year - input.year) <= gap);
+    if (near.length < LOCAL_MIN_ROWS && gap === 1) continue;
+    if (near.length < 3) return null;
+    const res: number[] = [];
+    let sum = 0;
+    let wSum = 0;
+    for (const r of near) {
+      const x = toFeatures(r, medians, featureTuning);
+      let pred = base;
+      for (let a = 0; a < x.length; a++) pred += coeffs[a] * x[a];
+      const v = Math.log(r.price) - pred;
+      const w = r.weight ?? 1;
+      res.push(Math.abs(v));
+      sum += w * v;
+      wSum += w;
+    }
+    return { medAbs: median(res), bias: wSum > 0 ? sum / wSum : 0, rows: near.length, gap };
+  }
+  return null;
 }
 
 /** Paket sapmasında tek ilanın etkisi bu kadarla sınırlanır (log ölçeğinde ±%40 civarı): yazım hatalı fiyat paketi sürüklemesin. */

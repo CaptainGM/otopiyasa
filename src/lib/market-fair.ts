@@ -1,7 +1,8 @@
 import { cached, CACHE_TTL } from "@/lib/cache";
 import { Car } from "@/models/Car";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
-import { damageDetail, predictPrice, withPredictionMemo, type Condition } from "@/lib/price-prediction";
+import { damageDetail, predictPrice, withPredictionMemo, type Condition, type PricePrediction } from "@/lib/price-prediction";
+import { intervalScale } from "@/lib/price-interval";
 import { listingVariantKey } from "@/lib/listing-variant";
 import { DEAL_MAX_MILEAGE, DEAL_MIN_YEAR, SUSPICIOUS_DISCOUNT } from "@/lib/deals";
 import { MIN_MARKET_COMPARABLES } from "@/lib/market-position";
@@ -141,6 +142,17 @@ export function fairFields(car: DealInput, predictedPrice: number, sampleSize: n
   };
 }
 
+/**
+ * fairFields + olası fiyat aralığının ölçeği (market.fs; bkz. price-interval.ts). İlan sayfası kayıtlı adil değeri okur, tahmini
+ * yeniden kurmaz: aralığın genişliği (emsal sayısı ve benzer ilanların fiyat tutarlılığı) bu yüzden adil değerle birlikte saklanır.
+ */
+export function predictionFairFields(car: DealInput, prediction: PricePrediction, at = new Date()) {
+  const fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize, at);
+  if (!fields) return null;
+  const fs = intervalScale(prediction, car.year);
+  return fs ? { ...fields, "market.fs": fs } : fields;
+}
+
 type FairCandidate = DealInput & {
   _id: unknown;
   brand: string;
@@ -188,7 +200,7 @@ export async function computeListingFair(carId: unknown): Promise<boolean> {
     selfPrice: car.price,
     ...listingPredictExtras(car),
   });
-  const fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
+  const fields = predictionFairFields(car, prediction);
   if (fields) {
     await Car.updateOne({ _id: carId }, { $set: fields }, { timestamps: false });
     return true;
@@ -287,7 +299,7 @@ export async function refreshFairValues(
           ops.push({ updateOne: { filter: { _id: car._id }, update: { $set: { descDamage } }, timestamps: false } });
           descFilled++;
         }
-        let fields: ReturnType<typeof fairFields> = null;
+        let fields: ReturnType<typeof predictionFairFields> = null;
         try {
           const prediction = await predictPrice(car.brand, car.model, car.year, car.mileage, conditionOf(car), car.title, {
             modelFromDb: true,
@@ -297,7 +309,7 @@ export async function refreshFairValues(
             selfPrice: car.price,
             ...listingPredictExtras(car),
           });
-          fields = fairFields(car, prediction.predictedPrice, prediction.sampleSize);
+          fields = predictionFairFields(car, prediction);
         } catch {
           // Geçici hata (bağlantı, zaman aşımı) "emsalsiz" demek değildir: ilana dokunulmaz, bir sonraki turda yeniden denenir.
           // Eskiden burada da "emsalsiz" yazılıyor ve ilan 24 saat boyunca kartta "PİYASA VERİSİ AZ" gösteriyordu.
@@ -350,7 +362,7 @@ interface LiveFairInput extends DealInput {
   model: string;
   vehicleClass?: string;
   status?: string;
-  market?: { fair?: number; fp?: number; fairN?: number; disc?: number; deal?: boolean; fairAt?: Date | string | null } | null;
+  market?: { fair?: number; fp?: number; fairN?: number; disc?: number; deal?: boolean; fairAt?: Date | string | null; fs?: number } | null;
   features?: { engineSize?: number | null; horsepower?: number | null; transmission?: string | null; fuelType?: string | null } | null;
 }
 
@@ -379,6 +391,7 @@ export async function liveFairValue(car: LiveFairInput) {
         "market.fairN": sampleSize,
         "market.disc": car.market.disc ?? 0,
         "market.fp": car.market.fp ?? car.price,
+        ...(car.market.fs ? { "market.fs": car.market.fs } : {}),
       },
     };
   }
@@ -436,7 +449,7 @@ export async function liveFairValue(car: LiveFairInput) {
     } as unknown as import("./price-prediction").PricePrediction;
   }
   const fields = prediction.sampleSize >= MIN_MARKET_COMPARABLES
-    ? fairFields(car, prediction.predictedPrice, prediction.sampleSize)
+    ? predictionFairFields(car, prediction)
     : null;
   if (fields && car.status === "active" && (car.market?.fair !== fields["market.fair"] || car.market?.fp !== car.price)) {
     void Car.updateOne({ _id: car._id }, { $set: fields }, { timestamps: false }).catch(() => {});

@@ -24,10 +24,10 @@ describe("yükseklik tahminleri (gerçek sayfadan ölçülen değerlere yakın)"
   });
 
   it("teknik özellikler: ölçülen kartlarla ±10 px içinde", () => {
-    // Üye ilanı: gruplar 6, 2, 5 satır → ölçülen 708 − harita 261 = 447
-    expect(Math.abs(specsHeight([6, 2, 5], false) - 447)).toBeLessThan(15);
-    // Arabam ilanı: 6, 7, 7 satır → ölçülen 864 − 261 = 603
-    expect(Math.abs(specsHeight([6, 7, 7], false) - 603)).toBeLessThan(15);
+    // Üye ilanı: gruplar 6, 2, 5 satır → ölçülen 708 − harita 261 = 447 (+ 60 "~" açıklaması, 7 Ara 2026)
+    expect(Math.abs(specsHeight([6, 2, 5], false) - 507)).toBeLessThan(15);
+    // Arabam ilanı: 6, 7, 7 satır → ölçülen 864 − 261 = 603 (+ 60)
+    expect(Math.abs(specsHeight([6, 7, 7], false) - 663)).toBeLessThan(15);
   });
 });
 

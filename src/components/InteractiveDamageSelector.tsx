@@ -10,6 +10,7 @@ import {
   markedParts,
   nextPartState,
   REGIONS,
+  summarizeParts,
   VIEW_H,
   VIEW_W,
   type CarPart,
@@ -39,6 +40,12 @@ interface InteractiveDamageSelectorProps {
    * boş dizi: tüm parçalar orijinal.
    */
   onChange: (condition: Condition, summaryNote?: string, parts?: MarkedPart[] | null) => void;
+  /**
+   * Parça durumları dışarıdan yönetilecekse (ör. fotoğraf uyarısından tek dokunuşla işaretleme): o zaman parçaları değiştiren her
+   * işlem onPartsChange ile bildirilir. Verilmezse bileşen kendi durumunu tutar.
+   */
+  parts?: CarPart[];
+  onPartsChange?: (parts: CarPart[]) => void;
 }
 
 /**
@@ -142,42 +149,21 @@ function CarPartsDiagram({ parts, onToggle }: { parts: CarPart[]; onToggle: (id:
 export function InteractiveDamageSelector({
   condition,
   onChange,
+  parts: controlledParts,
+  onPartsChange,
 }: InteractiveDamageSelectorProps) {
   const [showDiagram, setShowDiagram] = useState(false);
-  const [parts, setParts] = useState<CarPart[]>(INITIAL_PARTS);
+  const [ownParts, setOwnParts] = useState<CarPart[]>(INITIAL_PARTS);
+  const parts = controlledParts ?? ownParts;
+  const setParts = (next: CarPart[]) => (onPartsChange ? onPartsChange(next) : setOwnParts(next));
 
-  // Parça durumunu döngüsel değiştir (Orijinal -> Lokal boyalı -> Boyalı -> Değişen -> Orijinal)
+  // Parça durumunu döngüsel değiştir (Orijinal -> Lokal boyalı -> Boyalı -> Değişen -> Orijinal). Eskiden tek değişen parça aracı
+  // hasar kayıtlı gibi fiyatlıyordu (%10–20 düşük tahmin); durum artık summarizeParts kuralıyla türetilir.
   function togglePart(id: string) {
     const updated = parts.map((p) => (p.id === id ? { ...p, state: nextPartState(p.state) } : p));
     setParts(updated);
-
-    // Otomatik condition ve özet hesapla
-    const degisenCount = updated.filter((p) => p.state === "degisen").length;
-    const boyaliCount = updated.filter((p) => p.state === "boyali").length;
-    const lokalCount = updated.filter((p) => p.state === "lokal").length;
-
-    // Değişen parça da fiyat modelinde "boya/değişen var" sınıfıdır (ilanlardaki "2 boyalı 1 değişen" gibi). "Hasar kayıtlı" ayrı bir
-    // beyandır (ağır hasar/pert kaydı); parça şemasından çıkarılmaz, ön ayarla seçildiyse korunur. Eskiden tek değişen parça aracı
-    // hasar kayıtlı gibi fiyatlıyordu (%10–20 düşük tahmin).
-    let derivedCondition: Condition = "clean";
-    if (condition === "damaged") {
-      derivedCondition = "damaged";
-    } else if (degisenCount > 0 || boyaliCount > 0 || lokalCount > 0) {
-      derivedCondition = "painted";
-    }
-
-    const note =
-      degisenCount === 0 && boyaliCount === 0 && lokalCount === 0
-        ? "Tüm parçalar orijinal"
-        : [
-            degisenCount > 0 ? `${degisenCount} parça değişen` : null,
-            boyaliCount > 0 ? `${boyaliCount} parça boyalı` : null,
-            lokalCount > 0 ? `${lokalCount} parça lokal boyalı` : null,
-          ]
-            .filter(Boolean)
-            .join(", ");
-
-    onChange(derivedCondition, note, markedParts(updated));
+    const summary = summarizeParts(updated, condition);
+    onChange(summary.condition, summary.note, summary.marked);
   }
 
   // Hızlı önayar seçimi. Eskiden "Boyalı" ve "Ağır hasar" örnek parçalar işaretliyordu (2 boyalı, 1 değişen); parça adedi artık

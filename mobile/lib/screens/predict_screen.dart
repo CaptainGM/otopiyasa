@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -38,6 +39,31 @@ class _PredictScreenState extends State<PredictScreen> {
   final GlobalKey _certificateKey = GlobalKey();
 
   String _condition = 'clean';
+  String? _transmission;
+  String? _fuelType;
+  // Paket (isteğe bağlı): model ailesinin yayındaki ilanlarında görülen paketler (bkz. /api/variants).
+  String? _variant;
+  List<Map<String, dynamic>> _variants = const [];
+  Timer? _variantTimer;
+  String _variantQuery = '';
+  static const _transmissions = ['Manuel', 'Otomatik', 'Yarı Otomatik'];
+  static const _fuels = ['Benzin', 'Dizel', 'LPG & Benzin', 'Hibrit', 'Elektrik'];
+
+  /// Mobil parça anahtarı → sunucudaki parça kimliği (src/lib/car-parts-layout.ts INITIAL_PARTS).
+  static const Map<String, String> _panelIds = {
+    'hood': 'kaput',
+    'roof': 'tavan',
+    'trunk': 'bagaj',
+    'f_l_fender': 'sol_on_camurluk',
+    'f_r_fender': 'sag_on_camurluk',
+    'f_l_door': 'sol_on_kapi',
+    'f_r_door': 'sag_on_kapi',
+    'r_l_door': 'sol_arka_kapi',
+    'r_r_door': 'sag_arka_kapi',
+    'r_l_fender': 'sol_arka_camurluk',
+    'r_r_fender': 'sag_arka_camurluk',
+  };
+  static const Map<String, String> _stateIds = {'local': 'lokal', 'painted': 'boyali', 'replaced': 'degisen'};
   bool _showPanelDetails = false;
   final Map<String, String> _panelStates = {
     'hood': 'original',
@@ -67,37 +93,67 @@ class _PredictScreenState extends State<PredictScreen> {
     'r_r_fender': 'Sağ Arka Çamurluk',
   };
 
+  // Hazır seçim örnek parça işaretlemez: parça adedi tahmine girdiği için örnek işaret uydurma adet olurdu. Şemada işaretli
+  // parçalar korunur; yoksa adet "belirtilmedi" kalır (sunucu bu modeldeki boyalı ilanların ortalama adedini varsayar).
   void _setPresetCondition(String cond) {
     setState(() {
       _condition = cond;
-      if (cond == 'clean') {
-        _panelStates.updateAll((k, v) => 'original');
-      } else if (cond == 'painted') {
-        _panelStates.updateAll((k, v) => 'original');
-        _panelStates['f_l_fender'] = 'painted';
-        _panelStates['r_l_door'] = 'painted';
-      } else if (cond == 'damaged') {
-        _panelStates.updateAll((k, v) => 'original');
-        _panelStates['hood'] = 'replaced';
-        _panelStates['f_l_fender'] = 'replaced';
+      if (cond == 'clean') _panelStates.updateAll((k, v) => 'original');
+    });
+  }
+
+  /// Şemada işaretlenen parçalar (sunucu biçiminde); hiç yoksa boş.
+  List<Map<String, String>> get _markedParts => [
+        for (final e in _panelStates.entries)
+          if (e.value != 'original' && _panelIds[e.key] != null && _stateIds[e.value] != null)
+            {'id': _panelIds[e.key]!, 'state': _stateIds[e.value]!},
+      ];
+
+  void _scheduleVariants() {
+    final brand = _brand.text.trim();
+    final model = _model.text.trim();
+    final year = int.tryParse(_year.text.trim()) ?? 0;
+    final query = '$brand|$model|$year';
+    if (query == _variantQuery) return;
+    _variantTimer?.cancel();
+    if (brand.length < 2 || model.isEmpty || year < 1980) {
+      _variantQuery = query;
+      if (_variants.isNotEmpty || _variant != null) {
+        setState(() {
+          _variants = const [];
+          _variant = null;
+        });
       }
+      return;
+    }
+    _variantTimer = Timer(const Duration(milliseconds: 700), () async {
+      _variantQuery = query;
+      final list = await _api.fetchVariants(brand, model, year).catchError((_) => <Map<String, dynamic>>[]);
+      if (!mounted || query != '${_brand.text.trim()}|${_model.text.trim()}|${int.tryParse(_year.text.trim()) ?? 0}') return;
+      setState(() {
+        _variants = list;
+        if (_variant != null && !list.any((v) => v['key'] == _variant)) _variant = null;
+      });
     });
   }
 
   void _cyclePanel(String key) {
     setState(() {
+      // Hafiften ağıra: Orijinal → Lokal boyalı → Boyalı → Değişen → Orijinal (web'deki şemayla aynı).
       final cur = _panelStates[key] ?? 'original';
       final next = cur == 'original'
-          ? 'painted'
-          : cur == 'painted'
-              ? 'replaced'
-              : 'original';
+          ? 'local'
+          : cur == 'local'
+              ? 'painted'
+              : cur == 'painted'
+                  ? 'replaced'
+                  : 'original';
       _panelStates[key] = next;
 
       // Değişen parça da fiyat modelinde "boya/değişen var" sınıfıdır. "Ağır hasar kaydı" ayrı bir beyandır, parça şemasından
       // çıkarılmaz; ön ayarla seçildiyse korunur. Eskiden tek değişen parça aracı hasar kayıtlı gibi fiyatlıyordu.
       final hasReplaced = _panelStates.values.any((s) => s == 'replaced');
-      final hasPainted = _panelStates.values.any((s) => s == 'painted');
+      final hasPainted = _panelStates.values.any((s) => s == 'painted' || s == 'local');
       if (_condition == 'damaged') {
         // kayıt beyanı korunur
       } else if (hasReplaced || hasPainted) {
@@ -120,7 +176,16 @@ class _PredictScreenState extends State<PredictScreen> {
   String? _photoError;
 
   @override
+  void initState() {
+    super.initState();
+    for (final c in [_brand, _model, _year]) {
+      c.addListener(_scheduleVariants);
+    }
+  }
+
+  @override
   void dispose() {
+    _variantTimer?.cancel();
     for (final c in [_brand, _model, _year, _mileage]) {
       c.dispose();
     }
@@ -180,6 +245,10 @@ class _PredictScreenState extends State<PredictScreen> {
 
   Future<void> _predict() async {
     FocusScope.of(context).unfocus();
+    if (_transmission == null || _fuelType == null) {
+      setState(() => _error = 'Vites ve yakıt türünü seç.');
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -192,6 +261,10 @@ class _PredictScreenState extends State<PredictScreen> {
         year: int.tryParse(_year.text.trim()) ?? 0,
         mileage: int.tryParse(_mileage.text.replaceAll(RegExp(r'\D'), '')) ?? 0,
         condition: _condition,
+        transmission: _transmission,
+        fuelType: _fuelType,
+        variant: _variant,
+        parts: _markedParts,
       );
       setState(() => _result = result);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -300,6 +373,62 @@ class _PredictScreenState extends State<PredictScreen> {
             decoration: const InputDecoration(labelText: 'Kilometre'),
           ),
           const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _transmission,
+                  isExpanded: true,
+                  hint: const Text('Seç'),
+                  decoration: const InputDecoration(labelText: 'Vites'),
+                  items: _transmissions.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                  onChanged: (v) => setState(() => _transmission = v),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _fuelType,
+                  isExpanded: true,
+                  hint: const Text('Seç'),
+                  decoration: const InputDecoration(labelText: 'Yakıt'),
+                  items: _fuels.map((f) => DropdownMenuItem(value: f, child: Text(f))).toList(),
+                  onChanged: (v) => setState(() => _fuelType = v),
+                ),
+              ),
+            ],
+          ),
+          if (_variants.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              key: ValueKey('variant-$_variantQuery'),
+              initialValue: _variant,
+              isExpanded: true,
+              // Açılan listede uzun paket adı sarar (sabit 48 dp yükseklik ikinci satırı kesiyordu).
+              itemHeight: null,
+              // Kutudaki seçili değer tek satır yüksekliğinde: dar ekranda / büyük yazıda sığmazsa kesilmek yerine küçülür.
+              selectedItemBuilder: (context) => [
+                _fitLine('Bilmiyorum / seçmeyeceğim'),
+                for (final v in _variants) _fitLine('${v['label']} (${v['count']} ilan)'),
+              ],
+              decoration: const InputDecoration(
+                labelText: 'Paket (isteğe bağlı)',
+                helperText: 'Paket seçersen tahmin, aynı paketteki ilanların fiyat farkını da hesaba katar.',
+                helperMaxLines: 3,
+              ),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('Bilmiyorum / seçmeyeceğim')),
+                for (final v in _variants)
+                  DropdownMenuItem<String?>(
+                    value: v['key']?.toString(),
+                    child: Text('${v['label']} (${v['count']} ilan)', softWrap: true),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _variant = v),
+            ),
+          ],
+          const SizedBox(height: 12),
           const SizedBox(height: 8),
           _buildEkspertizCard(),
           const SizedBox(height: 20),
@@ -363,9 +492,23 @@ class _PredictScreenState extends State<PredictScreen> {
                         String pct(dynamic v) => '%${numFmt.format((v as num?) ?? 0)}';
                         // Emsal sayısı, tahminin kullandığı en güncel aile ilanları içinden ±3 model yılındakiler (yayındaki tüm
                         // ilanlar değil: kalabalık modellerde gerçek ilan sayısı daha fazladır).
+                        final input = acc?['input']?.toString();
+                        final inputText = input == 'paket'
+                            ? 'paket ve parça şeması girildiğinde'
+                            : input == 'sema'
+                                ? 'parça şeması girildiğinde'
+                                : 'parça şeması ve paket girilmeden';
+                        final accFull = prediction?['accuracyFull'] as Map<String, dynamic>?;
+                        final fullHint = acc != null &&
+                                accFull != null &&
+                                ((accFull['within10Pct'] as num?) ?? 0) > ((acc['within10Pct'] as num?) ?? 0)
+                            ? 'Parça şemasını işaretleyip paketi de seçersen bu kademede ölçülen ±%10 isabet '
+                                '${pct(acc['within10Pct'])} yerine ${pct(accFull['within10Pct'])}.'
+                            : null;
                         final confidenceDesc = acc != null
                             ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
-                                'içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda tahminin ilan fiyatına uzaklığı:'
+                                'içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda $inputText tahminin '
+                                'ilan fiyatına uzaklığı:'
                             : sampleSize > 0
                                 ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
                                     'içinde (emsal). Bu hesap yöntemi için isabet ölçümü yok; geniş bir aralık bekle.'
@@ -420,6 +563,10 @@ class _PredictScreenState extends State<PredictScreen> {
                                   ],
                                 ),
                               ],
+                              if (fullHint != null) ...[
+                                const SizedBox(height: 8),
+                                Text(fullHint, style: const TextStyle(fontSize: 11, color: Color(0xFFFDE68A), height: 1.35)),
+                              ],
                               if (outliersRemoved != null && outliersRemoved > 0) ...[
                                 const SizedBox(height: 8),
                                 Text('$outliersRemoved aykırı ilan elendi', style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
@@ -472,6 +619,7 @@ class _PredictScreenState extends State<PredictScreen> {
 
   Widget _buildEkspertizCard() {
     final originalCount = _panelStates.values.where((s) => s == 'original').length;
+    final localCount = _panelStates.values.where((s) => s == 'local').length;
     final paintedCount = _panelStates.values.where((s) => s == 'painted').length;
     final replacedCount = _panelStates.values.where((s) => s == 'replaced').length;
 
@@ -480,7 +628,7 @@ class _PredictScreenState extends State<PredictScreen> {
     if (_condition == 'damaged') {
       statusTitle = 'Ağır hasar kaydı';
       statusColor = const Color(0xFFEF4444);
-    } else if (_condition == 'painted' || paintedCount > 0 || replacedCount > 0) {
+    } else if (_condition == 'painted' || localCount > 0 || paintedCount > 0 || replacedCount > 0) {
       statusTitle = replacedCount > 0 ? 'Boyalı / Değişenli' : 'Boyalı';
       statusColor = const Color(0xFFF59E0B);
     } else {
@@ -561,6 +709,27 @@ class _PredictScreenState extends State<PredictScreen> {
                 ),
               ],
             ),
+            if (_condition != 'clean' && localCount + paintedCount + replacedCount == 0) ...[
+              const SizedBox(height: 10),
+              InkWell(
+                onTap: () => setState(() => _showPanelDetails = true),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0x14F59E0B),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0x33F59E0B)),
+                  ),
+                  child: const Text(
+                    'Kaç parçanın değişen, boyalı ya da lokal boyalı olduğunu parça şemasında işaretlersen tahmin daha isabetli '
+                    'olur. İşaretlemezsen bu modeldeki boyalı ilanların ortalama adedi varsayılır.',
+                    style: TextStyle(fontSize: 11.5, color: Color(0xFFFDE68A), height: 1.35),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             InkWell(
               onTap: () => setState(() => _showPanelDetails = !_showPanelDetails),
@@ -587,9 +756,13 @@ class _PredictScreenState extends State<PredictScreen> {
                         ),
                       ),
                     ),
-                    Text(
-                      '$originalCount Orijinal • $paintedCount Boyalı • $replacedCount Değişen',
-                      style: const TextStyle(fontSize: 10.5, color: Colors.white38),
+                    Flexible(
+                      child: Text(
+                        '$originalCount Orijinal • $localCount Lokal • $paintedCount Boyalı • $replacedCount Değişen',
+                        textAlign: TextAlign.end,
+                        softWrap: true,
+                        style: const TextStyle(fontSize: 10.5, color: Colors.white38),
+                      ),
                     ),
                   ],
                 ),
@@ -608,7 +781,7 @@ class _PredictScreenState extends State<PredictScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Tıklayarak durumu değiştirin: Orijinal (Yeşil) → Boyalı (Turuncu) → Değişen (Kırmızı)',
+                      'Dokunarak durumu değiştirin: Orijinal (yeşil) → Lokal boyalı (mavi) → Boyalı (turuncu) → Değişen (kırmızı)',
                       style: TextStyle(fontSize: 10.5, color: Colors.white54),
                     ),
                     const SizedBox(height: 8),
@@ -629,6 +802,10 @@ class _PredictScreenState extends State<PredictScreen> {
                           bg = const Color(0x33F59E0B);
                           fg = const Color(0xFFFDE68A);
                           tag = 'Boyalı';
+                        } else if (status == 'local') {
+                          bg = const Color(0x3338BDF8);
+                          fg = const Color(0xFF7DD3FC);
+                          tag = 'Lokal';
                         } else {
                           bg = const Color(0x1A10B981);
                           fg = const Color(0xFF6EE7B7);
@@ -686,6 +863,16 @@ class _PredictScreenState extends State<PredictScreen> {
       ),
     );
   }
+
+  /// Tek satıra sığmayan metni kesmeden küçülten satır (açılır kutunun seçili değeri için).
+  Widget _fitLine(String text) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(text, maxLines: 1, softWrap: false),
+        ),
+      );
 
   Widget _presetButton({
     required String title,
@@ -803,8 +990,15 @@ class _PredictScreenState extends State<PredictScreen> {
     // Parça şeması 'replaced' yazar (eskiden 'changed' aranıyordu, değişen parça hiç sayılmıyordu). Değişen parça "boyalı/değişen"
     // sınıfıdır; "ağır hasar kaydı" ayrı bir beyandır, parça sayısından çıkarılmaz.
     final paintedCount = _panelStates.values.where((s) => s == 'painted').length;
+    final localCount = _panelStates.values.where((s) => s == 'local').length;
     final changedCount = _panelStates.values.where((s) => s == 'replaced').length;
-    final partsNote = changedCount + paintedCount > 0 ? ' ($changedCount değişen, $paintedCount boyalı)' : '';
+    final partsNote = changedCount + paintedCount + localCount > 0
+        ? ' (${[
+            if (changedCount > 0) '$changedCount değişen',
+            if (paintedCount > 0) '$paintedCount boyalı',
+            if (localCount > 0) '$localCount lokal boyalı',
+          ].join(', ')})'
+        : '';
     final String conditionSummary;
     final Color conditionColor;
     if (_condition == 'damaged') {
@@ -813,8 +1007,8 @@ class _PredictScreenState extends State<PredictScreen> {
     } else if (changedCount > 0) {
       conditionSummary = 'Boyalı / Değişenli$partsNote';
       conditionColor = const Color(0xFFF59E0B);
-    } else if (paintedCount > 0) {
-      conditionSummary = 'Boyalı ($paintedCount parça)';
+    } else if (paintedCount + localCount > 0) {
+      conditionSummary = 'Boyalı$partsNote';
       conditionColor = const Color(0xFFF59E0B);
     } else if (_condition == 'painted') {
       conditionSummary = 'Boyalı / değişen var (beyan)';

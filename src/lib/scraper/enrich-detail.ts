@@ -13,6 +13,7 @@ import { isUnknownFeature, knownFeatureUpdates, type VerifiableFeature } from "@
 import { jsonValueAfter, nextFlightText } from "@/lib/scraper/next-flight";
 import { provinceFromLocation } from "@/lib/scraper/location-province";
 import type { DamagePart } from "@/lib/scraper/browser-scrape";
+import { mergeSourceSpecs, type FilledFrom } from "@/lib/spec-fill";
 
 /**
  * KURUMSAL KAYNAKLARDA İLAN DETAYI
@@ -577,7 +578,7 @@ const SIMPLE_DRIVETRAINS = new Set(["Önden Çekiş", "Arkadan İtiş", "4x4"]);
  */
 export function detailLocationAndDriveUpdates(
   patch: Pick<DetailPatch, "city" | "address" | "drivetrain">,
-  doc: { city?: string; address?: string; features?: { drivetrain?: string } }
+  doc: { city?: string; address?: string; features?: { drivetrain?: string; filledFrom?: { drivetrain?: string | null } | null } }
 ): Record<string, string> {
   const set: Record<string, string> = {};
   if (patch.city) {
@@ -586,7 +587,9 @@ export function detailLocationAndDriveUpdates(
     if (address !== (doc.address || "")) set.address = address;
   }
   const stored = doc.features?.drivetrain;
-  if (patch.drivetrain && stored !== patch.drivetrain && (isUnknownFeature(stored) || SIMPLE_DRIVETRAINS.has(String(stored)))) {
+  // Eşdeğer ilanlardan doldurulmuş çekiş de ilan sayfasının kendi değerine yer açar.
+  const filled = Boolean(doc.features?.filledFrom?.drivetrain);
+  if (patch.drivetrain && stored !== patch.drivetrain && (filled || isUnknownFeature(stored) || SIMPLE_DRIVETRAINS.has(String(stored)))) {
     set["features.drivetrain"] = patch.drivetrain;
   }
   return set;
@@ -629,7 +632,7 @@ export async function runDetailBackfill(
     .sort({ detailCheckFailedAt: 1, detailCheckedAt: 1, createdAt: -1 })
     .limit(limit)
     .select(
-      "_id sourceSite listingUrl externalId title images description damageParts paintChange damageFlag city address features detailCheckedAt detailCheckFailedAt"
+      "_id sourceSite listingUrl externalId title model images description damageParts paintChange damageFlag city address features detailCheckedAt detailCheckFailedAt"
     )
     .lean<
       Array<{
@@ -647,6 +650,7 @@ export async function runDetailBackfill(
         address?: string;
         externalId?: string;
         title?: string;
+        model?: string;
         features?: {
           color?: string;
           bodyType?: string;
@@ -656,6 +660,9 @@ export async function runDetailBackfill(
           horsepower?: number;
           avgFuelConsumption?: string;
           drivetrain?: string;
+          horsepowerRange?: number[];
+          engineSizeRaw?: number;
+          filledFrom?: FilledFrom | null;
         };
       }>
     >();
@@ -698,8 +705,18 @@ export async function runDetailBackfill(
       const detailFeatures = detailFeatureValues(patch);
       for (const [key, value] of Object.entries(knownFeatureUpdates(detailFeatures, f))) set[`features.${key}`] = value;
       for (const key of Object.keys(detailFeatures)) if (!isUnknownFeature(detailFeatures[key])) verified.push(key);
-      if (patch.engineSize && !f.engineSize) set["features.engineSize"] = patch.engineSize;
-      if (patch.horsepower && !f.horsepower) set["features.horsepower"] = patch.horsepower;
+      // Boş ya da eşdeğerlerden doldurulmuş alana ilan sayfasının gerçek değeri yazılır ve doldurma işareti silinir
+      // (motor hacmi sürüm adına göre kanonikleşir; bkz. lib/spec-fill.ts).
+      const specs = mergeSourceSpecs(
+        f,
+        {
+          engineSize: patch.engineSize && (!f.engineSize || f.filledFrom?.engineSize) ? patch.engineSize : undefined,
+          horsepower: patch.horsepower && (!f.horsepower || f.filledFrom?.horsepower) ? patch.horsepower : undefined,
+        },
+        { title: doc.title, model: doc.model, sourceSite: doc.sourceSite }
+      );
+      Object.assign(set, specs.set);
+      for (const path of specs.unset) unset[path] = 1;
       if (patch.avgFuelConsumption && !f.avgFuelConsumption) {
         set["features.avgFuelConsumption"] = patch.avgFuelConsumption;
         set["features.avgFuelConsumptionSource"] = "listing";
@@ -708,6 +725,7 @@ export async function runDetailBackfill(
       if (patch.paintChange !== undefined) set.paintChange = patch.paintChange;
       if (patch.damageFlag !== undefined) set.damageFlag = patch.damageFlag;
       Object.assign(set, detailLocationAndDriveUpdates(patch, doc));
+      if (set["features.drivetrain"] !== undefined && f.filledFrom?.drivetrain) unset["features.filledFrom.drivetrain"] = 1;
       // Adil değerin girdileri değiştiyse bir sonraki saatlik turda yeniden hesaplanır (açıklama değişikliğini model kancası
       // zaten yakalıyor; boya, hasar kaydı, motor hacmi ve beygir onun dışında kalıyordu).
       const fairInputsChanged =

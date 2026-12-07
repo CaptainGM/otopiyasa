@@ -466,17 +466,20 @@ function ComparePageInner() {
                         fallback={<CarThumbPlaceholder />}
                       />
                     </Link>
-                    <div className="space-y-0.5 p-2 text-left sm:space-y-1 sm:p-3">
+                    {/* Başlık blok öğe: satır içiyken son sözcük "Çıkar" ile aynı satıra düşüp bitişik okunuyordu ("E6Çıkar")
+                        ve satır aralığı kapsayıcının 24 px'inden geliyordu. Düğme yazı boyutunu kapsayıcıdan alır
+                        (globals.css'teki "button { font: inherit }" düğmedeki text-xs'i ezer), bu yüzden text-xs kapsayıcıda. */}
+                    <div className="space-y-0.5 p-2 text-left text-xs sm:space-y-1 sm:p-3">
                       <Link
                         href={`/cars/${c._id}`}
-                        className="break-words text-[11px] font-semibold leading-snug hover:text-amber-300 sm:text-sm"
+                        className="block break-words text-[11px] font-semibold leading-snug hover:text-amber-300 sm:text-sm"
                       >
                         {c.title}
                       </Link>
                       <button
                         type="button"
                         onClick={() => handleRemoveCar(c._id)}
-                        className="text-xs text-slate-500 transition hover:text-red-400"
+                        className="py-1 text-slate-500 transition hover:text-red-400"
                       >
                         Çıkar
                       </button>

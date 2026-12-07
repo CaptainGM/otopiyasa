@@ -11,6 +11,7 @@ import type { EquipmentCategory, EquipmentItem } from "@/lib/catalog/car-equipme
 import { evaluateListingsEquipment } from "@/lib/package-equipment";
 import { resolveTechnicalSpecs } from "@/lib/catalog/specs-catalog";
 import type { TechnicalSpecs } from "@/types";
+import { horsepowerText, isCertainEquipmentSource, isCertainSpec, type TechSpecFieldName } from "@/lib/certainty";
 
 /**
  * Asistanın gösterebileceği ilanlar: yalnızca herkese açık (aktif, onaylı) ve makul fiyatlı olanlar.
@@ -69,6 +70,8 @@ export interface CompareCarDetail {
   fuelType?: string;
   transmission?: string;
   horsepower?: number;
+  /** Ekrandaki beygir yazısı: kaynak aralık verdiyse aralık ("101–125 HP"), bilinmiyorsa boş. */
+  horsepowerLabel?: string;
   specs: TechnicalSpecs;
   equipment: EquipmentCategory[];
 }
@@ -115,6 +118,7 @@ export async function getCompareDetailsForAssistant(ids: string[]): Promise<Comp
         year: c.year,
         vehicleClass: c.vehicleClass,
         title: c.title,
+        sourceSite: c.sourceSite,
         features: c.features,
       });
 
@@ -131,6 +135,7 @@ export async function getCompareDetailsForAssistant(ids: string[]): Promise<Comp
         fuelType: c.features?.fuelType || c.fuelType,
         transmission: c.features?.transmission || c.transmission,
         horsepower: c.features?.horsepower || c.horsepower,
+        horsepowerLabel: horsepowerText(c.features, c.sourceSite) ?? undefined,
         specs,
         equipment,
       });
@@ -143,9 +148,16 @@ export async function getCompareDetailsForAssistant(ids: string[]): Promise<Comp
   }
 }
 
-/** Donanım adı; ilanın kendi metninde yazmıyorsa (paket payı ya da kural) "~" ile işaretlenir. */
+/** Donanım adı; ilanın kendi metninde yazmıyor ve yasal zorunlu değilse (paket payı ya da kural) "~" ile işaretlenir. */
 function equipmentNameWithBasis(it: EquipmentItem): string {
-  return it.source === "ilan" ? it.name : `~${it.name}`;
+  return isCertainEquipmentSource(it.source) ? it.name : `~${it.name}`;
+}
+
+/** Teknik değer; doğrulanmamış tahminse (katalog / türetilmiş) "~" ile yazılır (lib/certainty.ts). */
+function specValue(specs: TechnicalSpecs, field: TechSpecFieldName): string {
+  const value = specs[field];
+  if (value === undefined || value === null || value === "") return "-";
+  return `${isCertainSpec(specs, field) ? "" : "~"}${value}`;
 }
 
 export function buildCompareSummaryText(cars: CompareCarDetail[]): string {
@@ -165,9 +177,9 @@ export function buildCompareSummaryText(cars: CompareCarDetail[]): string {
       return [
         `Araç ${i + 1}: ${c.year} ${c.brand} ${c.model} (${c.title})`,
         `  Fiyat: ${formatPrice(c.price)} | KM: ${c.km.toLocaleString("tr-TR")} km`,
-        `  Motor/Güç: ${c.horsepower ? `${c.horsepower} HP` : ""} ${c.fuelType || ""} ${c.transmission || ""}`,
-        `  Teknik${c.specs.specSource === "web" ? "" : " (tahmini)"}: 0-100: ${c.specs.acceleration ?? "-"}s | Hız: ${c.specs.topSpeed ?? "-"} km/s | Tork: ${c.specs.torque ?? "-"} Nm | Bagaj: ${c.specs.trunkCapacity ?? "-"} L`,
-        `  Donanımlar (işaretsizler ilanda yazıyor; "~" işaretliler aynı paketteki ilanlardan ya da kuraldan tahmin):`,
+        `  Motor/Güç: ${c.horsepowerLabel ?? ""} ${c.fuelType || ""} ${c.transmission || ""}`,
+        `  Teknik ("~" işaretliler doğrulanmamış tahmin): 0-100: ${specValue(c.specs, "acceleration")}s | Hız: ${specValue(c.specs, "topSpeed")} km/s | Tork: ${specValue(c.specs, "torque")} Nm | Bagaj: ${specValue(c.specs, "trunkCapacity")} L`,
+        `  Donanımlar (işaretsizler ilanda yazıyor ya da yasal zorunlu; "~" işaretliler aynı paketteki ilanlardan ya da kuraldan tahmin):`,
         safetyYes ? `    Güvenlik: ${safetyYes}` : "",
         comfortYes ? `    Konfor: ${comfortYes}` : "",
         extYes ? `    Dış: ${extYes}` : "",
@@ -261,7 +273,7 @@ export function generateDeterministicCompareAnswer(rawMessage: string, cars: Com
           .slice(0, 5)
           .map(equipmentNameWithBasis)
           .join(", ");
-        return `• **${c.year} ${c.brand} ${c.model}** (${formatPrice(c.price)} - ${c.horsepower ? `${c.horsepower} HP` : ""}): ${topFeatures}`;
+        return `• **${c.year} ${c.brand} ${c.model}** (${formatPrice(c.price)}${c.horsepowerLabel ? ` - ${c.horsepowerLabel}` : ""}): ${topFeatures}`;
       })
       .join("\n");
 
@@ -269,9 +281,11 @@ export function generateDeterministicCompareAnswer(rawMessage: string, cars: Com
       reply:
         `Şu an ekranındaki ${cars.length} aracı görüyorum:\n` +
         cars.map((c, i) => `${i + 1}. **${c.year} ${c.brand} ${c.model}** (${formatPrice(c.price)})`).join("\n") +
-        `\n\nKarşılaştırma matrisindeki donanımlar iki kaynaktan çıkarılır; katalogda olmayan teknik veriler ise gösterilmez:\n\n` +
-        `1. **Paket & Fabrika Standardı:** Model yılı ve donanım paketine ait standart donanımlar işaretlenir (örneğin Porsche Macan Turbo ve Mercedes Heritage Edition standart donanımları, Ford GLX standartları vb.).\n` +
-        `2. **İlan Açıklaması:** Satıcının ilan açıklamasındaki donanımlar kelime analiziyle taranır; "hasar kaydı yoktur" gibi ifadeler donanım sanılmaz. İlanda hiç geçmeyen donanım "Belirtilmemiş" sayılır, yok sayılmaz.\n\n` +
+        `\n\nKarşılaştırma matrisindeki donanımlar dört kaynaktan çıkarılır; ilk ikisi kesin, diğerleri "~" ile işaretli tahmindir:\n\n` +
+        `1. **İlan Açıklaması (kesin):** Satıcının ilan açıklamasındaki donanımlar kelime analiziyle taranır; "hasar kaydı yoktur" gibi ifadeler donanım sanılmaz. İlanda hiç geçmeyen donanım "Belirtilmemiş" sayılır, yok sayılmaz.\n` +
+        `2. **Yasal Zorunluluk (kesin):** 2016 ve sonrası otomobilde ESP ve lastik basınç uyarısı zorunludur.\n` +
+        `3. **Aynı Paketteki İlanlar (~):** İlanda yazmayan donanım, aynı motor ve donanım paketindeki ilanların ne kadarında yazıyorsa o oranla gösterilir.\n` +
+        `4. **Paket Adı ve Model Yılı Kuralı (~):** Paket adına ya da model yılına göre beklenen standart donanımlar.\n\n` +
         `**Araçların Öne Çıkan Donanımları:**\n${list}\n\n` +
         `Bu araçların performansı, yakıt tüketimi veya fiyat/fayda dengesi hakkında merak ettiğin başka bir detay var mı?`,
     };
@@ -286,13 +300,13 @@ export function generateDeterministicCompareAnswer(rawMessage: string, cars: Com
       cars
         .map(
           (c) =>
-            `• **${c.year} ${c.brand} ${c.model}**: ${formatPrice(c.price)} | ${c.km.toLocaleString("tr-TR")} km | ${c.horsepower || "?"} HP (${c.fuelType || ""})`
+            `• **${c.year} ${c.brand} ${c.model}**: ${formatPrice(c.price)} | ${c.km.toLocaleString("tr-TR")} km | ${c.horsepowerLabel ?? "? HP"} (${c.fuelType || ""})`
         )
         .join("\n") +
       `\n\n💡 **Hızlı Değerlendirme:**\n` +
       `- En bütçe dostu seçenek: **${cheapest.year} ${cheapest.brand} ${cheapest.model}** (${formatPrice(cheapest.price)})\n` +
       (mostPowerful.horsepower
-        ? `- En yüksek performans: **${mostPowerful.year} ${mostPowerful.brand} ${mostPowerful.model}** (${mostPowerful.horsepower} HP${mostPowerful.specs.acceleration ? `, 0-100: ${mostPowerful.specs.acceleration} sn${mostPowerful.specs.specSource === "web" ? "" : " (tahmini)"}` : ""})\n`
+        ? `- En yüksek performans: **${mostPowerful.year} ${mostPowerful.brand} ${mostPowerful.model}** (${mostPowerful.horsepowerLabel ?? `${mostPowerful.horsepower} HP`}${mostPowerful.specs.acceleration ? `, 0-100: ${mostPowerful.specs.acceleration} sn${isCertainSpec(mostPowerful.specs, "acceleration") ? "" : " (tahmini)"}` : ""})\n`
         : "") +
       `\nKullanım amacına ve bütçene göre hangi aracı daha yakından incelemek istersin?`,
   };

@@ -64,6 +64,7 @@ export async function GET(request: Request) {
         year: d.year,
         vehicleClass: d.vehicleClass,
         title: d.title,
+        sourceSite: d.sourceSite,
         features: d.features,
       });
       const equipmentCategories = equipmentList[i];

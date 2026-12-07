@@ -10,6 +10,7 @@ import { evaluateCarEquipment, type EquipmentCategory, type EquipmentItem } from
 import { heavyDamageRecord, TRAMER_FLAG_SOURCES } from "@/lib/damage-effective";
 import type { ChecklistItem } from "@/lib/buyer-checklist";
 import { BuyerChecklistList } from "@/components/BuyerChecklistCard";
+import { horsepowerText, isCertainEquipmentSource, isCertainSpec, type TechSpecFieldName } from "@/lib/certainty";
 
 interface ValuationReportModalProps {
   car: {
@@ -35,6 +36,8 @@ interface ValuationReportModalProps {
       topSpeed?: number;
       torque?: number;
       fuelTank?: string;
+      horsepowerRange?: number[] | null;
+      filledFrom?: { horsepower?: string | null; engineSize?: string | null; drivetrain?: string | null; fuelTank?: string | null } | null;
     };
     damageFlag?: boolean;
     /** Hasar bayrağının anlamı kaynağa göre değişir (bkz. heavyDamageRecord); tahmin formunda verilmez (beyan). */
@@ -79,10 +82,10 @@ interface ValuationReportModalProps {
   }>;
 }
 
-/** Donanım rozeti: ilanda yazan düz "✓ Var"/"✕ Yok"; paket payı "~Var %62"; kural tahmini "~Var"/"~Yok". */
+/** Donanım rozeti: ilanda yazan ya da yasal zorunlu düz "✓ Var"/"✕ Yok"; paket payı "~Var %62"; kural tahmini "~Var"/"~Yok". */
 function equipmentBadgeText(item: EquipmentItem): string {
   if (item.status === "bilinmiyor") return "Bilinmiyor";
-  const solid = item.source === "ilan";
+  const solid = isCertainEquipmentSource(item.source);
   if (item.status === "var") {
     if (solid) return "✓ Var";
     return item.source === "paket" && item.packageShare !== undefined ? `~Var %${Math.round(item.packageShare * 100)}` : "~Var";
@@ -91,7 +94,7 @@ function equipmentBadgeText(item: EquipmentItem): string {
 }
 
 function equipmentBadgeClass(item: EquipmentItem): string {
-  const solid = item.source === "ilan";
+  const solid = isCertainEquipmentSource(item.source);
   if (item.status === "var") {
     return solid ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" : "bg-emerald-500/5 text-emerald-300/70 border border-emerald-500/15";
   }
@@ -279,10 +282,16 @@ export function ValuationReportModal({
             topSpeed: car.features.topSpeed,
             torque: car.features.torque,
             fuelTank: car.features.fuelTank,
+            horsepowerRange: car.features.horsepowerRange,
+            filledFrom: car.features.filledFrom,
           }
         : undefined,
+      sourceSite: car.sourceSite,
     });
   }, [car]);
+  // Değer başına kesinlik (lib/certainty.ts): katalog/türetilmiş tahmin "~" ile yazılır; ilanın, eşdeğer ilanların ya da resmi
+  // sitenin değeri düz. Eskiden tahmini hızlanma "Fabrika test verisi" diye, "~"suz gösteriliyordu.
+  const tm = (field: TechSpecFieldName) => (isCertainSpec(techSpecs, field) ? "" : "~");
 
   // Donanım matrisi: ilan sayfasında sunucunun sonucu; formda metin ve kurallarla burada (Güvenlik, Konfor, Multimedya, Dış Donanım).
   const equipmentCategories = useMemo(() => {
@@ -517,7 +526,7 @@ export function ValuationReportModal({
                 <div>
                   <span className="text-slate-500 block">Motor Gücü</span>
                   <span className="font-semibold text-slate-200">
-                    {car.features?.horsepower ? `${car.features.horsepower} HP` : "—"}
+                    {horsepowerText(car.features, car.sourceSite) ?? "—"}
                   </span>
                 </div>
                 <div>
@@ -825,22 +834,28 @@ export function ValuationReportModal({
 
             {/* Kısım A: Motor Performansı & Boyutlar */}
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                 Motor Performansı & Ölçüler
               </h3>
+              <p className="mb-2 text-[10px] leading-relaxed text-slate-500">
+                Önünde “~” olan değer doğrulanmamış tahmindir. Düz değer ilanın kendisinde, aynı marka, model ve motordaki başka
+                ilanlarda ya da marka resmi sitesinde yazar.
+              </p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">0-100 km/s Hızlanma</span>
                   <span className="text-base font-bold text-white mt-1 block">
-                    {techSpecs.acceleration ? `${techSpecs.acceleration} sn` : "—"}
+                    {techSpecs.acceleration ? `${tm("acceleration")}${techSpecs.acceleration} sn` : "—"}
                   </span>
-                  <span className="text-[10px] text-slate-500">Fabrika test verisi</span>
+                  <span className="text-[10px] text-slate-500">
+                    {isCertainSpec(techSpecs, "acceleration") ? "Fabrika test verisi" : "Doğrulanmamış tahmin"}
+                  </span>
                 </div>
 
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Azami Hız</span>
                   <span className="text-base font-bold text-white mt-1 block">
-                    {techSpecs.topSpeed ? `${techSpecs.topSpeed} km/s` : "—"}
+                    {techSpecs.topSpeed ? `${tm("topSpeed")}${techSpecs.topSpeed} km/s` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Maksimum sürat limiti</span>
                 </div>
@@ -848,7 +863,7 @@ export function ValuationReportModal({
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Maksimum Tork</span>
                   <span className="text-base font-bold text-amber-300 mt-1 block">
-                    {techSpecs.torque ? `${techSpecs.torque} Nm` : "—"}
+                    {techSpecs.torque ? `${tm("torque")}${techSpecs.torque} Nm` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Dönme momenti</span>
                 </div>
@@ -856,7 +871,7 @@ export function ValuationReportModal({
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Motor Gücü</span>
                   <span className="text-base font-bold text-emerald-300 mt-1 block">
-                    {car.features?.horsepower ? `${car.features.horsepower} HP` : "—"}
+                    {horsepowerText(car.features, car.sourceSite) ?? "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Beygir gücü</span>
                 </div>
@@ -864,7 +879,7 @@ export function ValuationReportModal({
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Bagaj Hacmi</span>
                   <span className="text-base font-bold text-white mt-1 block">
-                    {techSpecs.trunkCapacity ? `${techSpecs.trunkCapacity} L` : "—"}
+                    {techSpecs.trunkCapacity ? `${tm("trunkCapacity")}${techSpecs.trunkCapacity} L` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Yükleme kapasitesi</span>
                 </div>
@@ -872,7 +887,7 @@ export function ValuationReportModal({
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Yakıt Deposu / Batarya</span>
                   <span className="text-base font-bold text-white mt-1 block">
-                    {techSpecs.fuelTank || "—"}
+                    {techSpecs.fuelTank ? `${tm("fuelTank")}${techSpecs.fuelTank}` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Menzil kapasitesi</span>
                 </div>
@@ -880,7 +895,7 @@ export function ValuationReportModal({
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Boş Ağırlık</span>
                   <span className="text-base font-bold text-white mt-1 block">
-                    {techSpecs.curbWeight ? `${techSpecs.curbWeight} kg` : "—"}
+                    {techSpecs.curbWeight ? `${tm("curbWeight")}${techSpecs.curbWeight} kg` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Net araç kütlesi</span>
                 </div>
@@ -903,7 +918,7 @@ export function ValuationReportModal({
                 </h3>
                 <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-slate-400 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800">
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> ✓ Var / ✕ Yok: ilanda yazıyor
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> ✓ Var / ✕ Yok: kesin
                   </span>
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-400/70">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/50" /> ~: tahmin
@@ -914,8 +929,9 @@ export function ValuationReportModal({
                 </div>
               </div>
               <p className="text-[10px] leading-relaxed text-slate-500">
-                “~Var %62”: ilanda yazmıyor ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62’si yazıyor.
-                Diğer “~” değerler paket adı ya da model yılı kuralından gelen, doğrulanmamış tahminlerdir.
+                Kesin değer ilanın kendi açıklamasından ya da yasal zorunluluktan gelir (2016 ve sonrası otomobilde ESP ve lastik basınç
+                uyarısı). “~Var %62”: ilanda yazmıyor ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62’si
+                yazıyor. Diğer “~” değerler paket adı ya da model yılı kuralından gelen, doğrulanmamış tahminlerdir.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -929,8 +945,8 @@ export function ValuationReportModal({
                         {cat.title}
                       </span>
                       <span className="text-[10px] text-slate-400 font-medium">
-                        {cat.items.filter((i) => i.status === "var" && i.source === "ilan").length} ilanda yazıyor ·{" "}
-                        {cat.items.filter((i) => i.status === "var" && i.source !== "ilan").length} tahmini / {cat.items.length}
+                        {cat.items.filter((i) => i.status === "var" && isCertainEquipmentSource(i.source)).length} kesin ·{" "}
+                        {cat.items.filter((i) => i.status === "var" && !isCertainEquipmentSource(i.source)).length} tahmini / {cat.items.length}
                       </span>
                     </div>
 

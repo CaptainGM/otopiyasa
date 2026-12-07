@@ -37,12 +37,19 @@ function CrossIcon() {
   );
 }
 
-/** Mobilde özellik sütunu (w-24) ve bir araç sütununun en küçük genişliği (px): "₺1.170.000" ve "Sahibinden" gibi sözcükler sığar. */
-const LABEL_COL_PX = 96;
-const MIN_CAR_COL_PX = 96;
+/**
+ * Mobilde özellik sütunu (w-22) ve bir araç sütununun en küçük genişliği (px). 88 + 3×90 = 358: 393 px ekranda (iç genişlik
+ * 359) 3 araç kaydırmasız sığar, 320 px'te tablo kayar. Hücrelerde mobilde yatay boşluk 6 px, özellik adı 11 px: böylece
+ * "₺1.170.000", "Belirtilmemiş", "Havalandırma" gibi en uzun sözcükler hücreye sığar, ortasından bölünmez (canlı sayfada ölçüldü).
+ */
+const LABEL_COL_PX = 88;
+const MIN_CAR_COL_PX = 90;
+
+/** Değer hücresinin iç boşluğu: mobilde yatayda dar, geniş ekranda eskisi gibi. */
+const CELL_PAD = "px-1.5 py-2 sm:p-3.5";
 
 /** Özellik adı hücresi: yatay kaydırmada solda sabit kalır (zemin opak, kayan değerler altından geçer). */
-const LABEL_CELL = "sticky left-0 z-10 bg-slate-900 p-2 text-xs leading-tight text-slate-400 sm:p-3.5 sm:text-sm";
+const LABEL_CELL = `sticky left-0 z-10 bg-slate-900 ${CELL_PAD} text-[11px] leading-tight text-slate-400 sm:text-sm`;
 
 /** Boya/değişen özeti: kaynağın özeti, boşsa ya da işaretlenmemişse açıklamadan okunan (ilan sayfasındaki şemayla aynı kural). */
 function paintSummaryOf(c: Car): string {
@@ -440,7 +447,7 @@ function ComparePageInner() {
           {/* HEADER ROW WITH VEHICLE CARDS */}
           <thead>
             <tr className="border-b border-white/10 bg-slate-950/40">
-              <th className="sticky left-0 z-10 w-24 bg-slate-900 p-2 text-left align-bottom text-xs font-semibold text-slate-400 sm:w-44 sm:p-4 sm:text-sm">
+              <th className="sticky left-0 z-10 w-22 bg-slate-900 px-1.5 py-2 text-left align-bottom text-[11px] font-semibold text-slate-400 sm:w-44 sm:p-4 sm:text-sm">
                 Özellik
               </th>
               {items.map((c) => (
@@ -518,7 +525,7 @@ function ComparePageInner() {
                     return (
                       <td
                         key={c._id}
-                        className={`break-words p-2 text-xs font-medium sm:p-3.5 sm:text-sm ${
+                        className={`break-words ${CELL_PAD} text-xs font-medium sm:text-sm ${
                           isBest ? "bg-emerald-500/10 text-emerald-300 sm:bg-transparent" : "text-slate-100"
                         }`}
                       >
@@ -533,7 +540,7 @@ function ComparePageInner() {
                       </td>
                     );
                   })}
-                  {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                  {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                 </tr>
               ))}
           </tbody>
@@ -560,7 +567,7 @@ function ComparePageInner() {
                     return (
                       <td
                         key={c._id}
-                        className={`break-words p-2 text-xs font-medium sm:p-3.5 sm:text-sm ${
+                        className={`break-words ${CELL_PAD} text-xs font-medium sm:text-sm ${
                           isBest ? "bg-emerald-500/10 text-emerald-300 sm:bg-transparent" : "text-slate-100"
                         }`}
                       >
@@ -575,7 +582,7 @@ function ComparePageInner() {
                       </td>
                     );
                   })}
-                  {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                  {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                 </tr>
               ))}
           </tbody>
@@ -624,12 +631,12 @@ function ComparePageInner() {
                     {items.map((c) => {
                       const cell = equipmentStatusOf(c, cat.id, itemDef.id);
                       return (
-                        <td key={c._id} className="p-2 align-middle sm:p-3.5">
+                        <td key={c._id} className={`${CELL_PAD} align-middle`}>
                           {renderBadge(cell)}
                         </td>
                       );
                     })}
-                    {items.length === 1 && <td className="p-2 sm:p-3.5" aria-hidden />}
+                    {items.length === 1 && <td className={CELL_PAD} aria-hidden />}
                   </tr>
                 ))}
               </tbody>

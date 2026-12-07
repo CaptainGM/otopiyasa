@@ -632,7 +632,7 @@ export async function runDetailBackfill(
     .sort({ detailCheckFailedAt: 1, detailCheckedAt: 1, createdAt: -1 })
     .limit(limit)
     .select(
-      "_id sourceSite listingUrl externalId title images description damageParts paintChange damageFlag city address features detailCheckedAt detailCheckFailedAt"
+      "_id sourceSite listingUrl externalId title model images description damageParts paintChange damageFlag city address features detailCheckedAt detailCheckFailedAt"
     )
     .lean<
       Array<{
@@ -650,6 +650,7 @@ export async function runDetailBackfill(
         address?: string;
         externalId?: string;
         title?: string;
+        model?: string;
         features?: {
           color?: string;
           bodyType?: string;
@@ -712,7 +713,7 @@ export async function runDetailBackfill(
           engineSize: patch.engineSize && (!f.engineSize || f.filledFrom?.engineSize) ? patch.engineSize : undefined,
           horsepower: patch.horsepower && (!f.horsepower || f.filledFrom?.horsepower) ? patch.horsepower : undefined,
         },
-        { title: doc.title, sourceSite: doc.sourceSite }
+        { title: doc.title, model: doc.model, sourceSite: doc.sourceSite }
       );
       Object.assign(set, specs.set);
       for (const path of specs.unset) unset[path] = 1;

@@ -83,10 +83,16 @@ export function parseRangeText(raw: string | null | undefined): [number, number]
 /**
  * Motor hacmi: ilanın sürüm adındaki hacim ("Egea 1.3 Multijet") kayıtlı değerden ±0,5 içindeyse o kullanılır. Kayıtlı değer
  * kimi ilanda aralığın sınırıdır ("1201 - 1400 cm3" → 1.2, "1200 cm3'e kadar" → 1.2) ya da 1248 cc'nin yuvarlanmasıdır (1.2);
- * sürüm adı her kaynakta kayıtla %96-100 uyuşuyor. Daha büyük fark (çelişki) varsa kayıt korunur.
+ * sürüm adı her kaynakta kayıtla %96-100 uyuşuyor. Daha büyük fark (çelişki) varsa kayıt korunur. Başlıkta hacim yoksa model
+ * adındaki sürüme bakılır: kimi Arabam kaydında model adı sürümü taşıyor ("Fabia 1.0 TSI Premium") ama satıcının başlığında
+ * hacim yok; yayındaki 212 ilanda kayıtlı hacim bu yüzden yanlış kalıyordu (7 Ara 2026).
  */
-export function canonicalEngineSize(stored: number | null | undefined, title: string | null | undefined): { value?: number; fromTitle: boolean } {
-  const t = parseVersionName(title).engineSize;
+export function canonicalEngineSize(
+  stored: number | null | undefined,
+  title: string | null | undefined,
+  model?: string | null
+): { value?: number; fromTitle: boolean } {
+  const t = parseVersionName(title).engineSize ?? parseVersionName(model).engineSize;
   const s = typeof stored === "number" && stored > 0 ? stored : undefined;
   if (t !== undefined && (s === undefined || Math.abs(s - t) <= 0.5 + 1e-9)) return { value: t, fromTitle: s === undefined || Math.abs(s - t) > 0.05 };
   return { value: s, fromTitle: false };
@@ -320,7 +326,7 @@ export function sourceExactHorsepower(doc: FillDoc): number | undefined {
 /** İlanın eşdeğer anahtarı (kanonik motor hacmiyle); doldurma sınıfı dışında ya da hacim/yakıt bilinmiyorsa null. */
 export function fillKeyOf(doc: FillDoc): string | null {
   if (!FILL_VEHICLE_CLASSES.includes(doc.vehicleClass || "") || FILL_EXCLUDED_SOURCES.has(doc.sourceSite || "")) return null;
-  const canon = canonicalEngineSize(doc.features?.engineSize, doc.title).value;
+  const canon = canonicalEngineSize(doc.features?.engineSize, doc.title, doc.model).value;
   return equivalentKey({ brand: doc.brand, model: doc.model, engineSize: canon, fuelType: doc.features?.fuelType });
 }
 
@@ -381,7 +387,7 @@ export function planFills(doc: FillDoc, ref: FillReference): FillPlan | null {
   const fields: FillField[] = [];
   let modelInputChanged = false;
 
-  const canon = canonicalEngineSize(f.engineSize, doc.title);
+  const canon = canonicalEngineSize(f.engineSize, doc.title, doc.model);
   if (canon.value !== undefined && canon.fromTitle) {
     set["features.engineSize"] = canon.value;
     set["features.filledFrom.engineSize"] = "surum-adi";
@@ -436,13 +442,13 @@ export function planFills(doc: FillDoc, ref: FillReference): FillPlan | null {
 export function mergeSourceSpecs(
   stored: FillDoc["features"],
   incoming: { engineSize?: number | null; horsepower?: number | null; horsepowerRange?: number[] | null; drivetrain?: string | null; fuelTank?: string | null },
-  ctx: { title?: string | null; sourceSite?: string | null }
+  ctx: { title?: string | null; model?: string | null; sourceSite?: string | null }
 ): { set: Record<string, unknown>; unset: string[] } {
   const set: Record<string, unknown> = {};
   const unset: string[] = [];
   const s = stored || {};
   if (typeof incoming.engineSize === "number" && incoming.engineSize > 0) {
-    const canon = canonicalEngineSize(incoming.engineSize, ctx.title);
+    const canon = canonicalEngineSize(incoming.engineSize, ctx.title, ctx.model);
     set["features.engineSize"] = canon.value ?? incoming.engineSize;
     if (canon.fromTitle) {
       set["features.filledFrom.engineSize"] = "surum-adi";

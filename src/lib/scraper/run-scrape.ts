@@ -346,7 +346,7 @@ export async function saveListing(
         const specs = mergeSourceSpecs(
           (existing as any).features,
           { engineSize: lf.engineSize, horsepower: lf.horsepower, horsepowerRange: lf.horsepowerRange, drivetrain: lf.drivetrain, fuelTank: lf.fuelTank },
-          { title: listing.title || existing.title, sourceSite: listing.sourceSite }
+          { title: listing.title || existing.title, model: listing.model || existing.model, sourceSite: listing.sourceSite }
         );
         for (const [path, value] of Object.entries(specs.set)) existing.set(path, value);
         for (const path of specs.unset) existing.set(path, undefined);

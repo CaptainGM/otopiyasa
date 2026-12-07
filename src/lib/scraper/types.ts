@@ -44,6 +44,8 @@ export interface ScrapedListing {
     color: string;
     engineSize?: number;
     horsepower?: number;
+    /** Kaynak beygiri aralık verdiyse ("101 - 125 HP" → [101, 125]); horsepower o zaman alt sınır. */
+    horsepowerRange?: number[];
     drivetrain?: string;
     avgFuelConsumption?: string;
     avgFuelConsumptionSource?: "listing" | "model-median";

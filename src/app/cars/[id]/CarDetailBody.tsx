@@ -34,6 +34,7 @@ import { carHeadline } from "@/lib/car-headline";
 import { ShareButton } from "@/components/ShareButton";
 import { ValuationReportModal } from "@/components/ValuationReportModal";
 import { resolveTechnicalSpecs } from "@/lib/catalog/specs-catalog";
+import { horsepowerText, isCertainSpec, type TechSpecFieldName } from "@/lib/certainty";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { getMarketMap, segmentKey } from "@/lib/market-price";
@@ -191,10 +192,15 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
     year: car.year,
     vehicleClass: carDoc.vehicleClass,
     title: car.title,
+    sourceSite: carDoc.sourceSite,
     features: car.features,
   });
 
   const f = car.features;
+  // Kesinlik değer başına (lib/certainty.ts): ilanın kendi değeri, eşdeğer ilanlardan doldurulmuş değer ve resmi veri düz;
+  // katalog/türetilmiş tahmin "~" (eskiden bagaj, boş ağırlık ve tahmini depo "~"suz yazılıyordu).
+  const mark = (field: TechSpecFieldName) => (isCertainSpec(techSpecs, field) ? "" : "~");
+  const hpText = horsepowerText(f, carDoc.sourceSite);
   const specGroups: { title: string; rows: { label: string; value: string }[] }[] = [
     {
       title: "Genel",
@@ -211,29 +217,17 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
       title: "Motor & performans",
       rows: [
         f.engineSize ? { label: "Motor hacmi", value: `${f.engineSize} L` } : null,
-        f.horsepower ? { label: "Motor gücü", value: `${f.horsepower} HP` } : null,
-        f.torque
-          ? { label: "Tork", value: `${f.torque} Nm` }
-          : techSpecs.torque
-          ? { label: "Tork", value: `${techSpecs.specSource === "web" ? "" : "~"}${techSpecs.torque} Nm` }
-          : null,
-        f.topSpeed
-          ? { label: "Maksimum hız", value: `${f.topSpeed} km/s` }
-          : techSpecs.topSpeed
-          ? { label: "Maksimum hız", value: `${techSpecs.specSource === "web" ? "" : "~"}${techSpecs.topSpeed} km/s` }
-          : null,
-        f.acceleration
-          ? { label: "0-100 km/s", value: `${f.acceleration} sn` }
-          : techSpecs.acceleration
-          ? { label: "0-100 km/s", value: `${techSpecs.specSource === "web" ? "" : "~"}${techSpecs.acceleration} sn` }
-          : null,
+        hpText ? { label: "Motor gücü", value: hpText } : null,
+        techSpecs.torque ? { label: "Tork", value: `${mark("torque")}${techSpecs.torque} Nm` } : null,
+        techSpecs.topSpeed ? { label: "Maksimum hız", value: `${mark("topSpeed")}${techSpecs.topSpeed} km/s` } : null,
+        techSpecs.acceleration ? { label: "0-100 km/s", value: `${mark("acceleration")}${techSpecs.acceleration} sn` } : null,
         { label: "Yakıt", value: f.fuelType },
         { label: "Vites", value: displayTransmission(f.transmission) },
         f.drivetrain ? { label: "Çekiş", value: f.drivetrain } : null,
         f.avgFuelConsumption ? { label: "Ort. yakıt tüketimi", value: f.avgFuelConsumption } : null,
-        f.fuelTank || techSpecs.fuelTank ? { label: "Yakıt deposu", value: f.fuelTank || techSpecs.fuelTank! } : null,
-        techSpecs.trunkCapacity ? { label: "Bagaj hacmi", value: `${techSpecs.trunkCapacity} L` } : null,
-        techSpecs.curbWeight ? { label: "Boş ağırlık", value: `${techSpecs.curbWeight} kg` } : null,
+        techSpecs.fuelTank ? { label: "Yakıt deposu", value: `${mark("fuelTank")}${techSpecs.fuelTank}` } : null,
+        techSpecs.trunkCapacity ? { label: "Bagaj hacmi", value: `${mark("trunkCapacity")}${techSpecs.trunkCapacity} L` } : null,
+        techSpecs.curbWeight ? { label: "Boş ağırlık", value: `${mark("curbWeight")}${techSpecs.curbWeight} kg` } : null,
       ].filter((r): r is { label: string; value: string } => r !== null),
     },
     {
@@ -331,8 +325,10 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
             </dl>
           </div>
         ))}
-
-
+        <p className="text-[11px] leading-relaxed text-slate-500">
+          Önünde “~” olan teknik değer doğrulanmamış tahmindir. Düz değer ilanın kendisinde, aynı marka, model ve motordaki başka
+          ilanlarda ya da marka resmi sitesinde yazar; beygir kaynakta aralık verildiyse aralık gösterilir.
+        </p>
         {f.specSource && <p className="text-[11px] text-slate-600">Teknik katalog verisi kaynağı: {f.specSource}</p>}
       </div>
     </div>

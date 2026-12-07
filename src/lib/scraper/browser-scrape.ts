@@ -5,6 +5,7 @@ import { cityToCoords } from "@/lib/city-coords";
 import { classFromSourceCategory } from "@/lib/vehicle-scope";
 import { ScrapedListing } from "@/lib/scraper/types";
 import { waitForSlot, withRetry } from "@/lib/scraper/rate-limit";
+import { parseRangeText } from "@/lib/spec-fill";
 
 const USER_AGENTS = [
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -886,7 +887,11 @@ export function parseArabamDetailHtml(
   const engineSizeCc = engineSizeCcMatch
     ? Number(engineSizeCcMatch[0].replace(/\./g, "").replace(",", "."))
     : undefined;
-  const horsepowerMatch = (props["Motor Gücü"] || "").match(/[\d.,]+/);
+  const horsepowerText = props["Motor Gücü"] || "";
+  const horsepowerMatch = horsepowerText.match(/[\d.,]+/);
+  // Kimi ilanda motor gücü aralık ("101 - 125 HP", "50 HP'ye kadar"): ilk sayı tam değer değildir, aralık ayrıca saklanır
+  // (bkz. lib/spec-fill.ts; eşdeğer ilanlar aralık içinden tam değeri seçebilir).
+  const horsepowerRange = parseRangeText(horsepowerText);
   const transmissionRaw = carData.vehicleTransmission || props["Vites Tipi"] || "";
   const transmission =
     transmissionRaw === "Düz" ? "Manuel" : transmissionRaw || "Bilinmiyor";
@@ -945,6 +950,7 @@ export function parseArabamDetailHtml(
       color: carData.color || props["Renk"] || "Belirtilmemiş",
       engineSize: engineSizeCc ? Math.round((engineSizeCc / 1000) * 10) / 10 : undefined,
       horsepower: horsepowerMatch ? Number(horsepowerMatch[0].replace(/\D/g, "")) : undefined,
+      horsepowerRange: horsepowerRange ?? undefined,
       drivetrain: props["Çekiş"] || undefined,
       avgFuelConsumption: props["Ort. Yakıt Tüketimi"] || undefined,
       fuelTank: props["Yakıt Deposu"] || undefined,

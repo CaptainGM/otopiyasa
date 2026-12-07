@@ -236,6 +236,17 @@ async function main() {
       // Ana sayfa panosundaki "öne çıkan ilan" sayısı: ağır tarama burada (VM) yapılır, web yalnızca sonucu okur (Vercel kotası).
       const { refreshFeaturedStat } = await import("@/lib/market-board");
       log(`⭐ [ÖNE ÇIKAN] ${await refreshFeaturedStat()} ilan.`);
+      // Teknik alanlar eşdeğer ilanlardan (aynı marka/model/motor başka kaynakta beygir/çekiş/depo yazıyorsa): adil değerden
+      // önce, çünkü beygiri ya da motor hacmi değişen ilanın adil değeri aynı saatte yeniden hesaplansın (bkz. lib/spec-fill.ts).
+      try {
+        const { refreshSpecFills } = await import("@/lib/spec-fill-job");
+        const fill = await refreshSpecFills();
+        if (fill && (fill.full || fill.updated)) {
+          log(`🔧 [TEKNİK DOLDURMA] ${fill.full ? `tam tur, referans ${fill.referenceDocs} ilan; ` : ""}${fill.scanned} ilan tarandı, ${fill.updated} güncellendi ${JSON.stringify(fill.byField)}, ${fill.fairReset} adil değer yenilenecek (${Math.round(fill.ms / 1000)} sn).`);
+        }
+      } catch (err: unknown) {
+        console.warn(`[TEKNİK DOLDURMA] ${(err as Error)?.message || err}`);
+      }
       // Adil piyasa değeri (kart göstergesi, ilan sayfası, fırsatlar): eksik, eski ya da fiyatı değişmiş ilanlar.
       const { refreshFairValues } = await import("@/lib/market-fair");
       // Birikmiş iş varsa (hesap mantığı sürümü artınca tüm ilanlar) aynı saatte birkaç parti: kartlar bir günü beklemesin.

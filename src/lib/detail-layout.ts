@@ -51,10 +51,14 @@ export function rightBaseHeight(userListing: boolean, showScale = true): number 
   return fixed + scale + contactAndOffer;
 }
 
+/** Teknik özellikler kartındaki "~" (doğrulanmamış tahmin) açıklaması. */
+const SPEC_LEGEND = 60;
+
 /** Teknik özellikler kartı (haritasız): özellik grupları (satır sayıları) ve varsa güvenlik donanımı etiketleri. */
 export function specsHeight(groupRows: number[], hasSource: boolean): number {
   const groups = groupRows.reduce((sum, rows) => sum + 28 + (39 * Math.ceil(rows / 2) - 10), 0) + BLOCK_GAP * Math.max(0, groupRows.length - 1);
-  return 88 + groups + (hasSource ? 24 : 0);
+  // + "~" açıklaması (7 Ara 2026): 20 px aralık + 11 px yazıda 2–3 satır.
+  return 88 + groups + SPEC_LEGEND + (hasSource ? 24 : 0);
 }
 
 /** Konum haritası bloğu (başlık + harita). Sütunun son bloğu olduğu için sütundaki kalan boyu doldurur. */

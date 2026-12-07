@@ -7,7 +7,11 @@ export interface CarFeatures {
   color: string;
   engineSize?: number;
   horsepower?: number;
-  
+  /** Kaynak beygiri aralık verdiyse ("101 - 125 HP" → [101, 125]); bkz. lib/spec-fill.ts. */
+  horsepowerRange?: number[] | null;
+  /** Sürüm adından ya da aynı marka/model/motor ilanlarından doldurulan alanların yöntemi; null/boş = doldurulmamış. */
+  filledFrom?: { horsepower?: string | null; engineSize?: string | null; drivetrain?: string | null; fuelTank?: string | null } | null;
+
   drivetrain?: string; 
   avgFuelConsumption?: string; 
   avgFuelConsumptionSource?: "listing" | "model-median";
@@ -34,6 +38,8 @@ export interface TechnicalSpecs {
   /** "web": internetten doğrulanmış motor varyantı değeri (sourceUrl). Diğerleri gösterilmez. */
   specSource?: "web" | "catalog" | "derived" | "listing";
   sourceUrl?: string;
+  /** Alan bazında kaynak: listing/equivalent/web kesin, catalog/derived "~" (bkz. lib/catalog/specs-catalog.ts isCertainSpec). */
+  fieldSource?: Partial<Record<"acceleration" | "topSpeed" | "torque" | "trunkCapacity" | "fuelTank" | "curbWeight", "listing" | "equivalent" | "web" | "catalog" | "derived">>;
 }
 
 export interface EquipmentItem {
@@ -42,8 +48,8 @@ export interface EquipmentItem {
   present: boolean;
   /** "var" | "yok" | "bilinmiyor" (hiçbir dayanak yok; "yok" değildir). Eski istemciler yalnızca `present` okur. */
   status?: "var" | "yok" | "bilinmiyor";
-  /** Dayanak: "ilan" ilanın kendi metni (kesin); "paket" aynı paketteki ilanların payı; "kural" paket adı/dönem/mevzuat kuralı (tahmin). */
-  source?: "ilan" | "paket" | "kural";
+  /** Dayanak: "ilan" ilanın kendi metni ve "mevzuat" yasal zorunluluk (kesin); "paket" aynı paketteki ilanların payı ve "kural" paket adı/dönem kuralı (tahmin). */
+  source?: "ilan" | "paket" | "kural" | "mevzuat";
   /** Aynı paketteki (model yılı ±1) ilan sayısı ve bu donanımı yazanların payı (0-1). */
   packageCount?: number;
   packageShare?: number;

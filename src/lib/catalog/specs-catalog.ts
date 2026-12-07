@@ -13,6 +13,7 @@
 
 import { findOfficialSpec } from "./official-specs";
 import { OFFICIAL_SPECS } from "./official-specs-data";
+import { horsepowerRangeOf, sourceExactHorsepower } from "@/lib/spec-fill";
 
 export interface TechnicalSpecs {
   /** 0-100 km/s Hızlanma (saniye) */
@@ -31,7 +32,17 @@ export interface TechnicalSpecs {
   specSource: "web" | "catalog" | "derived" | "listing";
   /** Yalnızca specSource "web" iken dolu: verinin alındığı resmi sayfa. */
   sourceUrl?: string;
+  /**
+   * Alan bazında kaynak (karşılaştırmadaki "~" kararı bloğun tamamına değil değere göre verilir): "listing" ilanın kendi değeri,
+   * "equivalent" aynı marka/model/motor ilanlarından doldurulmuş (lib/spec-fill.ts), "web" resmi veri; "catalog"/"derived" tahmin.
+   */
+  fieldSource?: Partial<Record<TechSpecField, SpecProvenance>>;
 }
+
+export type TechSpecField = "acceleration" | "topSpeed" | "torque" | "trunkCapacity" | "fuelTank" | "curbWeight";
+export type SpecProvenance = "listing" | "equivalent" | "web" | "catalog" | "derived";
+
+/* Kesinlik kararı (ekranda "~"): lib/certainty.ts isCertainSpec. */
 
 interface CatalogEntry {
   brandRegex: RegExp;
@@ -593,7 +604,7 @@ export function estimateSpecsFromDynamics(car: {
 /** İlanın yakıt deposu metnini tek biçime getirir ("62 lt" → "62 L"); kWh değerlerine dokunmaz. */
 function normalizeFuelTank(value: string | undefined): string | undefined {
   const text = value?.trim();
-  if (!text) return undefined;
+  if (!text || text === "-") return undefined;
   return text.replace(/\s*(?:lt|litre|l)\.?$/i, " L");
 }
 
@@ -607,8 +618,11 @@ export function resolveTechnicalSpecs(car: {
   year?: number;
   vehicleClass?: string;
   title?: string;
+  /** Arabam'ın eski aralık kaydını (beygir alt sınırı) tanımak için. */
+  sourceSite?: string;
   features?: {
     horsepower?: number;
+    horsepowerRange?: number[] | null;
     engineSize?: number;
     fuelType?: string;
     bodyType?: string;
@@ -616,6 +630,7 @@ export function resolveTechnicalSpecs(car: {
     topSpeed?: number;
     torque?: number;
     fuelTank?: string;
+    filledFrom?: { horsepower?: string | null; fuelTank?: string | null } | null;
   };
 }): TechnicalSpecs {
   const brand = (car.brand || "").trim();
@@ -624,6 +639,16 @@ export function resolveTechnicalSpecs(car: {
   const year = car.year || new Date().getFullYear();
   const hay = `${brand} ${model} ${title}`.toLowerCase();
   const feat = car.features || {};
+  const tank = normalizeFuelTank(feat.fuelTank);
+  const tankSource: SpecProvenance = feat.filledFrom?.fuelTank ? "equivalent" : "listing";
+  /** İlanın kendi değeri olan alan "listing" (depo eşdeğerden doldurulmuşsa "equivalent"); yoksa kademenin kaynağı. */
+  const sourcesFor = (tier: SpecProvenance, extra: TechSpecField[] = []): Partial<Record<TechSpecField, SpecProvenance>> => {
+    const out: Partial<Record<TechSpecField, SpecProvenance>> = {};
+    for (const k of ["acceleration", "topSpeed", "torque"] as const) out[k] = feat[k] ? "listing" : tier;
+    out.fuelTank = tank ? tankSource : tier;
+    for (const k of extra) out[k] = tier;
+    return out;
+  };
 
   // 1. Doğrudan ilanda tanımlı fabrika alanları var mı? Yalnızca ilanın kendi değerleri döner; eksikler katalog ya da tahminle
   // doldurulmaz (eskiden bagaj 450 L ve depo 50 L sabitleri uyduruluyordu).
@@ -632,23 +657,30 @@ export function resolveTechnicalSpecs(car: {
       acceleration: feat.acceleration,
       topSpeed: feat.topSpeed,
       torque: feat.torque,
-      fuelTank: normalizeFuelTank(feat.fuelTank),
+      fuelTank: tank,
       specSource: "listing",
+      fieldSource: { acceleration: "listing", topSpeed: "listing", torque: "listing", ...(tank ? { fuelTank: tankSource } : {}) },
     };
   }
 
-  // 2. İnternetten doğrulanmış resmi veri (marka + model + beygir gücü BİREBİR eşleşirse).
-  const official = findOfficialSpec(OFFICIAL_SPECS, { brand, model, title, horsepower: feat.horsepower, fuelType: feat.fuelType });
+  // 2. İnternetten doğrulanmış resmi veri (marka + model + beygir gücü BİREBİR eşleşirse). Anahtar yalnız ilanın kendi tam
+  // beygiri: eşdeğerlerden doldurulmuş ya da aralığın alt sınırı olan beygir "doğrulanmış" teknik veri üretmez. Sürüm adındaki
+  // sayının eşdeğerlerle uyuştuğu değer kabul (gizli test 34/34 doğru).
+  const officialHp =
+    sourceExactHorsepower({ sourceSite: car.sourceSite, features: feat }) ??
+    (feat.filledFrom?.horsepower === "surum-adi+esdeger" ? feat.horsepower : undefined);
+  const official = findOfficialSpec(OFFICIAL_SPECS, { brand, model, title, horsepower: officialHp, fuelType: feat.fuelType });
   if (official) {
     return {
       acceleration: feat.acceleration || official.acceleration,
       topSpeed: feat.topSpeed || official.topSpeed,
       torque: feat.torque || official.torque,
       trunkCapacity: official.trunkCapacity,
-      fuelTank: normalizeFuelTank(feat.fuelTank) ?? official.fuelTank,
+      fuelTank: tank ?? official.fuelTank,
       curbWeight: official.curbWeight,
       specSource: "web",
       sourceUrl: official.sourceUrl,
+      fieldSource: sourcesFor("web", ["trunkCapacity", "curbWeight"]),
     };
   }
 
@@ -662,22 +694,24 @@ export function resolveTechnicalSpecs(car: {
             topSpeed: feat.topSpeed || entry.specs.topSpeed,
             torque: feat.torque || entry.specs.torque,
             trunkCapacity: entry.specs.trunkCapacity,
-            fuelTank: normalizeFuelTank(feat.fuelTank) ?? entry.specs.fuelTank,
+            fuelTank: tank ?? entry.specs.fuelTank,
             curbWeight: entry.specs.curbWeight,
             specSource: "catalog",
+            fieldSource: sourcesFor("catalog", ["trunkCapacity", "curbWeight"]),
           };
         }
       }
     }
   }
 
-  // 4. Eşleşme yoksa fizik/dinamik modelinden türet (tahmini, doğrulanmamış)
+  // 4. Eşleşme yoksa fizik/dinamik modelinden türet (tahmini, doğrulanmamış). Beygir aralıksa ("101 - 125 HP") ortası.
+  const hpRange = feat.horsepower ? horsepowerRangeOf({ sourceSite: car.sourceSite, horsepower: feat.horsepower, horsepowerRange: feat.horsepowerRange }) : null;
   const derived = estimateSpecsFromDynamics({
     brand,
     model,
     year,
     vehicleClass: car.vehicleClass,
-    horsepower: feat.horsepower,
+    horsepower: hpRange && !feat.filledFrom?.horsepower && hpRange[0] > 0 ? Math.round((hpRange[0] + hpRange[1]) / 2) : feat.horsepower,
     engineSize: feat.engineSize,
     fuelType: feat.fuelType,
     bodyType: feat.bodyType,
@@ -688,9 +722,10 @@ export function resolveTechnicalSpecs(car: {
     topSpeed: feat.topSpeed || derived.topSpeed,
     torque: feat.torque || derived.torque,
     trunkCapacity: derived.trunkCapacity,
-    fuelTank: normalizeFuelTank(feat.fuelTank) ?? derived.fuelTank,
+    fuelTank: tank ?? derived.fuelTank,
     curbWeight: derived.curbWeight,
     specSource: "derived",
+    fieldSource: sourcesFor("derived", ["trunkCapacity", "curbWeight"]),
   };
 }
 

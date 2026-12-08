@@ -63,7 +63,8 @@ function evictIfNeeded(now: number, incomingBytes = 0) {
   }
 }
 
-export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+/** staleMs: süresi geçen değerin bayat olarak anında dönülebileceği pencere (varsayılan 5 dk); yenileme arka planda. */
+export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>, staleMs = STALE_WINDOW_MS): Promise<T> {
   const now = Date.now();
   const hit = store.get(key);
 
@@ -73,7 +74,7 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   }
 
   // 2. Süresi geçmiş ama bayat pencere içindeyse bayatı anında dön, arka planda yenile (stale-while-revalidate):
-  if (hit && now - hit.expires < STALE_WINDOW_MS) {
+  if (hit && now - hit.expires < staleMs) {
     if (!hit.refreshing) {
       hit.refreshing = true;
       void fn()

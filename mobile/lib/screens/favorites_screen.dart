@@ -249,7 +249,13 @@ class _ListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    final covers = controller.carsIn(list).map((car) => car.imageUrl).where((u) => u.isNotEmpty).take(3).toList();
+    // Önce yayındaki ilanlar; kaldırılan/satılan ilanın fotoğrafı da gösterilir (liste ayrıntısındaki gibi soluk).
+    final covers = <({String url, bool removed})>[
+      for (final car in controller.carsIn(list))
+        if (car.imageUrl.isNotEmpty) (url: car.imageUrl, removed: false),
+      for (final item in controller.unavailableIn(list))
+        if (item.imageUrl.isNotEmpty) (url: item.imageUrl, removed: true),
+    ].take(3).toList();
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -280,9 +286,14 @@ class _ListCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                         child: AspectRatio(
                           aspectRatio: 4 / 3,
-                          child: i < covers.length
-                              ? ListingImage(url: covers[i], cacheWidth: 200)
-                              : ColoredBox(color: c.border.withValues(alpha: 0.4)),
+                          child: i >= covers.length
+                              ? ColoredBox(color: c.border.withValues(alpha: 0.4))
+                              : covers[i].removed
+                                  ? ColorFiltered(
+                                      colorFilter: const ColorFilter.mode(Colors.grey, BlendMode.saturation),
+                                      child: ListingImage(url: covers[i].url, cacheWidth: 200),
+                                    )
+                                  : ListingImage(url: covers[i].url, cacheWidth: 200),
                         ),
                       ),
                     ),

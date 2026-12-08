@@ -30,15 +30,16 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _needsVerification = false;
   /// Kayıt kipinde ad alanı ve şifre kuralları gösterilir.
   bool _registerMode = false;
-  /// Sunucuda Google girişi açık mı; yanıt gelene kadar düğme gizli kalır.
-  bool _googleEnabled = false;
+  /// Sunucuda Google girişi açık mı. Düğme baştan görünür (yanıt beklenirse ekrana birkaç saniye sonra
+  /// "fırlıyordu"); yalnızca sunucu açıkça kapalı derse gizlenir. Son yanıt oturum boyunca hatırlanır.
+  bool _googleEnabled = ApiService.lastGoogleLoginEnabled ?? true;
   bool _acceptedTerms = false;
 
   @override
   void initState() {
     super.initState();
     _api.googleLoginEnabled().then((enabled) {
-      if (mounted && enabled) setState(() => _googleEnabled = true);
+      if (mounted && enabled != null && enabled != _googleEnabled) setState(() => _googleEnabled = enabled);
     });
   }
 

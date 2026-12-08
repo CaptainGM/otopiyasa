@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cached, invalidateCache } from "./cache";
 
 describe("cached", () => {
@@ -45,6 +45,23 @@ describe("cached", () => {
   
     await Promise.all([cached("t:swr", 1, fn), cached("t:swr", 1, fn), cached("t:swr", 1, fn)]);
     expect(calls).toBe(2);
+  });
+
+  it("bayat pencere verilmişse süresi geçen değeri o pencere içinde anında döner, dışında bekletir", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const fn = async () => ++calls;
+      expect(await cached("t:stale", 1000, fn, 60 * 60 * 1000)).toBe(1);
+      vi.advanceTimersByTime(30 * 60 * 1000); // varsayılan 5 dk penceresinin çok dışında, verilen 1 saatin içinde
+      expect(await cached("t:stale", 1000, fn, 60 * 60 * 1000)).toBe(1);
+      await vi.runAllTimersAsync();
+      expect(calls).toBe(2);
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000); // pencerenin dışında: yeni değer beklenerek hesaplanır
+      expect(await cached("t:stale", 1000, fn, 60 * 60 * 1000)).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("invalidateCache önekle temizler", async () => {

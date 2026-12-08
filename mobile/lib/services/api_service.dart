@@ -478,14 +478,20 @@ class ApiService {
   }
 
   /// Sunucuda Google girişi yapılandırılmış mı (bkz. api/auth/google/status). Ulaşılamazsa düğme gizlenir.
-  Future<bool> googleLoginEnabled() async {
+  /// Son bilinen Google girişi durumu (oturum boyunca); giriş ekranı açılır açılmaz bunu kullanır.
+  static bool? lastGoogleLoginEnabled;
+
+  /// Sunucuda Google girişi açık mı. Ağ hatasında null: düğme bağlantı yüzünden gizlenmesin.
+  Future<bool?> googleLoginEnabled() async {
     try {
-      final response = await _http.get(_uri('/api/auth/google/status'), headers: _headers);
-      if (response.statusCode != 200) return false;
+      final response = await _http.get(_uri('/api/auth/google/status'), headers: _headers, timeout: const Duration(seconds: 10));
+      if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      return body['enabled'] == true;
+      final enabled = body['enabled'] == true;
+      lastGoogleLoginEnabled = enabled;
+      return enabled;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -1533,12 +1539,31 @@ class ApiService {
 
   /// Web'deki /analytics sayfasının verisi: özet göstergeler, bütçe segmentleri, markalar, yakıt/vites/kasa
   /// dağılımı, model yılı eğrisi (sunucuda 6 saat önbellekli).
+  static const _analyticsCacheKey = 'analyticsOverview.v1';
+
   Future<Map<String, dynamic>> fetchAnalyticsOverview() async {
     final response = await _http.get(_uri('/api/analytics/overview'), headers: _headers);
     if (response.statusCode != 200) {
       throw Exception(_errorOf(response, 'Analiz verileri yüklenemedi'));
     }
-    return jsonDecode(response.body) as Map<String, dynamic>;
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    // Sonraki açılışta ekran boş beklemesin diye son yanıt saklanır (~20 KB; veriler 6 saatte bir değişir).
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_analyticsCacheKey, response.body);
+    } catch (_) {}
+    return data;
+  }
+
+  /// Son başarılı analiz yanıtı (yoksa ya da bozuksa null): ekran açılır açılmaz gösterilir, yenisi arkada gelir.
+  Future<Map<String, dynamic>?> cachedAnalyticsOverview() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_analyticsCacheKey);
+      return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Marka + model değer kaybı analizi (yıllara göre ortalama fiyat, km dilimleri, örnek ilanlar).

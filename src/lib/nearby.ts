@@ -86,35 +86,17 @@ export async function findNearbyListings(point: { lat: number; lng: number }, li
   const byKey = new Map(picked.map((p) => [p.cluster.key, p]));
   const cities = [...new Set(picked.map((p) => p.cluster.city))];
 
-  // 1. adım: yalnızca konum alanları, imleçle (cursor) taranır; her seçili kümede en fazla `limit` yeni kayıt tutulur
-  // (tüm İstanbul ilanlarını tek dizide belleğe yüklememek için).
-  const perCluster = new Map<string, Array<{ id: unknown; hit: NearbyCluster; created: number }>>();
-  const cursor = Car.find({ ...PUBLIC_LISTING_FILTER, city: { $in: cities } }, { city: 1, address: 1, createdAt: 1 })
-    .sort({ createdAt: -1 })
-    .lean<{ _id: unknown; city: string; address?: string; createdAt?: Date }>()
-    .cursor({ batchSize: 1000 });
-  try {
-    for await (const car of cursor) {
-      const placed = clusterKeyFor({ city: car.city, address: car.address, price: 0 });
-      const hit = placed ? byKey.get(placed.key) : undefined;
-      if (!hit) continue;
-      let bucket = perCluster.get(placed!.key);
-      if (!bucket) {
-        bucket = [];
-        perCluster.set(placed!.key, bucket);
-      }
-      if (bucket.length < limit) {
-        bucket.push({ id: car._id, hit, created: car.createdAt ? new Date(car.createdAt).getTime() : 0 });
-      }
+  // 1. adım: ilanların ilçe kümesi şehir başına önbellekten (konumdan bağımsız, bkz. cityPlacements); en yakın kümeler,
+  // eşitlikte en yeni ilanlar.
+  const hits: Array<{ id: string; hit: (typeof picked)[number]; created: number }> = [];
+  for (const city of cities) {
+    const pl = await cityPlacements(city);
+    for (let i = 0; i < pl.ids.length; i++) {
+      const hit = pl.keyIdx[i] >= 0 ? byKey.get(pl.keyTable[pl.keyIdx[i]]) : undefined;
+      if (hit) hits.push({ id: pl.ids[i], hit, created: pl.created[i] });
     }
-  } finally {
-    await cursor.close();
   }
-
-  const ranked = [...perCluster.values()]
-    .flat()
-    .sort((a, b) => a.hit.distanceKm - b.hit.distanceKm || b.created - a.created)
-    .slice(0, limit);
+  const ranked = hits.sort((a, b) => a.hit.distanceKm - b.hit.distanceKm || b.created - a.created).slice(0, limit);
 
   // 2. adım: yalnızca gösterilecek ilanların ayrıntısı.
   const docs = (await Car.find({ _id: { $in: ranked.map((r) => r.id) } })
@@ -179,13 +161,75 @@ export function pageSlice<T>(items: T[], page: number, pageSize: number): { item
   return { items: items.slice(start, start + pageSize), total: items.length, hasMore: start + pageSize < items.length };
 }
 
+/** Bir şehrin yayındaki ilanları sütun düzeninde: kimlik, ilçe kümesi, fiyat, eklenme zamanı, araç sınıfı. */
+interface CityPlacements {
+  ids: string[];
+  keyTable: string[];
+  /** keyTable sırası; ilçe kümesi bulunamayan ilan için -1. */
+  keyIdx: number[];
+  price: number[];
+  created: number[];
+  classTable: string[];
+  classIdx: number[];
+}
+
+/**
+ * Şehirdeki ilanların hangi ilçe kümesine düştüğü konumdan bağımsızdır: şehir başına bir kez hesaplanır, bütün
+ * kullanıcılar paylaşır. Eskiden her yeni konumda (110 m hücre) yarıçaptaki şehirlerin bütün ilanları adresleriyle
+ * yeniden taranıyordu; İstanbul'da (~12 bin ilan) "yakınımdaki ilanlar" 4-10 sn sürüyordu (8 Ara 2026 ölçümü).
+ * 15 dk sonra bayat sayılır, 6 saat boyunca anında dönülüp arka planda yenilenir. Sütun düzeni bellekte İstanbul için
+ * ~1,5 MB (nesne dizisinin yarısı kadar).
+ */
+function cityPlacements(city: string): Promise<CityPlacements> {
+  return cached(
+    `nearby:city:v1:${city}`,
+    CACHE_TTL.long,
+    async () => {
+      const out: CityPlacements = { ids: [], keyTable: [], keyIdx: [], price: [], created: [], classTable: [], classIdx: [] };
+      const keyPos = new Map<string, number>();
+      const classPos = new Map<string, number>();
+      const cursor = Car.find({ ...PUBLIC_LISTING_FILTER, city }, { address: 1, createdAt: 1, price: 1, vehicleClass: 1 })
+        .lean<{ _id: unknown; address?: string; price: number; createdAt?: Date; vehicleClass?: string }>()
+        .cursor({ batchSize: 1000 });
+      try {
+        for await (const car of cursor) {
+          const key = clusterKeyFor({ city, address: car.address, price: 0 })?.key;
+          let k = -1;
+          if (key) {
+            k = keyPos.get(key) ?? -1;
+            if (k < 0) {
+              k = out.keyTable.push(key) - 1;
+              keyPos.set(key, k);
+            }
+          }
+          const cls = car.vehicleClass ?? "";
+          let c = classPos.get(cls);
+          if (c === undefined) {
+            c = out.classTable.push(cls) - 1;
+            classPos.set(cls, c);
+          }
+          out.ids.push(String(car._id));
+          out.keyIdx.push(k);
+          out.price.push(car.price);
+          out.created.push(car.createdAt ? new Date(car.createdAt).getTime() : 0);
+          out.classIdx.push(c);
+        }
+      } finally {
+        await cursor.close();
+      }
+      return out;
+    },
+    6 * 60 * 60 * 1000
+  );
+}
+
 /**
  * Yarıçap içindeki ilan adayları. Koordinat yaklaşık olduğundan (ilçe merkezi) 110 m'lik hücreye
  * yuvarlanır; aynı hücredeki kullanıcılar aynı listeyi paylaşır ve sonsuz kaydırmada her sayfada
  * sorgu tekrarlanmaz.
  */
 function nearbyCandidates(point: { lat: number; lng: number }, radiusKm: number, vehicleClass?: NearbyVehicleClass) {
-  const key = `nearby:${point.lat.toFixed(3)}:${point.lng.toFixed(3)}:${radiusKm}:${vehicleClass ?? "all"}`;
+  const key = `nearby:pool:v2:${point.lat.toFixed(3)}:${point.lng.toFixed(3)}:${radiusKm}:${vehicleClass ?? "all"}`;
   return cached(key, CACHE_TTL.short, async (): Promise<NearbyPool> => {
     const { clusters } = await getDefaultMapClusters();
     const inRadius = clusters
@@ -195,19 +239,12 @@ function nearbyCandidates(point: { lat: number; lng: number }, radiusKm: number,
 
     const byKey = new Map(inRadius.map((p) => [p.cluster.key, p]));
     const cities = [...new Set(inRadius.map((p) => p.cluster.city))];
-    const filter = {
-      ...PUBLIC_LISTING_FILTER,
-      city: { $in: cities },
-      ...(vehicleClass ? { vehicleClass } : {}),
-    };
     const pool: NearbyPool = { candidates: [], withoutDistrict: 0 };
-    const cursor = Car.find(filter, { city: 1, address: 1, createdAt: 1, price: 1 })
-      .lean<{ _id: unknown; city: string; address?: string; price: number; createdAt?: Date }>()
-      .cursor({ batchSize: 1000 });
-    try {
-      for await (const car of cursor) {
-        const placed = clusterKeyFor({ city: car.city, address: car.address, price: 0 });
-        const hit = placed ? byKey.get(placed.key) : undefined;
+    for (const city of cities) {
+      const pl = await cityPlacements(city);
+      for (let i = 0; i < pl.ids.length; i++) {
+        if (vehicleClass && pl.classTable[pl.classIdx[i]] !== vehicleClass) continue;
+        const hit = pl.keyIdx[i] >= 0 ? byKey.get(pl.keyTable[pl.keyIdx[i]]) : undefined;
         if (!hit) continue;
         // İlçesi bilinmeyen ilanın "mesafesi" il merkezine göredir. Bu bir yakınlık bilgisi değil; 10 km sonucuna
         // alınırsa İstanbul'un tamamı merkezde "0 km" görünür. Bu yüzden sayılır ama listelenmez.
@@ -216,16 +253,14 @@ function nearbyCandidates(point: { lat: number; lng: number }, radiusKm: number,
           continue;
         }
         pool.candidates.push({
-          id: String(car._id),
+          id: pl.ids[i],
           distanceKm: hit.distanceKm,
           approximate: false,
           district: hit.cluster.district ? prettyDistrict(hit.cluster.district) : "",
-          price: car.price,
-          created: car.createdAt ? new Date(car.createdAt).getTime() : 0,
+          price: pl.price[i],
+          created: pl.created[i],
         });
       }
-    } finally {
-      await cursor.close();
     }
     return pool;
   });

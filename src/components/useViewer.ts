@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { AvatarDescriptor } from "@/lib/avatar";
 
 /** Giriş yapmış kullanıcının tarayıcıda okunabilen işareti (asıl oturum çerezi httpOnly'dir). */
@@ -84,26 +84,48 @@ export function loadViewer(): Promise<Viewer> {
   return pending;
 }
 
-export function useViewer(): { viewer: Viewer; ready: boolean } {
-  const [state, setState] = useState<{ viewer: Viewer; ready: boolean }>(() => {
+type ViewerState = { viewer: Viewer; ready: boolean };
+
+/**
+ * Sunucuda kimin baktığı bilinmez (sayfalar herkes için aynı önbellekte). Hydration sırasında istemci de bu değeri
+ * kullanır; yerel önbellek ve çerez ancak hydration bittikten sonra okunur. Eskiden ilk istemci çizimi localStorage'dan
+ * okuyordu: giriş yapmış kullanıcıda sunucu HTML'i ile uyuşmuyor, React #418 hatası verip sayfayı baştan çiziyordu.
+ */
+const SERVER_STATE: ViewerState = { viewer: null, ready: false };
+
+let clientState: ViewerState | null = null;
+let loadStarted = false;
+const listeners = new Set<() => void>();
+
+function getClientState(): ViewerState {
+  if (!clientState) {
     const stored = getStoredViewer();
-    if (stored) {
-      return { viewer: stored, ready: true };
-    }
-    const hasFlag = typeof window !== "undefined" && hasSessionFlag();
     // Oturum bayrağı yoksa kesinlikle giriş yapmamış (ready: true, viewer: null)
-    return { viewer: null, ready: !hasFlag };
-  });
+    clientState = stored ? { viewer: stored, ready: true } : { viewer: null, ready: !hasSessionFlag() };
+  }
+  return clientState;
+}
 
-  useEffect(() => {
-    let active = true;
+function getServerState(): ViewerState {
+  return SERVER_STATE;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  if (!loadStarted) {
+    loadStarted = true;
     void loadViewer().then((viewer) => {
-      if (active) setState({ viewer, ready: true });
+      const current = getClientState();
+      if (current.ready && JSON.stringify(current.viewer) === JSON.stringify(viewer)) return;
+      clientState = { viewer, ready: true };
+      listeners.forEach((notify) => notify());
     });
-    return () => {
-      active = false;
-    };
-  }, []);
+  }
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
-  return state;
+export function useViewer(): ViewerState {
+  return useSyncExternalStore(subscribe, getClientState, getServerState);
 }

@@ -10,7 +10,6 @@ import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { appBaseUrl } from "@/lib/app-url";
 import { Logo } from "@/components/Logo";
-import { Analytics } from "@vercel/analytics/next";
 import { VisitorTracker } from "@/components/VisitorTracker";
 
 // Yazı ailesi (bkz. globals.css): gövde Inter, başlıklar geniş Archivo, rakamlar eş aralıklı IBM Plex Mono.
@@ -187,7 +186,6 @@ export default function RootLayout({
         </Link>
         <div className="no-print"><ChatWidget /></div>
         <div className="no-print"><MobileBottomNav /></div>
-        <Analytics />
       </body>
     </html>
   );

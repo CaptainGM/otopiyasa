@@ -6,6 +6,8 @@ interface Entry {
   value: unknown;
   expires: number;
   bytes: number;
+  /** Süresi geçtikten sonra bayat olarak tutulacağı pencere (temizlik de buna bakar). */
+  staleMs: number;
   refreshing?: boolean;
 }
 
@@ -48,7 +50,9 @@ function estimateBytes(value: unknown, depth = 0): number {
 function evictIfNeeded(now: number, incomingBytes = 0) {
   let totalBytes = incomingBytes;
   for (const [key, entry] of store) {
-    if (now - entry.expires >= STALE_WINDOW_MS) {
+    // Her kaydın kendi bayat penceresi: eskiden burada sabit 5 dk vardı, 24 saat bayat tutulması istenen analiz yanıtı
+    // başka bir kayıt eklenince 5 dk sonra siliniyordu.
+    if (now - entry.expires >= (entry.staleMs ?? STALE_WINDOW_MS)) {
       store.delete(key);
     } else {
       totalBytes += entry.bytes ?? 0;
@@ -63,17 +67,21 @@ function evictIfNeeded(now: number, incomingBytes = 0) {
   }
 }
 
-export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+/** staleMs: süresi geçen değerin bayat olarak anında dönülebileceği pencere (varsayılan 5 dk); yenileme arka planda. */
+export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>, staleMs = STALE_WINDOW_MS): Promise<T> {
   const now = Date.now();
   const hit = store.get(key);
 
-  // 1. Taze önbellek varsa anında (0ms) dön:
+  // 1. Taze önbellek varsa anında (0ms) dön. Sona taşınır: yer açılırken en uzun süredir kullanılmayan atılsın (LRU),
+  // sık okunan kayıt yalnızca eklenme sırası eski diye silinmesin.
   if (hit && hit.expires > now) {
+    store.delete(key);
+    store.set(key, hit);
     return hit.value as T;
   }
 
   // 2. Süresi geçmiş ama bayat pencere içindeyse bayatı anında dön, arka planda yenile (stale-while-revalidate):
-  if (hit && now - hit.expires < STALE_WINDOW_MS) {
+  if (hit && now - hit.expires < staleMs) {
     if (!hit.refreshing) {
       hit.refreshing = true;
       void fn()
@@ -82,7 +90,7 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
           store.delete(key);
           if (bytes <= MAX_ENTRY_BYTES) {
             evictIfNeeded(Date.now(), bytes);
-            store.set(key, { value: fresh, expires: Date.now() + ttlMs, bytes });
+            store.set(key, { value: fresh, expires: Date.now() + ttlMs, bytes, staleMs });
           }
         })
         .catch(() => {
@@ -98,7 +106,7 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   store.delete(key);
   if (bytes <= MAX_ENTRY_BYTES) {
     evictIfNeeded(Date.now(), bytes);
-    store.set(key, { value, expires: Date.now() + ttlMs, bytes });
+    store.set(key, { value, expires: Date.now() + ttlMs, bytes, staleMs });
   }
   return value;
 }

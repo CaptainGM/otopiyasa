@@ -62,6 +62,21 @@ describe("sizeVariants", () => {
   });
 });
 
+describe("galeri ara boyutu (580x435)", () => {
+  const DOD = "https://images.dod.com.tr/dodvehicle2/1708120_WhatsApp%20Image%202026-09-30%20at%2012.13.13_800x600.jpg";
+  const ARB = "https://arbstorage.mncdn.com/ilanfotograflari/2026/02/05/37554027/c7_image_for_silan_37554027_800x600.jpg";
+
+  it("yalnızca arbstorage'da öne alınır", () => {
+    expect(sizeVariants(ARB, "580x435")[0]).toBe(ARB.replace("_800x600", "_580x435"));
+  });
+
+  it("DOD gibi 580x435 sunmayan kaynakta istenmez (404 dönüyordu), asıl adres ilk sırada kalır", () => {
+    const out = imageCandidates(DOD, [], 1, "580x435");
+    expect(out[0]).toBe(DOD);
+    expect(out.some((u) => u.includes("580x435"))).toBe(false);
+  });
+});
+
 describe("imageCandidates", () => {
   it("ana fotoğrafın varyantlarını galerideki diğer fotoğraflardan ÖNCE dener", () => {
     const other = ARABAM.replace("38982622", "99999999");

@@ -2,7 +2,7 @@ import type { HealthIssue } from "@/lib/health-check";
 
 /**
  * Yönetim paneli: sistemin anlık sağlığı (bkz. lib/health-check.ts). Sorun yoksa tek satır; varsa ne olduğu.
- * Aynı denetim saatte bir sunucu motorunda ve günde bir Vercel'de çalışıp yöneticiye bildirim gönderir.
+ * Aynı denetim saatte bir sunucu motorunda ve günde bir GitHub Actions'ta çalışıp yöneticiye bildirim gönderir.
  */
 export function SystemHealthCard({ issues, checkedAt }: { issues: HealthIssue[]; checkedAt: Date }) {
   const time = checkedAt.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });

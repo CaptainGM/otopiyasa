@@ -6,8 +6,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Günlük sağlık denetimi (Vercel zamanlayıcısı, vercel.json). Sunucu motoru saatte bir aynı denetimi kendisi yapar;
- * bu uç motor çökmüşse de çalışsın diye Vercel'den tetiklenir (bkz. lib/health-check.ts).
+ * Günlük sağlık denetimi (GitHub Actions, .github/workflows/health.yml; eskiden Vercel zamanlayıcısıydı). Sunucu motoru
+ * saatte bir aynı denetimi kendisi yapar; bu uç motor çökmüşse de çalışsın diye dışarıdan tetiklenir (bkz. lib/health-check.ts).
  *
  * Yetki (fail-closed): CRON_SECRET tanımlıysa Vercel bu başlığı "Authorization: Bearer" olarak kendisi gönderir ve
  * zorunludur. Motor da x-scrape-secret ile çağırabilir. Hiçbiri tanımlı değilse uç tamamen kapalıdır.

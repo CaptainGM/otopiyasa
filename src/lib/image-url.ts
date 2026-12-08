@@ -53,9 +53,19 @@ export function sanitizeImageUrl(url: string | undefined): string {
     .replace(/[^!-~]|["<>\^`{|}]/gu, (char) => encodeURIComponent(char));
 }
 
+/**
+ * Ara boyut 580x435 yalnızca Arabam'ın arbstorage alanında var (bkz. cardImageUrl). Galeri bu tercihi her kaynağa uyguluyordu:
+ * DOD gibi aynı adlandırmayı kullanan kaynaklarda 404 dönüyor, ana fotoğraf yedeğe düşene kadar bir istek boşa gidiyor ve komşu
+ * fotoğraf ön yüklemesi hiç işe yaramıyordu.
+ */
+function sizeAvailable(url: string, size: string): boolean {
+  return size !== "580x435" || /arbstorage\.mncdn\.com\//.test(url);
+}
+
 export function sizeVariants(url: string, preferSize?: string): string[] {
   const match = url.match(ARABAM_SIZE_RE);
   if (!match) return [url];
+  if (preferSize && !sizeAvailable(url, preferSize)) preferSize = undefined;
 
   const [, currentSize, ext, query = ""] = match;
   const swap = (size: string) => url.replace(ARABAM_SIZE_RE, `_${size}${ext}${query}`);

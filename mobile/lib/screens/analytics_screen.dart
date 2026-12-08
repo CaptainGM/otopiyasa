@@ -44,11 +44,16 @@ int _int(Object? v) => (v as num?)?.toInt() ?? 0;
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
   final _api = ApiService();
   late Future<Map<String, dynamic>> _overview;
+  /// Önceki açılıştan saklanan veri: yenisi gelene kadar gösterilir (sunucu hesabı birkaç saniye sürebiliyor).
+  Map<String, dynamic>? _cached;
 
   @override
   void initState() {
     super.initState();
     _overview = _api.fetchAnalyticsOverview();
+    _api.cachedAnalyticsOverview().then((cached) {
+      if (mounted && cached != null) setState(() => _cached = cached);
+    });
   }
 
   Future<void> _refresh() async {
@@ -65,7 +70,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         child: FutureBuilder<Map<String, dynamic>>(
           future: _overview,
           builder: (context, snapshot) {
-            final data = snapshot.data;
+            final data = snapshot.data ?? _cached;
             final insights = data?['insights'] as Map<String, dynamic>? ?? const {};
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
@@ -75,12 +80,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   style: TextStyle(color: AppColors.of(context).muted, fontSize: 13, height: 1.4),
                 ),
                 const SizedBox(height: 16),
-                if (snapshot.connectionState == ConnectionState.waiting)
+                if (data == null && snapshot.connectionState == ConnectionState.waiting)
                   const Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   )
-                else if (snapshot.hasError || data == null)
+                else if (data == null)
                   _Panel(
                     child: Text(
                       snapshot.error?.toString().replaceFirst('Exception: ', '') ?? 'Analiz verileri yüklenemedi.',

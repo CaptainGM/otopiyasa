@@ -1,0 +1,26 @@
+name: Gunluk saglik denetimi
+
+# Sunucu motoru (Oracle VM) saglik denetimini saatte bir kendisi yapar. Motor cokerse onu yakalayacak ikinci bir
+# tetikleyici gerekir: eskiden Vercel zamanlayicisiydi (vercel.json), Vercel 24 Ekim 2026'da kapaninca bu yedek
+# hic calismiyordu. Denetim sorun bulursa yoneticiye bildirim/e-posta gonderir (ayni sorun icin gunde en fazla bir).
+# Site yanit vermezse is basarisiz olur ve GitHub depo sahibine e-posta atar.
+
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  health:
+    name: Saglik denetimini tetikle
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: /api/cron/health
+        env:
+          SCRAPE_RUN_SECRET: ${{ secrets.SCRAPE_RUN_SECRET }}
+        run: |
+          # Depo herkese acik: yanit govdesi (sorun adlari) gunluge basilmaz, yalnizca durum kodu.
+          code=$(curl -s -o /dev/null -w "%{http_code}" -m 90 -H "x-scrape-secret: $SCRAPE_RUN_SECRET" https://otopiyasa.app/api/cron/health)
+          echo "durum: $code"
+          test "$code" = "200"

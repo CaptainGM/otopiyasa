@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
-import { getBrandModelOptions } from "@/lib/brand-models";
+import { getBrandModelOptions, type BrandModelOptions } from "@/lib/brand-models";
+import { cached } from "@/lib/cache";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
 import { FAMILY_CONDITION_FIELDS, FAMILY_LISTING_LIMIT, familyListingFilter } from "@/lib/family-depreciation";
 import {
@@ -18,6 +19,10 @@ export const dynamic = "force-dynamic";
 // veritabanına ve Vercel fonksiyonuna gitmesin. Hız sınırı (429) yanıtları saklanmaz.
 const LIST_CACHE = { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" };
 const MODEL_CACHE = { "Cache-Control": "public, s-maxage=21600, stale-while-revalidate=43200" };
+// Cloudflare API yanıtlarını saklamıyor (cf-cache-status: DYNAMIC); asıl önbellek sunucu belleği. Model analizi 0,8-2,3 sn
+// sürüyordu, mobil Değer Kaybı sekmesi her açılışta bunu bekliyordu. İlanlar saatlik değişir: 1 saat taze, 6 saat bayat.
+const MODEL_TTL_MS = 60 * 60 * 1000;
+const MODEL_STALE_MS = 6 * 60 * 60 * 1000;
 
 export async function GET(request: Request) {
   const limited = await checkSharedRateLimit(request, "model-breakdown", { limit: 60, windowMs: 10 * 60 * 1000 });
@@ -60,6 +65,32 @@ export async function GET(request: Request) {
     );
   }
 
+  // Yalnızca listede olan marka/model önbelleğe girer: rastgele adlarla gelen istek sık kullanılan kayıtları atamasın.
+  const known = !!(options.brandFamilies?.[brand]?.includes(model) || options.brandModels?.[brand]?.includes(model));
+  const build = () => buildModelPayload({ brand, model, conditionFilter, kmMin, kmMax, summaryOnly, options });
+  const payload = known
+    ? await cached(`api:model-breakdown:v1:${brand}|${model}|${conditionFilter}|${kmMin}|${kmMax}|${summaryOnly ? 1 : 0}`, MODEL_TTL_MS, build, MODEL_STALE_MS)
+    : await build();
+  return NextResponse.json(payload, { headers: MODEL_CACHE });
+}
+
+async function buildModelPayload({
+  brand,
+  model,
+  conditionFilter,
+  kmMin,
+  kmMax,
+  summaryOnly,
+  options,
+}: {
+  brand: string;
+  model: string;
+  conditionFilter: ConditionFilter;
+  kmMin: number | null;
+  kmMax: number | null;
+  summaryOnly: boolean;
+  options: BrandModelOptions;
+}): Promise<Record<string, unknown>> {
   // Aile düzeyinde süzgeç: "Tiggo 7 Pro" seçilince donanım adlarının (Excellent, Luxury…) hepsi toplanır. Tam ada eşleşme,
   // tek bir donanımın az ilanıyla etkileri "—" bırakıyordu. Fiyat tahmini de yıllık oranı aynı kümeden alır (family-depreciation).
   const allCars = await Car.find(
@@ -105,11 +136,11 @@ export async function GET(request: Request) {
   const filters = { hasar: conditionFilter, kmMin, kmMax };
 
   if (summaryOnly) {
-    return NextResponse.json({ brand, model, count: cars.length, effects: cars.length ? modelEffects(rowsInRange) : null }, { headers: MODEL_CACHE });
+    return { brand, model, count: cars.length, effects: cars.length ? modelEffects(rowsInRange) : null };
   }
 
   if (cars.length === 0) {
-    return NextResponse.json({
+    return {
       brand,
       model,
       count: 0,
@@ -125,7 +156,7 @@ export async function GET(request: Request) {
       brands: options.brands,
       brandModels: options.brandModels,
       brandFamilies: options.brandFamilies,
-    }, { headers: MODEL_CACHE });
+    };
   }
 
   // 1. Yıllara Göre Değer Kaybı (Amortisman) Eğrisi
@@ -210,7 +241,7 @@ export async function GET(request: Request) {
     cars.reduce((sum, c) => sum + c.price, 0) / cars.length
   );
 
-  return NextResponse.json({
+  return {
     brand,
     model,
     count: cars.length,
@@ -234,5 +265,5 @@ export async function GET(request: Request) {
     brands: options.brands,
     brandModels: options.brandModels,
     brandFamilies: options.brandFamilies,
-  }, { headers: MODEL_CACHE });
+  };
 }

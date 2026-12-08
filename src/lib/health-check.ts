@@ -8,8 +8,8 @@ import { RECONCILE_SOURCES } from "@/lib/scraper/reconcile-sources";
 
 /**
  * KENDİNİ İZLEYEN SİSTEM: site, sunucu motoru (Oracle) ve evdeki bekçi bir şey bozulduğunda yöneticiye haber verir;
- * her şey yolundayken sessizdir. Denetim saatte bir sunucu motorundan, günde bir Vercel zamanlayıcısından çalışır
- * (motor çökmüşse onu da Vercel yakalar). Aynı sorun için günde en fazla bir bildirim; düzelince bir kez "düzeldi".
+ * her şey yolundayken sessizdir. Denetim saatte bir sunucu motorundan, günde bir GitHub Actions zamanlayıcısından çalışır
+ * (.github/workflows/health.yml; motor çökmüşse onu bu yakalar). Aynı sorun için günde en fazla bir bildirim; düzelince bir kez "düzeldi".
  */
 
 export interface HealthIssue {

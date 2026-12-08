@@ -10,6 +10,7 @@ import { normalizeFuelType } from "@/lib/normalize-fuel";
 import { turkishSearchRegex, levenshtein, extractVehicleTokens, calculateTitleMatchScore } from "@/lib/utils";
 import { modelFamilyRegex } from "@/lib/model-family";
 import { MAX_COMPARABLE_YEAR_GAP, similarQuery } from "@/lib/comparables";
+import { BRAND_MODEL_INDEX } from "@/lib/query-hints";
 
 export { derivePainted, fitLinear };
 
@@ -429,8 +430,8 @@ function dieselIndicator(raw?: string): number | null {
   return fuel === "Bilinmiyor" ? null : fuel === "Dizel" ? 1 : 0;
 }
 
-/** Marka regex'i + durum filtresi varken planlayıcı updatedAt indeksini seçip nadir markada tüm koleksiyonu tarıyordu (2 sn); marka+model indeksi süzmeyi anahtarlarda yapar. */
-const BRAND_INDEX_HINT = { status: 1, brand: 1, model: 1, year: 1 } as const;
+/** Marka + durum filtresi varken planlayıcı updatedAt indeksini seçip nadir markada tüm koleksiyonu tarıyordu (2 sn); marka+model indeksi süzmeyi anahtarlarda yapar. */
+const BRAND_INDEX_HINT = BRAND_MODEL_INDEX;
 
 /** Eğitim satırına girecek alanlar (aktif ve arşiv aynı). */
 const TRAINING_SELECT = "year mileage price city sourceSite listingUrl title damageFlag paintChange descDamage.summary features";
@@ -462,7 +463,8 @@ async function loadTrainingRows(
     .sort({ updatedAt: -1 })
     .select(TRAINING_SELECT)
     .limit(limit);
-  if (filter.status !== undefined && typeof filter.brand === "object" && filter.brand !== null) query.hint(BRAND_INDEX_HINT);
+  // Marka düz metin olduğunda da (model katmanı) ipucu verilir: plan ara ara güncelleme indeksine kayıyordu (Megane 0,67 → 0,15 sn).
+  if (filter.status !== undefined && filter.brand !== undefined) query.hint(BRAND_INDEX_HINT);
   const docs = uniqueListings(await query.lean<TrainingDoc[]>());
   return docs
     .filter((d) => d.price > 0 && d.year > 1900 && d.mileage >= 0)
@@ -604,6 +606,7 @@ async function fetchComparableDocs(brand: string, model: string, classFilter: Re
     .sort({ createdAt: -1 })
     .select("title brand model year mileage price city")
     .limit(100)
+    .hint(BRAND_INDEX_HINT)
     .lean<{ _id: { toString(): string }; title: string; brand: string; model: string; year: number; mileage: number; price: number; city?: string | null }[]>();
 
   // Yeterli emsal bulunamazsa regex ile genişlet
@@ -620,6 +623,7 @@ async function fetchComparableDocs(brand: string, model: string, classFilter: Re
       .sort({ createdAt: -1 })
       .select("title brand model year mileage price city")
       .limit(100)
+      .hint(BRAND_INDEX_HINT)
       .lean<{ _id: { toString(): string }; title: string; brand: string; model: string; year: number; mileage: number; price: number; city?: string | null }[]>();
   }
 
@@ -714,7 +718,9 @@ async function resolveModelUncached(brand: string, model: string, vehicleClass?:
   if (!input) return model;
   const classFilter = vehicleClass ? { vehicleClass: vehicleClass === "otomobil" ? { $in: ["otomobil", null] } : vehicleClass } : {};
 
-  // İndeksli kontrol: Marka ve model zaten DB'de tam eşleşiyorsa distinct taramasına hiç girme (2ms)
+  // Formdan gelen ad çoğunlukla veritabanındakiyle birebir aynı: düz eşleşme indeks aralığını daraltır (~2 ms). Büyük/küçük harf
+  // duyarsız regex marka/model indeksinin tamamını geziyor (~165 ms), yalnızca birebir eşleşme yoksa denenir.
+  if (await Car.exists({ brand, model: input, ...classFilter })) return input;
   const exists = await Car.exists({
     brand: { $regex: `^${turkishSearchRegex(brand)}$`, $options: "i" },
     model: { $regex: `^${turkishSearchRegex(input)}$`, $options: "i" },

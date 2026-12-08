@@ -83,7 +83,7 @@ describe("cached", () => {
     invalidateCache();
     let hotCalls = 0;
     await cached("t:hot", 60_000, async () => ++hotCalls);
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 500; i++) {
       await cached(`t:fill:${i}`, 60_000, async () => i);
       await cached("t:hot", 60_000, async () => ++hotCalls); // her turda okunur
     }
@@ -91,6 +91,15 @@ describe("cached", () => {
     let coldCalls = 0;
     await cached("t:fill:0", 60_000, async () => ++coldCalls); // ilk dolgular çoktan atıldı
     expect(coldCalls).toBe(1);
+  });
+
+  it("yer açarken önce kısa ömürlü kayıtları atar; okunmamış olsa da uzun pencereli (pahalı) kaydı tutar", async () => {
+    invalidateCache();
+    let expensiveCalls = 0;
+    await cached("t:pahali", 60_000, async () => ++expensiveCalls, 24 * 60 * 60 * 1000); // ısıtıldı, sonra hiç okunmadı
+    for (let i = 0; i < 1000; i++) await cached(`t:ucuz:${i}`, 60_000, async () => i); // akış dilimleri, filtreler...
+    expect(await cached("t:pahali", 60_000, async () => ++expensiveCalls, 24 * 60 * 60 * 1000)).toBe(1);
+    expect(expensiveCalls).toBe(1);
   });
 
   it("invalidateCache önekle temizler", async () => {

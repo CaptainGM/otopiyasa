@@ -19,7 +19,9 @@ const store: Map<string, Entry> = (globalThis as any).__otopiyasa_cache ?? new M
 (globalThis as any).__otopiyasa_cache = store;
 
 const STALE_WINDOW_MS = 5 * 60 * 1000;
-const MAX_ENTRIES = 120;
+// Kayıt sayısı sınırı 120 idi: yeniden başlatmadan hemen sonra Keşfet ısıtıcısının dilimleri, bot taramaları ve filtreler bunu
+// dakikalar içinde dolduruyor, ısıtılan analiz kaydı okunmadan atılıyordu (8 Ara 2026). Bellek sınırı MAX_BYTES'ta.
+const MAX_ENTRIES = 400;
 const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 4 * 1024 * 1024;
 
@@ -58,12 +60,15 @@ function evictIfNeeded(now: number, incomingBytes = 0) {
       totalBytes += entry.bytes ?? 0;
     }
   }
-  while (store.size >= MAX_ENTRIES || totalBytes > MAX_BYTES) {
-    const oldest = store.keys().next().value;
-    if (oldest === undefined) break;
-    const entry = store.get(oldest);
-    totalBytes -= entry?.bytes ?? 0;
-    store.delete(oldest);
+  // Yer açarken önce kısa bayat pencereli (yeniden hesaplaması ucuz) kayıtlar en uzun süredir okunmayandan başlayarak atılır;
+  // uzun pencereli kayıtlara (analiz özeti, değer kaybı, şehir yerleşimi: hesaplaması saniyeler süren) ancak başka yol kalmazsa.
+  for (const longLived of [false, true]) {
+    for (const [key, entry] of store) {
+      if (store.size < MAX_ENTRIES && totalBytes <= MAX_BYTES) return;
+      if (((entry.staleMs ?? STALE_WINDOW_MS) > STALE_WINDOW_MS) !== longLived) continue;
+      totalBytes -= entry.bytes ?? 0;
+      store.delete(key);
+    }
   }
 }
 

@@ -7,6 +7,7 @@ import { matchesTier, packageKey, SCALE_TIERS } from "@/lib/price-scale";
 import { toScaleCar } from "@/lib/price-scale-data";
 import { Car as CarType } from "@/types";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
+import { BRAND_MODEL_INDEX } from "@/lib/query-hints";
 
 
 async function toSerializedCars(docs: unknown[]): Promise<CarType[]> {
@@ -139,6 +140,7 @@ export async function getSimilarCarIds(carId: string, subject: SimilarSubject, s
     .sort({ createdAt: -1 })
     .limit(SIMILAR_POOL_LIMIT)
     .select(RANK_FIELDS)
+    .hint(BRAND_MODEL_INDEX)
     .lean()) as unknown as RankRow[];
 
   const subjectScale = subjectDoc ? toScaleCar(subjectDoc) : null;

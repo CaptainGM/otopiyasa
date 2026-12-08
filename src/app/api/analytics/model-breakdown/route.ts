@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
-import { getBrandModelOptions, type BrandModelOptions } from "@/lib/brand-models";
+import { getBrandModelOptions } from "@/lib/brand-models";
 import { cached } from "@/lib/cache";
 import { checkSharedRateLimit } from "@/lib/api-rate-limit";
 import { FAMILY_CONDITION_FIELDS, FAMILY_LISTING_LIMIT, familyListingFilter } from "@/lib/family-depreciation";
+import { BRAND_MODEL_INDEX } from "@/lib/query-hints";
 import {
   conditionCurves,
   conditionOfRow,
@@ -67,11 +68,16 @@ export async function GET(request: Request) {
 
   // Yalnızca listede olan marka/model önbelleğe girer: rastgele adlarla gelen istek sık kullanılan kayıtları atamasın.
   const known = !!(options.brandFamilies?.[brand]?.includes(model) || options.brandModels?.[brand]?.includes(model));
-  const build = () => buildModelPayload({ brand, model, conditionFilter, kmMin, kmMax, summaryOnly, options });
+  const build = () => buildModelPayload({ brand, model, conditionFilter, kmMin, kmMax, summaryOnly });
   const payload = known
-    ? await cached(`api:model-breakdown:v1:${brand}|${model}|${conditionFilter}|${kmMin}|${kmMax}|${summaryOnly ? 1 : 0}`, MODEL_TTL_MS, build, MODEL_STALE_MS)
+    ? await cached(`api:model-breakdown:v2:${brand}|${model}|${conditionFilter}|${kmMin}|${kmMax}|${summaryOnly ? 1 : 0}`, MODEL_TTL_MS, build, MODEL_STALE_MS)
     : await build();
-  return NextResponse.json(payload, { headers: MODEL_CACHE });
+  // Marka/model listeleri (~130 KB) önbellek kaydına konmaz, yanıtta eklenir (kendileri ayrıca önbellekte): her model kaydı
+  // listelerin bir kopyasını taşıyınca kayıt başı ~150 KB oluyordu.
+  const body = summaryOnly
+    ? payload
+    : { ...payload, brands: options.brands, brandModels: options.brandModels, brandFamilies: options.brandFamilies };
+  return NextResponse.json(body, { headers: MODEL_CACHE });
 }
 
 async function buildModelPayload({
@@ -81,7 +87,6 @@ async function buildModelPayload({
   kmMin,
   kmMax,
   summaryOnly,
-  options,
 }: {
   brand: string;
   model: string;
@@ -89,7 +94,6 @@ async function buildModelPayload({
   kmMin: number | null;
   kmMax: number | null;
   summaryOnly: boolean;
-  options: BrandModelOptions;
 }): Promise<Record<string, unknown>> {
   // Aile düzeyinde süzgeç: "Tiggo 7 Pro" seçilince donanım adlarının (Excellent, Luxury…) hepsi toplanır. Tam ada eşleşme,
   // tek bir donanımın az ilanıyla etkileri "—" bırakıyordu. Fiyat tahmini de yıllık oranı aynı kümeden alır (family-depreciation).
@@ -101,6 +105,8 @@ async function buildModelPayload({
   )
     .sort({ createdAt: -1 })
     .limit(FAMILY_LISTING_LIMIT)
+    // Plan ara ara tarih indeksine kayıp tüm ilanları tarıyordu (Megane 0,30 sn → 0,12; bkz. BRAND_MODEL_INDEX).
+    .hint(BRAND_MODEL_INDEX)
     .lean<
     {
       _id: any;
@@ -153,9 +159,6 @@ async function buildModelPayload({
       effects: null,
       maxKm,
       totalBeforeFilters: allCars.length,
-      brands: options.brands,
-      brandModels: options.brandModels,
-      brandFamilies: options.brandFamilies,
     };
   }
 
@@ -262,8 +265,5 @@ async function buildModelPayload({
       minYear: yearlyData[0]?.year || null,
       maxYear: yearlyData[yearlyData.length - 1]?.year || null,
     },
-    brands: options.brands,
-    brandModels: options.brandModels,
-    brandFamilies: options.brandFamilies,
   };
 }

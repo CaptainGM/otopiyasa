@@ -4,6 +4,7 @@ import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { escapeRegExp } from "@/lib/utils";
 import { familyModelNames } from "@/lib/model-family";
 import { conditionOfRow, modelEffects, type DepreciationEffects } from "@/lib/depreciation";
+import { BRAND_MODEL_INDEX } from "@/lib/query-hints";
 
 /**
  * Değer Kaybı sayfasının ilan kümesi: markanın yayındaki model adlarından seçilen modelin ailesi (familyModelNames; "Tiggo 7 Pro"
@@ -14,7 +15,12 @@ export const FAMILY_LISTING_LIMIT = 3000;
 
 export async function familyListingFilter(brand: string, model: string): Promise<Record<string, unknown>> {
   const brandRegex = new RegExp(`^${escapeRegExp(brand)}$`, "i");
-  const rawNames = (await Car.distinct("model", { ...PUBLIC_LISTING_FILTER, brand: brandRegex })) as unknown[];
+  // distinct komutu indeks ipucu almıyor; aynı iş ipuçlu gruplamayla yapılır (Skywell 4,0 sn → 0,10 sn; bkz. BRAND_MODEL_INDEX).
+  const groups = await Car.aggregate<{ _id: unknown }>([
+    { $match: { ...PUBLIC_LISTING_FILTER, brand: brandRegex } },
+    { $group: { _id: "$model" } },
+  ]).option({ hint: BRAND_MODEL_INDEX });
+  const rawNames = groups.map((group) => group._id);
   const modelNames = familyModelNames(
     rawNames.filter((name): name is string => typeof name === "string" && name.length > 0),
     brand,
@@ -41,6 +47,7 @@ export async function familyDepreciationEffects(brand: string, model: string): P
     const docs = await Car.find(filter, { year: 1, price: 1, mileage: 1, ...FAMILY_CONDITION_FIELDS })
       .sort({ createdAt: -1 })
       .limit(FAMILY_LISTING_LIMIT)
+      .hint(BRAND_MODEL_INDEX)
       .lean<
         {
           year: number;

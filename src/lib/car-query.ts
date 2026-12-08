@@ -39,9 +39,35 @@ const MODEL_INDEX = { status: 1, brand: 1, model: 1, year: 1 };
 /** Bu sayının altında eşleşen filtrelerde ipucu verilir; yoğun sonuçlarda Mongo'nun kendi planı hızlıdır (sıralama indeksi erken biter). */
 const NARROW_TOTAL = 1000;
 
+/** Fiyat sıralamasında orta yoğunlukta (≤ 5.000 eşleşme) da ipucu verilir; bkz. wantsModelHint. */
+const PRICE_NARROW_TOTAL = 5000;
+
+/**
+ * İpucu yalnızca marka süzgecinde işe yarar (indeksin ikinci alanı marka). Marka yokken (yalnız şehir/yakıt) Mongo indeksin
+ * tamamını gezip bütün ilanları okuyordu: Bitlis 57 yerine 49.903 belge, 80 yerine 380 ms (8 Ara 2026 ölçümü).
+ * Fiyat sıralı marka süzgecinde ipucusuz plan çoğu kez 60-110 ms ama ara ara 1,8 sn sürüyor (fiyat indeksi markanın az olduğu
+ * uçtan başlayınca: Fiat pahalıdan ucuza 12.713 belge); ipucuyla her seferinde 140-220 ms, okunan belge en çok eşleşme kadar.
+ */
+function wantsModelHint(filters: CarFilters, total: number): boolean {
+  if (!filters.brand) return false;
+  if (total <= NARROW_TOTAL) return true;
+  return (filters.sort === "price_asc" || filters.sort === "price_desc") && total <= PRICE_NARROW_TOTAL;
+}
+
 function withNarrowHint<Q extends { hint: (hint: object) => unknown }>(query: Q, narrow: boolean): Q {
   if (narrow) query.hint(MODEL_INDEX);
   return query;
+}
+
+/**
+ * Filtreye uyan ilan sayısı. Marka süzgecinde sayım da marka indeksine yönlendirilir: Mongo'nun kendi planı bazı markalarda
+ * bütün ilanları tarıyordu (Skywell 36 ilan için her seferinde 4,6 sn); ipucuyla 120-160 ms. Büyük markalarda süre aynı kalıyor,
+ * marka+model ve marka+yakıt+vites sayımında 230-470 ms'den 130-160 ms'ye iniyor (8 Ara 2026 ölçümü).
+ */
+function countMatching(query: FilterQuery<unknown>, filters: CarFilters) {
+  const count = Car.countDocuments(query);
+  if (filters.brand) count.hint(MODEL_INDEX);
+  return count;
 }
 
 /** Önek eşleşmesinde joker karakterler ("*", "?") kullanıcı yazdıysa etkisizleştirilir. */
@@ -236,7 +262,7 @@ export function buildCarSort(sort?: CarFilters["sort"]): Record<string, SortOrde
 /** Filtreye uyan toplam ilan sayısı (Keşfet başlığı için; kısa süre önbellekte). */
 export async function countCars(filters: CarFilters): Promise<number> {
   const query = buildCarQuery(filters);
-  return cached(`count:${JSON.stringify(query)}`, CACHE_TTL.short, () => Car.countDocuments(query));
+  return cached(`count:${JSON.stringify(query)}`, CACHE_TTL.short, () => countMatching(query, filters));
 }
 
 export async function findCarsPage(input: CarFilters): Promise<CarsPage> {
@@ -308,8 +334,8 @@ async function findCarsPageUncached(
     const headQuery: FilterQuery<unknown> = { $and: [query, { [field]: headCondition }] };
     const sort = { [field]: direction };
     // Toplam sayı tohumdan bağımsız: aynı filtre için kısa süre önbellekte (her sayfada 27 bin kaydı saymasın).
-    const countPromise = cached(`count:${JSON.stringify(query)}`, CACHE_TTL.short, () => Car.countDocuments(query));
-    const tailCountPromise = page > 1 ? Car.countDocuments(tailQuery) : Promise.resolve(0);
+    const countPromise = cached(`count:${JSON.stringify(query)}`, CACHE_TTL.short, () => countMatching(query, filters));
+    const tailCountPromise = page > 1 ? countMatching(tailQuery, filters) : Promise.resolve(0);
     const [total, tailCount] = await Promise.all([countPromise, tailCountPromise]);
     const offset = skip;
 
@@ -318,20 +344,20 @@ async function findCarsPageUncached(
       const tailSkip = page === 1 ? 0 : offset;
       const tailDocs = await withNarrowHint(
         Car.find(tailQuery).sort(sort).skip(tailSkip).limit(limit).slice("images", LIST_IMAGE_LIMIT),
-        total <= NARROW_TOTAL
+        wantsModelHint(filters, total)
       ).lean();
       docs = tailDocs as unknown[];
       if (docs.length < limit) {
         const headDocs = await withNarrowHint(
           Car.find(headQuery).sort(sort).limit(limit - docs.length).slice("images", LIST_IMAGE_LIMIT),
-          total <= NARROW_TOTAL
+          wantsModelHint(filters, total)
         ).lean();
         docs.push(...(headDocs as unknown[]));
       }
     } else {
       docs = (await withNarrowHint(
         Car.find(headQuery).sort(sort).skip(offset - tailCount).limit(limit).slice("images", LIST_IMAGE_LIMIT),
-        total <= NARROW_TOTAL
+        wantsModelHint(filters, total)
       ).lean()) as unknown[];
     }
     return { docs: docs as unknown[], total, page, limit };
@@ -429,10 +455,10 @@ async function findCarsPageUncached(
   }
 
   // Önce sayılır: seyrek sonuçta sıralama indeksine değil marka/model indeksine ipucu verilsin (bkz. withNarrowHint).
-  const total = await Car.countDocuments(query);
+  const total = await countMatching(query, filters);
   const docs = await withNarrowHint(
     Car.find(query).sort(buildCarSort(filters.sort)).skip(skip).limit(limit).slice("images", LIST_IMAGE_LIMIT),
-    total <= NARROW_TOTAL
+    wantsModelHint(filters, total)
   ).lean();
   if (total === 0 && filters.q?.trim()) {
     // Atlas Search yokken (yerel/test ortamı) de aynı yazım düzeltmesi çalışsın.
@@ -502,7 +528,7 @@ async function correctedPage(filters: CarFilters, skip: number, limit: number, s
       const [docs, total] = await Promise.all([
         // Sıralama tarihe göre kalır; ipucu olmadan Mongo tarih indeksini seçip seyrek eşleşmede tüm ilanları tarıyordu (3,8 sn).
         Car.find(query).sort(buildCarSort(filters.sort)).skip(skip).limit(limit).slice("images", LIST_IMAGE_LIMIT).hint(MODEL_INDEX).lean(),
-        Car.countDocuments(query),
+        Car.countDocuments(query).hint(MODEL_INDEX),
       ]);
       return { docs: docs as unknown[], total };
     };

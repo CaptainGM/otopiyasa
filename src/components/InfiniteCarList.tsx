@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CarListItem } from "@/types";
 import { CarCard } from "@/components/CarCard";
+import { CarCardSkeleton } from "@/components/CarCardSkeleton";
 import { feedBucket, isValidFeedSlot, randomFeedSlot, shuffleInPlace } from "@/lib/car-mix";
 import { feedPageQuery, feedSliceQuery } from "@/lib/feed-url";
 
@@ -25,20 +26,6 @@ function rememberSlot(slot: number) {
   }
 }
 
-/** İlk yükleme sırasında kartların yerini tutar: boş ekran yerine sayfanın dolduğunu gösterir. */
-function CarCardSkeleton() {
-  return (
-    <div className="card overflow-hidden" aria-hidden>
-      <div className="aspect-[16/10] animate-pulse bg-white/5" />
-      <div className="space-y-3 p-4">
-        <div className="h-3 w-1/3 animate-pulse rounded bg-white/10" />
-        <div className="h-4 w-2/3 animate-pulse rounded bg-white/10" />
-        <div className="h-3 w-full animate-pulse rounded bg-white/5" />
-        <div className="h-6 w-1/2 animate-pulse rounded bg-white/10" />
-      </div>
-    </div>
-  );
-}
 
 /**
  * İlan listesi + sonsuz kaydırma.

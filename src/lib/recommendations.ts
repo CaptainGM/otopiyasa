@@ -8,6 +8,7 @@ import { toScaleCar } from "@/lib/price-scale-data";
 import { Car as CarType } from "@/types";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { BRAND_MODEL_INDEX } from "@/lib/query-hints";
+import { cached, CACHE_TTL } from "@/lib/cache";
 
 
 async function toSerializedCars(docs: unknown[]): Promise<CarType[]> {
@@ -150,6 +151,39 @@ export async function getSimilarCarIds(carId: string, subject: SimilarSubject, s
   const rest = pool.filter((doc) => !isExact(doc));
   const near = { year: subject.year, mileage: subject.mileage };
   return [...rankSimilar(exact, near, SIMILAR_POOL_LIMIT), ...rankSimilar(rest, near, SIMILAR_POOL_LIMIT)].map((doc) => String(doc._id));
+}
+
+/**
+ * Benzer ilanların sıralı kimlikleri, tek önbellek anahtarıyla: ilan sayfası (değerleme raporunun emsalleri) ile kartları veren
+ * /api/cars/[id]/similar aynı kaydı okur. Kartlar sayfadan ayrı yüklendiği için ayrı anahtar sıralamayı iki kez yaptırırdı.
+ */
+export function getSimilarIdsCached(carId: string, subject: SimilarSubject, subjectDoc?: ScaleSource): Promise<string[]> {
+  return cached(`similar-ids:v3:${carId}|${subject.year ?? ""}|${subject.mileage ?? ""}`, CACHE_TTL.medium, () =>
+    getSimilarCarIds(carId, subject, subjectDoc)
+  );
+}
+
+/** Değerleme raporunun emsal satırı: raporun okuduğu alanlar. */
+export interface ComparableRow {
+  _id: string;
+  title: string;
+  brand: string;
+  model: string;
+  year: number;
+  mileage: number;
+  price: number;
+  city?: string;
+  listingUrl?: string;
+}
+
+/** Emsal satırlarını verilen sırayla okur; tam kayıt (açıklama, fotoğraflar, fiyat geçmişi) okunmaz. */
+export async function loadComparables(ids: string[]): Promise<ComparableRow[]> {
+  if (ids.length === 0) return [];
+  const docs = await Car.find({ ...PUBLIC_LISTING_FILTER, _id: { $in: ids } })
+    .select("_id title brand model year mileage price city listingUrl")
+    .lean<Array<Omit<ComparableRow, "_id" | "title" | "mileage"> & { _id: unknown; title?: string; mileage?: number }>>();
+  const byId = new Map(docs.map((doc) => [String(doc._id), { ...doc, _id: String(doc._id), title: doc.title ?? "", mileage: doc.mileage ?? 0 }]));
+  return ids.map((id) => byId.get(id)).filter((row): row is ComparableRow => Boolean(row));
 }
 
 /** Verilen sıradaki ilanları kart için okur (arada yayından kalkan atlanır). */

@@ -17,10 +17,8 @@ import { CompareButton } from "@/components/CompareButton";
 import { CarPriceHistoryChart } from "@/components/CarPriceHistoryChart";
 import { PriceHistogram } from "@/components/PriceHistogram";
 import { PricePredictionBadge } from "@/components/PricePredictionBadge";
-import { getSimilarCarIds, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
-import { CarCard } from "@/components/CarCard";
-import { SimilarListingsMore } from "@/components/SimilarListingsMore";
-import { serializeCarListItem } from "@/lib/serialize-car-list-item";
+import { getSimilarIdsCached, loadComparables, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
+import { SimilarListings } from "@/components/SimilarListings";
 import { SourceBadge } from "@/components/SourceBadge";
 import { Icon } from "@/components/Icon";
 import { MarketGauge } from "@/components/MarketGauge";
@@ -106,14 +104,15 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
     loadPriceScale(carDoc._id.toString(), carDoc),
     // Üye ilanına özel: ilanı veren kişinin adı. Derlenen (arabam/otomerkezi) ilanlarda karşılığı yok, sorgu çalıştırılmaz.
     carDoc.sourceSite === "user" && carDoc.ownerId ? User.findById(carDoc.ownerId).select("name").lean<{ name?: string }>() : Promise.resolve(null),
-    // Benzer ilanlar: ilk sayfa HTML'de, devamı "Daha fazlasını gör" ile /api/cars/[id]/similar'dan (aynı sıralama).
-    cached(`similar:v2:${carDoc._id.toString()}|${brand}|${model}|${year}|${carDoc.mileage}`, CACHE_TTL.medium, async () => {
-      const ids = await getSimilarCarIds(
+    // Benzer ilanlar: burada yalnız sayı ve değerleme raporunun 12 emsali (rapor alanlarıyla). Kartlar bölüm ekrana yaklaşınca
+    // istemcide /api/cars/[id]/similar'dan gelir; sıralı liste ikisinde de aynı önbellek kaydı (getSimilarIdsCached).
+    cached(`similar:v3:${carDoc._id.toString()}|${brand}|${model}|${year}|${carDoc.mileage}`, CACHE_TTL.medium, async () => {
+      const ids = await getSimilarIdsCached(
         carDoc._id.toString(),
         { brand, model, year: carDoc.year, mileage: carDoc.mileage, vehicleClass: carDoc.vehicleClass },
         carDoc
       );
-      return { total: ids.length, cars: await loadCarsInOrder(ids.slice(0, SIMILAR_PAGE_SIZE)) };
+      return { total: ids.length, comparables: await loadComparables(ids.slice(0, 12)) };
     }),
     // Değerleme raporundaki donanım matrisi: karşılaştırma ekranıyla aynı hesap (aynı paketteki ilanların payı dahil). Gecikirse
     // rapor yalnızca metin ve kurallarla kendisi hesaplar.
@@ -136,7 +135,6 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
       new Promise<null>((r) => setTimeout(() => r(null), DETAIL_SOFT_TIMEOUT_MS)),
     ]),
   ]);
-  const similarCars = similar.cars;
 
   const market = marketMap.get(segmentKey(brand, model, year, carDoc.vehicleClass));
   // Ortalama yalnızca dar bir kademeden (aynı yıl, km, hasar ya da donanım) gösterilir; aile genelinden gösterilmez.
@@ -630,17 +628,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
               priceRange={fairRange}
               checklist={checklist}
               equipmentCategories={equipment}
-              comparables={similarCars.slice(0, 12).map((c) => ({
-                _id: c._id,
-                title: c.title,
-                brand: c.brand,
-                model: c.model,
-                year: c.year,
-                mileage: c.mileage,
-                price: c.price,
-                city: c.city,
-                listingUrl: c.listingUrl,
-              }))}
+              comparables={similar.comparables}
             />
           </div>
 
@@ -695,7 +683,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
 
 
 
-      {similarCars.length > 0 && (
+      {similar.total > 0 && (
         <div className="space-y-4">
           {/* Paket adı ilanın başlığındaki serbest metin: yapısal veri değil, eşleşmede kullanılmaz. Not başlığın hemen yanında;
               dokununca sayfa akışında açılır (sağ kenarda kalıp taşmaz). Yerel açılır bölüm: sunucu bileşeninde de çalışır. */}
@@ -715,12 +703,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
               </p>
             </details>
           </div>
-          <div className="listing-grid">
-            {similarCars.map((similarCar) => (
-              <CarCard key={similarCar._id} car={serializeCarListItem(similarCar)} />
-            ))}
-            <SimilarListingsMore carId={car._id} shownIds={similarCars.map((c) => c._id)} total={similar.total} pageSize={SIMILAR_PAGE_SIZE} />
-          </div>
+          <SimilarListings carId={car._id} total={similar.total} pageSize={SIMILAR_PAGE_SIZE} />
         </div>
       )}
     </div>

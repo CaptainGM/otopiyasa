@@ -37,6 +37,9 @@ export function MobileBottomNav() {
             <li key={tab.label} className="min-w-0 flex-1">
               <NavLink
                 href={tab.href}
+                // Giriş yapmamış ziyaretçide Favoriler giriş sayfasına yönlenir: ön yükleme her sayfa açılışında 307 + giriş
+                // sayfası çizimi zinciri başlatıyordu (sunucuda boşa iş). Dokununca yine anında gider.
+                prefetch={!viewer && tab.href === "/favorites" ? false : undefined}
                 aria-current={active ? "page" : undefined}
                 className={`flex flex-col items-center gap-0.5 px-0 py-2 text-[9.5px] font-medium leading-tight tracking-tight transition ${
                   active ? "text-[var(--accent)]" : "text-[var(--muted)] hover:text-[var(--text)]"

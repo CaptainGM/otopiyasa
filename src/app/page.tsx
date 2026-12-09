@@ -208,7 +208,8 @@ export default async function HomePage({ searchParams }: HomeProps) {
                 <Link href="/analytics" className="btn btn-secondary">
                   Piyasa analizi
                 </Link>
-                <Link href="/sell" className="btn btn-ghost">
+                {/* İlan verme giriş ister: ön yükleme ziyaretçide 307 + giriş sayfası çizimi zinciri başlatıyordu. */}
+                <Link href="/sell" prefetch={false} className="btn btn-ghost">
                   Ücretsiz ilan ver
                   <Icon name="arrowRight" size={16} />
                 </Link>

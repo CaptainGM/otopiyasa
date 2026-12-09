@@ -1,7 +1,8 @@
 import { Car } from "@/models/Car";
 import { MarketStat } from "@/models/MarketStat";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
-import { cached, CACHE_TTL } from "@/lib/cache";
+import { CACHE_TTL } from "@/lib/cache";
+import { snapshotCached } from "@/lib/snapshot-cache";
 import { SEGMENT_TARGET_SAMPLE, segmentFamilies } from "@/lib/market-price";
 import type { VehicleClass } from "@/lib/vehicle-scope";
 
@@ -69,26 +70,33 @@ async function readFeaturedStat(): Promise<number> {
   return stat?.value ?? 0;
 }
 
+export const MARKET_BOARD_SNAPSHOT = "home:market-board:v2";
+
+/**
+ * Ana sayfa panosu (aktif ilan, son 24 saat, öne çıkan, kaynak, araç tipi sayıları). Beş sayım 48 bin ilan üzerinde koşuyor:
+ * canlıda soğuk 3,4 sn. VM motoru 10 dk'da bir yazar (lib/snapshot-jobs.ts), site okur.
+ */
 export function getMarketBoard(): Promise<MarketBoard> {
-  // Sayılar ucuz sorgular ve önbellekten okunan tek kayıttır; 15 dk önbellekte tutulur.
-  return cached("home:market-board", CACHE_TTL.long, async () => {
-    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const [total, addedLastDay, featured, sources, classRows] = await Promise.all([
-      Car.countDocuments(PUBLIC_LISTING_FILTER),
-      Car.countDocuments({ ...PUBLIC_LISTING_FILTER, createdAt: { $gte: dayAgo } }),
-      readFeaturedStat(),
-      Car.distinct("sourceSite", PUBLIC_LISTING_FILTER).then((list) => list.filter((s) => s && s !== "demo").length),
-      Car.aggregate<{ _id: string | null; n: number }>([
-        { $match: PUBLIC_LISTING_FILTER },
-        { $group: { _id: "$vehicleClass", n: { $sum: 1 } } },
-      ]),
-    ]);
-    const classCounts: Partial<Record<VehicleClass, number>> = {};
-    for (const row of classRows) {
-      // Sınıfı yazılmamış eski kayıtlar otomobil sayılır (bkz. car-query.ts vehicleClass filtresi).
-      const key = (row._id || "otomobil") as VehicleClass;
-      classCounts[key] = (classCounts[key] ?? 0) + row.n;
-    }
-    return { total, addedLastDay, featured, sources, classCounts };
-  });
+  return snapshotCached(MARKET_BOARD_SNAPSHOT, CACHE_TTL.long, computeMarketBoard, { maxAgeMs: 2 * 60 * 60 * 1000 });
+}
+
+export async function computeMarketBoard(): Promise<MarketBoard> {
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const [total, addedLastDay, featured, sources, classRows] = await Promise.all([
+    Car.countDocuments(PUBLIC_LISTING_FILTER),
+    Car.countDocuments({ ...PUBLIC_LISTING_FILTER, createdAt: { $gte: dayAgo } }),
+    readFeaturedStat(),
+    Car.distinct("sourceSite", PUBLIC_LISTING_FILTER).then((list) => list.filter((s) => s && s !== "demo").length),
+    Car.aggregate<{ _id: string | null; n: number }>([
+      { $match: PUBLIC_LISTING_FILTER },
+      { $group: { _id: "$vehicleClass", n: { $sum: 1 } } },
+    ]),
+  ]);
+  const classCounts: Partial<Record<VehicleClass, number>> = {};
+  for (const row of classRows) {
+    // Sınıfı yazılmamış eski kayıtlar otomobil sayılır (bkz. car-query.ts vehicleClass filtresi).
+    const key = (row._id || "otomobil") as VehicleClass;
+    classCounts[key] = (classCounts[key] ?? 0) + row.n;
+  }
+  return { total, addedLastDay, featured, sources, classCounts };
 }

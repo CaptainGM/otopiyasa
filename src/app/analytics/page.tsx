@@ -4,7 +4,7 @@ import { MarketInsightsCharts, PriceCharts } from "@/components/LazyCharts";
 import Link from "next/link";
 import type { MarketInsightData } from "@/components/MarketInsightsCharts";
 import type { BrandSummary } from "@/lib/brand-summaries";
-import { getAnalyticsData } from "@/lib/analytics-data";
+import { getAnalyticsSnapshot } from "@/lib/analytics-data";
 import { formatNumber, formatPrice, trPercent } from "@/lib/utils";
 import { StatsResponse } from "@/types";
 
@@ -61,7 +61,7 @@ async function AnalyticsContent() {
   };
 
   try {
-    const data = await getAnalyticsData();
+    const data = await getAnalyticsSnapshot();
 
     brandSummaries = data.brandSummaries;
     insightsData = data.insights;

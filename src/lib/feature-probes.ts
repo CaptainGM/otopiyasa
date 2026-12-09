@@ -264,8 +264,9 @@ export const PROBES: ProbeDefinition[] = [
     ttlMs: 15 * MINUTE,
     timeoutMs: 20_000,
     async run() {
-      const { getAnalyticsData } = await import("@/lib/analytics-data");
-      const data = (await getAnalyticsData()) as unknown as Record<string, unknown>;
+      // Kullanıcının gördüğü yol: VM'nin yazdığı kayıt (yoksa site hesaplar). Tam hesap Render'da ~10 sn işlemci yiyordu.
+      const { getAnalyticsSnapshot } = await import("@/lib/analytics-data");
+      const data = (await getAnalyticsSnapshot()) as unknown as Record<string, unknown>;
       return data && Object.keys(data).length > 0 ? { ok: true, detail: "Analiz verisi hesaplandı" } : { ok: false, detail: "Analiz verisi boş" };
     },
   },

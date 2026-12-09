@@ -2,12 +2,8 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { buildClusters, buildMapQuery, type ClusterInput } from "@/lib/map-clusters";
-import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
-import { cached, CACHE_TTL } from "@/lib/cache";
-import { isNonCarBrand, normalizeBrand } from "@/lib/normalize-brand";
-import { normalizeCity } from "@/lib/normalize-city";
 import { getDefaultMapClusters } from "@/lib/nearby";
-import { isVehicleClass } from "@/lib/vehicle-scope";
+import { getMapOptions } from "@/lib/map-options";
 
 export const dynamic = "force-dynamic";
 
@@ -24,10 +20,6 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const query = buildMapQuery(params);
     const requestedClass = params.get("vehicleClass");
-    const classFilter = isVehicleClass(requestedClass)
-      ? { vehicleClass: requestedClass === "otomobil" ? { $in: ["otomobil", null] } : requestedClass }
-      : {};
-
     const hasFilter = params.toString().length > 0;
 
     const [mapData, options] = await Promise.all([
@@ -57,26 +49,7 @@ export async function GET(request: Request) {
           })()
         : getDefaultMapClusters(),
 
-      cached(`map:options:${requestedClass || "all"}`, CACHE_TTL.long, async () => {
-        const [brands, cities, fuels] = await Promise.all([
-          Car.distinct("brand", { ...PUBLIC_LISTING_FILTER, ...classFilter }),
-          Car.distinct("city", { ...PUBLIC_LISTING_FILTER, ...classFilter }),
-          Car.distinct("features.fuelType", { ...PUBLIC_LISTING_FILTER, ...classFilter }),
-        ]);
-
-        const sortTr = (list: unknown[]) =>
-          (list as string[])
-            .filter((v) => v && v !== "Bilinmiyor" && v !== "Türkiye")
-            .sort((a, b) => a.localeCompare(b, "tr"));
-
-        return {
-          brands: [...new Set((brands as string[]).filter((brand) => !isNonCarBrand(brand)).map(normalizeBrand))]
-            .sort((a, b) => a.localeCompare(b, "tr")),
-          cities: [...new Set((cities as string[]).filter((city) => city && city !== "Türkiye").map(normalizeCity))]
-            .sort((a, b) => a.localeCompare(b, "tr")),
-          fuels: sortTr(fuels),
-        };
-      }),
+      getMapOptions(requestedClass),
     ]);
 
     return NextResponse.json(

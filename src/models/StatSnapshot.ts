@@ -9,12 +9,15 @@ export interface StatSnapshotDoc {
   name: string;
   json: string;
   computedAt: Date;
+  /** JSON metninin sha1 karması: içerik değişmediyse yeniden yazılmaz, site de yeniden indirmez (bkz. lib/snapshot-cache.ts). */
+  hash?: string;
 }
 
 const StatSnapshotSchema = new Schema<StatSnapshotDoc>({
   name: { type: String, required: true, unique: true },
   json: { type: String, required: true },
   computedAt: { type: Date, required: true },
+  hash: { type: String },
 });
 
 export const StatSnapshot =

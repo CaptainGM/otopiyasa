@@ -2,11 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import { Car } from "@/models/Car";
-import { cached, CACHE_TTL } from "@/lib/cache";
 import { getBrandModelOptions } from "@/lib/brand-models";
-import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
-import { normalizeCity } from "@/lib/normalize-city";
+import { getCityOptions } from "@/lib/city-options";
 import { listRadars } from "@/lib/radar-store";
 import { radarFiltersFromSearchParams } from "@/lib/radar-filters";
 import type { RadarDTO } from "@/lib/radar";
@@ -41,13 +38,8 @@ export default async function RadarPage({ searchParams }: { searchParams: Promis
     const [list, brandData, cityList] = await Promise.all([
       listRadars(viewer.userId),
       getBrandModelOptions(),
-      // Ana sayfa filtresiyle aynı önbellek anahtarı: aynı şehir listesi.
-      cached("home:cities:v2", CACHE_TTL.long, async () =>
-        [...new Set(((await Car.distinct("city", PUBLIC_LISTING_FILTER)) as string[])
-          .filter((c) => c && c !== "Turkiye")
-          .map(normalizeCity))]
-          .sort((a, b) => a.localeCompare(b, "tr"))
-      ),
+      // Ana sayfa filtresiyle aynı şehir listesi (aynı kayıt).
+      getCityOptions(),
     ]);
     radars = list;
     brands = brandData.brands;

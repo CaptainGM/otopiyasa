@@ -1,34 +1,42 @@
 import { Car } from "@/models/Car";
 import { cached, CACHE_TTL } from "@/lib/cache";
+import { snapshotCached } from "@/lib/snapshot-cache";
 import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
 import { buildClusters, clusterKeyFor, distanceKm, prettyDistrict, type ClusterInput, type MapCluster } from "@/lib/map-clusters";
 import { LIST_IMAGE_LIMIT } from "@/lib/serialize-car";
 
-/** Haritanın varsayılan kümeleri; harita ve "yakınımdaki ilanlar" aynı önbelleği paylaşır. */
+export const DEFAULT_CLUSTERS_SNAPSHOT = "map:default_clusters:v3";
+
+/**
+ * Haritanın varsayılan kümeleri; harita ve "yakınımdaki ilanlar" aynı önbelleği paylaşır. VM motoru hesaplayıp yazar
+ * (lib/snapshot-jobs.ts), site okur; kayıt yoksa ya da 2 saatten eskiyse kendisi hesaplar.
+ */
 export function getDefaultMapClusters() {
-  return cached("map:default_clusters:v3", CACHE_TTL.long, async () => {
-    const rows = await Car.aggregate<{
-      _id: { city?: string; address?: string };
-      count: number;
-      minPrice: number;
-    }>([
-      { $match: PUBLIC_LISTING_FILTER },
-      {
-        $group: {
-          _id: { city: "$city", address: "$address" },
-          count: { $sum: 1 },
-          minPrice: { $min: "$price" },
-        },
+  return snapshotCached(DEFAULT_CLUSTERS_SNAPSHOT, CACHE_TTL.long, computeDefaultMapClusters, { maxAgeMs: 2 * 60 * 60 * 1000 });
+}
+
+export async function computeDefaultMapClusters() {
+  const rows = await Car.aggregate<{
+    _id: { city?: string; address?: string };
+    count: number;
+    minPrice: number;
+  }>([
+    { $match: PUBLIC_LISTING_FILTER },
+    {
+      $group: {
+        _id: { city: "$city", address: "$address" },
+        count: { $sum: 1 },
+        minPrice: { $min: "$price" },
       },
-    ]);
-    const input: ClusterInput[] = rows.map((r) => ({
-      city: r._id.city || "",
-      address: r._id.address,
-      price: r.minPrice || 0,
-      count: r.count,
-    }));
-    return buildClusters(input);
-  });
+    },
+  ]);
+  const input: ClusterInput[] = rows.map((r) => ({
+    city: r._id.city || "",
+    address: r._id.address,
+    price: r.minPrice || 0,
+    count: r.count,
+  }));
+  return buildClusters(input);
 }
 
 export interface NearbyCluster {
@@ -163,7 +171,7 @@ export function pageSlice<T>(items: T[], page: number, pageSize: number): { item
 }
 
 /** Bir şehrin yayındaki ilanları sütun düzeninde: kimlik, ilçe kümesi, fiyat, eklenme zamanı, araç sınıfı. */
-interface CityPlacements {
+export interface CityPlacements {
   ids: string[];
   keyTable: string[];
   /** keyTable sırası; ilçe kümesi bulunamayan ilan için -1. */
@@ -180,48 +188,54 @@ interface CityPlacements {
  * yeniden taranıyordu; İstanbul'da (~12 bin ilan) "yakınımdaki ilanlar" 4-10 sn sürüyordu (8 Ara 2026 ölçümü).
  * 15 dk sonra bayat sayılır, 24 saat boyunca anında dönülüp arka planda yenilenir (6 saatti: gece boyu kimse bakmayınca
  * sabah ilk açılış İstanbul'da 7,6 sn sürdü, 9 Ara 2026). Sütun düzeni bellekte İstanbul için ~1,5 MB (nesne dizisinin yarısı kadar).
+ * Hesap Render'da da işlemci istiyordu (her ilan için adres → ilçe eşlemesi); büyük şehirleri artık VM motoru yazar.
  */
 function cityPlacements(city: string): Promise<CityPlacements> {
-  return cached(
-    `nearby:city:v1:${city}`,
-    CACHE_TTL.long,
-    async () => {
-      const out: CityPlacements = { ids: [], keyTable: [], keyIdx: [], price: [], created: [], classTable: [], classIdx: [] };
-      const keyPos = new Map<string, number>();
-      const classPos = new Map<string, number>();
-      const cursor = Car.find({ ...PUBLIC_LISTING_FILTER, city }, { address: 1, createdAt: 1, price: 1, vehicleClass: 1 })
-        .lean<{ _id: unknown; address?: string; price: number; createdAt?: Date; vehicleClass?: string }>()
-        .cursor({ batchSize: 1000 });
-      try {
-        for await (const car of cursor) {
-          const key = clusterKeyFor({ city, address: car.address, price: 0 })?.key;
-          let k = -1;
-          if (key) {
-            k = keyPos.get(key) ?? -1;
-            if (k < 0) {
-              k = out.keyTable.push(key) - 1;
-              keyPos.set(key, k);
-            }
-          }
-          const cls = car.vehicleClass ?? "";
-          let c = classPos.get(cls);
-          if (c === undefined) {
-            c = out.classTable.push(cls) - 1;
-            classPos.set(cls, c);
-          }
-          out.ids.push(String(car._id));
-          out.keyIdx.push(k);
-          out.price.push(car.price);
-          out.created.push(car.createdAt ? new Date(car.createdAt).getTime() : 0);
-          out.classIdx.push(c);
+  // VM motoru en çok ilanı olan şehirleri yazar (lib/snapshot-jobs.ts); diğer şehirler ilk istekte burada hesaplanıp yazılır.
+  return snapshotCached(cityPlacementsSnapshotName(city), CACHE_TTL.long, () => computeCityPlacements(city), {
+    maxAgeMs: 3 * 60 * 60 * 1000,
+    staleMs: 24 * 60 * 60 * 1000,
+  });
+}
+
+export function cityPlacementsSnapshotName(city: string): string {
+  return `nearby:city:v1:${city}`;
+}
+
+export async function computeCityPlacements(city: string): Promise<CityPlacements> {
+  const out: CityPlacements = { ids: [], keyTable: [], keyIdx: [], price: [], created: [], classTable: [], classIdx: [] };
+  const keyPos = new Map<string, number>();
+  const classPos = new Map<string, number>();
+  const cursor = Car.find({ ...PUBLIC_LISTING_FILTER, city }, { address: 1, createdAt: 1, price: 1, vehicleClass: 1 })
+    .lean<{ _id: unknown; address?: string; price: number; createdAt?: Date; vehicleClass?: string }>()
+    .cursor({ batchSize: 1000 });
+  try {
+    for await (const car of cursor) {
+      const key = clusterKeyFor({ city, address: car.address, price: 0 })?.key;
+      let k = -1;
+      if (key) {
+        k = keyPos.get(key) ?? -1;
+        if (k < 0) {
+          k = out.keyTable.push(key) - 1;
+          keyPos.set(key, k);
         }
-      } finally {
-        await cursor.close();
       }
-      return out;
-    },
-    24 * 60 * 60 * 1000
-  );
+      const cls = car.vehicleClass ?? "";
+      let c = classPos.get(cls);
+      if (c === undefined) {
+        c = out.classTable.push(cls) - 1;
+        classPos.set(cls, c);
+      }
+      out.ids.push(String(car._id));
+      out.keyIdx.push(k);
+      out.price.push(car.price);
+      out.created.push(car.createdAt ? new Date(car.createdAt).getTime() : 0);
+      out.classIdx.push(c);
+    }
+  } finally {
+    await cursor.close();
+  }
+  return out;
 }
 
 /**

@@ -288,6 +288,35 @@ async function main() {
   setTimeout(() => void runMarketSnapshot(), 5 * 60 * 1000);
   setInterval(() => void runMarketSnapshot(), 60 * 60 * 1000);
 
+  // Sitenin okuduğu ağır özetler (marka/model listesi, analiz, harita kümeleri, şehir yerleşimleri, pano, fırsat şeridi...):
+  // burada hesaplanıp kaydedilir, Render'ın 0,1 çekirdeği hesaplamaz (bkz. lib/snapshot-jobs.ts, lib/snapshot-cache.ts).
+  let snapshotsRunning = false;
+  const runSnapshots = async () => {
+    if (snapshotsRunning) return;
+    snapshotsRunning = true;
+    try {
+      const { refreshDueSnapshots } = await import("@/lib/snapshot-jobs");
+      const results = await refreshDueSnapshots();
+      if (results.length > 0) {
+        const failed = results.filter((r) => r.error);
+        const changed = results.filter((r) => r.changed);
+        const totalMs = results.reduce((sum, r) => sum + r.ms, 0);
+        const slowest = [...results].sort((a, b) => b.ms - a.ms)[0];
+        log(
+          `🧮 [ÖZET KAYITLARI] ${results.length} özet (${changed.length} değişti, ${Math.round(changed.reduce((s, r) => s + r.bytes, 0) / 1024)} KB yazıldı), ` +
+            `${Math.round(totalMs / 1000)} sn; en uzun ${slowest.name} ${Math.round(slowest.ms / 1000)} sn` +
+            (failed.length ? `; HATA: ${failed.map((r) => `${r.name}: ${r.error}`).join(" | ").slice(0, 300)}` : "")
+        );
+      }
+    } catch (err: unknown) {
+      console.warn(`[ÖZET KAYITLARI] ${(err as Error)?.message || err}`);
+    } finally {
+      snapshotsRunning = false;
+    }
+  };
+  setTimeout(() => void runSnapshots(), 60 * 1000);
+  setInterval(() => void runSnapshots(), 5 * 60 * 1000);
+
   // RADAR: kriterine uyan ilan düşünce kullanıcıya bildirim (bkz. lib/radar.ts). Dakikada bir; ilan tarama turundan bağımsız,
   // böylece başka makinenin (ya da üye ilanı onayının) yazdığı ilan da en geç bir dakikada bildirilir. Ortalama fiyat
   // alarmları saatte bir yeter.

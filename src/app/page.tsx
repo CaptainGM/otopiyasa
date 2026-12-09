@@ -10,16 +10,13 @@ import { TrendingStrip } from "@/components/TrendingStrip";
 import { NearbyListings } from "@/components/NearbyListings";
 import { RecentlyViewedStrip } from "@/components/RecentlyViewedStrip";
 import { connectDB } from "@/lib/mongodb";
-import { Car } from "@/models/Car";
-import { countCars, findCarsPage, parseCarFilters } from "@/lib/car-query";
+import { findCarsPage, parseCarFilters } from "@/lib/car-query";
 import { attachMarketToCars, isLeanCarDoc } from "@/lib/serialize-car";
 import { Car as CarType } from "@/types";
 import { getColorOptions, type ColorOption } from "@/lib/color-counts";
-import { cached, CACHE_TTL } from "@/lib/cache";
 import { getBrandModelOptions } from "@/lib/brand-models";
-import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
-import { feedBucket, feedStartSlot, isMixedSort, randomFeedSlot } from "@/lib/car-mix";
-import { normalizeCity } from "@/lib/normalize-city";
+import { feedBucket, isMixedSort, randomFeedSlot } from "@/lib/car-mix";
+import { getCityOptions } from "@/lib/city-options";
 import { serializeCarListItem } from "@/lib/serialize-car-list-item";
 import { getMarketBoard, type MarketBoard } from "@/lib/market-board";
 import { VEHICLE_CLASSES } from "@/lib/vehicle-scope";
@@ -113,13 +110,8 @@ export default async function HomePage({ searchParams }: HomeProps) {
 
     const [brandModelData, cities, colors, board, carsResult] = await Promise.all([
       getBrandModelOptions(filters.vehicleClass),
-      cached("home:cities:v2", CACHE_TTL.long, async () =>
-        [...new Set(((await Car.distinct("city", PUBLIC_LISTING_FILTER)) as string[])
-          .filter((c) => c && c !== "Turkiye")
-          .map(normalizeCity))]
-          .sort((a, b) => a.localeCompare(b, "tr"))
-      ),
-      cached("home:colors:v2", CACHE_TTL.long, () => getColorOptions()),
+      getCityOptions(),
+      getColorOptions(),
       getMarketBoard().catch(() => null),
       isFeed
         ? findCarsPage({ ...filters, page: 1, slot: feedStart!.slot, bucket: feedStart!.bucket, limit: pageSize })

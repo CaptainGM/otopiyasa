@@ -15,6 +15,21 @@ import { mergeCategoryStats, normalizeBodyType, normalizeTransmission, normalize
  */
 const MIN_TRUSTED_COVERAGE = 0.25;
 
+/** Kayıt adı ve bellek önbelleği anahtarı (mobil uç ile web sayfası aynı kaydı okur). */
+export const ANALYTICS_SNAPSHOT = "api:analytics-overview:v1";
+
+/**
+ * Analiz özeti VM motorunda hesaplanır (lib/snapshot-jobs.ts); Render'da 0,1 çekirdekte ~10 sn sürüyordu. Site kaydı okur:
+ * bellekte 1 saat taze, 24 saat bayat; kayıt yoksa ya da 6 saatten eskiyse kendisi hesaplar.
+ */
+export async function getAnalyticsSnapshot(): Promise<Awaited<ReturnType<typeof getAnalyticsData>>> {
+  const { snapshotCached } = await import("@/lib/snapshot-cache");
+  return snapshotCached(ANALYTICS_SNAPSHOT, 60 * 60 * 1000, getAnalyticsData, {
+    maxAgeMs: 6 * 60 * 60 * 1000,
+    staleMs: 24 * 60 * 60 * 1000,
+  });
+}
+
 export const getAnalyticsData = async () => {
     await connectDB();
     // 1. Marka özetleri: TÜM aktif ilanlardan (aynı fiyat süzgeciyle). Eskiden yalnızca en yeni 1.200 ilandan

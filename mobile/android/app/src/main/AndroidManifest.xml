@@ -58,6 +58,28 @@
                     android:scheme="https"
                     android:host="otopiyasa.app"
                     android:pathPrefix="/mobil-giris"/>
+                <!-- E-postadaki doğrulama ve şifre sıfırlama bağlantıları (bkz. email_link_screens.dart). -->
+                <data
+                    android:scheme="https"
+                    android:host="otopiyasa.app"
+                    android:path="/verify-email"/>
+                <data
+                    android:scheme="https"
+                    android:host="otopiyasa.app"
+                    android:path="/reset-password"/>
+                <!-- Teklif e-postası/bildirimi (/offers/<id>) ve radar e-postasındaki "tümünü gör" (/radar?r=<id>). -->
+                <data
+                    android:scheme="https"
+                    android:host="otopiyasa.app"
+                    android:path="/offers"/>
+                <data
+                    android:scheme="https"
+                    android:host="otopiyasa.app"
+                    android:pathPrefix="/offers/"/>
+                <data
+                    android:scheme="https"
+                    android:host="otopiyasa.app"
+                    android:path="/radar"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

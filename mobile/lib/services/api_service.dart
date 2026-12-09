@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -179,8 +180,25 @@ class ApiService {
     if (_authToken != null) 'Cookie': '$_tokenKey=$_authToken',
   };
 
+  final Completer<void> _sessionRestored = Completer<void>();
+
+  /// Açılıştaki oturum geri yüklemesi bitince tamamlanır. Uygulama bir bağlantıyla (teklif, radar, e-posta doğrulama)
+  /// soğuk açıldığında ilk ekran oturum geri gelmeden kurulur; oturum isteyen ekranlar ve oturumu değiştiren akışlar bunu
+  /// bekler (yoksa giriş yapmış kullanıcıya "giriş yap" çıkıyor ya da geç biten geri yükleme yeni oturumu eziyordu).
+  /// Sunucu yanıt vermezse en çok [limit] kadar beklenir.
+  Future<void> sessionReady({Duration limit = const Duration(seconds: 8)}) =>
+      _sessionRestored.future.timeout(limit, onTimeout: () {});
+
   /// Uygulama açılışında kayıtlı token'ı geri yükler ve geçerliliğini doğrular.
   Future<void> restoreSession() async {
+    try {
+      await _restoreSession();
+    } finally {
+      if (!_sessionRestored.isCompleted) _sessionRestored.complete();
+    }
+  }
+
+  Future<void> _restoreSession() async {
     // Güvenli depolamadan oku (eski SharedPreferences'tan geçiş de desteklenir)
     _authToken = await _secureStorage.read(key: _tokenKey);
     if (_authToken == null) {
@@ -560,6 +578,57 @@ class ApiService {
     if (response.statusCode != 200) {
       throw Exception(_errorOf(response, 'Şifre sıfırlanamadı'));
     }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return body['message']?.toString() ?? 'Şifren güncellendi.';
+  }
+
+  /// E-postadaki doğrulama bağlantısı uygulamada açıldığında (web'deki /verify-email sayfasının işi). Sunucu hesabı etkinleştirip
+  /// oturum açar; token [auth] ile aynı şekilde saklanır. Hesap zaten doğrulanmışsa oturum açılmaz, [alreadyVerified] true döner.
+  Future<({bool alreadyVerified, String message})> verifyEmail({required String email, required String token}) async {
+    final response = await _http.post(
+      _uri('/api/auth/verify-email'),
+      headers: _headers,
+      body: jsonEncode({'email': email, 'token': token}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'E-posta doğrulanamadı'));
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (body['alreadyVerified'] == true) {
+      return (alreadyVerified: true, message: body['message']?.toString() ?? 'E-postan zaten doğrulanmış.');
+    }
+    final match = RegExp('$_tokenKey=([^;]+)').firstMatch(response.headers['set-cookie'] ?? '');
+    if (match != null) {
+      await _saveToken(match.group(1)!);
+      currentUser = body['user'] as Map<String, dynamic>?;
+      currentUser = await me() ?? currentUser;
+      authRevision.value++;
+    }
+    return (alreadyVerified: false, message: body['message']?.toString() ?? 'E-posta adresin doğrulandı.');
+  }
+
+  /// E-postadaki şifre sıfırlama bağlantısıyla yeni şifre (web'deki /reset-password sayfasının işi). Sunucu o hesabın bütün
+  /// oturumlarını kapatır: bu cihazda aynı hesap açıksa yerel oturum da silinir (yoksa sonraki istekler 401 alırdı).
+  Future<String> resetPasswordWithLink({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    final response = await _http.post(
+      _uri('/api/auth/reset-password'),
+      headers: _headers,
+      body: jsonEncode({
+        'email': email,
+        'token': token,
+        'password': newPassword,
+        'confirmPassword': newPassword,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'Şifre sıfırlanamadı'));
+    }
+    final signedInEmail = currentUser?['email']?.toString().toLowerCase().trim();
+    if (signedInEmail != null && signedInEmail == email.toLowerCase().trim()) await _clearSession();
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     return body['message']?.toString() ?? 'Şifren güncellendi.';
   }
@@ -1560,6 +1629,27 @@ class ApiService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_analyticsCacheKey);
+      return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const _modelBreakdownCacheKey = 'modelBreakdown.v1';
+
+  /// Değer kaybı sekmesinde son bakılan model (süzgeçsiz hali; marka/model listeleri de içinde, ~30 KB): sekme açılır
+  /// açılmaz gösterilir, tazesi arkada gelir.
+  Future<void> saveModelBreakdown(Map<String, dynamic> data) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_modelBreakdownCacheKey, jsonEncode(data));
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> cachedModelBreakdown() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_modelBreakdownCacheKey);
       return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
     } catch (_) {
       return null;

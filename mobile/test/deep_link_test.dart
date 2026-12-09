@@ -33,6 +33,66 @@ void main() {
     });
   });
 
+  group('offerIdFromDeepLink', () {
+    test('teklif bağlantısından kimliği çözer', () {
+      expect(offerIdFromDeepLink('/offers/$id'), id);
+      expect(offerIdFromDeepLink('https://otopiyasa.app/offers/$id'), id);
+      expect(offerIdFromDeepLink('https://otopiyasa.app/offers/$id/'), id);
+    });
+
+    test('kimliksiz teklif bağlantısı listeyi açar (boş metin)', () {
+      expect(offerIdFromDeepLink('https://otopiyasa.app/offers'), '');
+      expect(offerIdFromDeepLink('/offers'), '');
+    });
+
+    test('teklif olmayan ya da bozuk bağlantılarda null döner', () {
+      expect(offerIdFromDeepLink(null), isNull);
+      expect(offerIdFromDeepLink('/cars/$id'), isNull);
+      expect(offerIdFromDeepLink('/offers/kisa'), isNull);
+      expect(offerIdFromDeepLink('/offers/$id/fazla'), isNull);
+      // Teklif bağlantısı ilan sanılmaz.
+      expect(carIdFromDeepLink('/offers/$id'), isNull);
+    });
+  });
+
+  group('verifyEmailFromDeepLink / resetPasswordFromDeepLink', () {
+    const token = 'a1b2c3d4e5f6';
+
+    test('doğrulama bağlantısının e-postasını ve biletini çözer', () {
+      final link = verifyEmailFromDeepLink('https://otopiyasa.app/verify-email?email=ali%40ornek.com&token=$token');
+      expect(link?.email, 'ali@ornek.com');
+      expect(link?.token, token);
+      // Flutter'ın verdiği göreli yol da çözülür.
+      expect(verifyEmailFromDeepLink('/verify-email?email=ali%40ornek.com&token=$token')?.email, 'ali@ornek.com');
+    });
+
+    test('"+" içeren adres korunur (kodlu da çözülmüş de gelse)', () {
+      expect(verifyEmailFromDeepLink('/verify-email?email=ali%2Btest%40ornek.com&token=$token')?.email, 'ali+test@ornek.com');
+      // Android sorguyu çözülmüş verirse "+" boşluk olarak okunur; yine "+" olmalı.
+      expect(verifyEmailFromDeepLink('/verify-email?email=ali+test@ornek.com&token=$token')?.email, 'ali+test@ornek.com');
+    });
+
+    test('şifre sıfırlama bağlantısını ayrı çözer', () {
+      final link = resetPasswordFromDeepLink('https://otopiyasa.app/reset-password?email=ali%40ornek.com&token=$token');
+      expect(link?.email, 'ali@ornek.com');
+      expect(link?.token, token);
+      expect(verifyEmailFromDeepLink('/reset-password?email=ali%40ornek.com&token=$token'), isNull);
+      expect(resetPasswordFromDeepLink('/verify-email?email=ali%40ornek.com&token=$token'), isNull);
+    });
+
+    test('eksik e-posta ya da bilette null döner', () {
+      expect(verifyEmailFromDeepLink(null), isNull);
+      expect(verifyEmailFromDeepLink('/verify-email'), isNull);
+      expect(verifyEmailFromDeepLink('/verify-email?email=ali%40ornek.com'), isNull);
+      expect(verifyEmailFromDeepLink('/verify-email?token=$token'), isNull);
+      expect(verifyEmailFromDeepLink('/verify-email?email=bozuk&token=$token'), isNull);
+      expect(verifyEmailFromDeepLink('/cars/$id'), isNull);
+      // Doğrulama bağlantısı ilan ya da radar sanılmaz.
+      expect(carIdFromDeepLink('/verify-email?email=ali%40ornek.com&token=$token'), isNull);
+      expect(radarIdFromDeepLink('/verify-email?email=ali%40ornek.com&token=$token'), isNull);
+    });
+  });
+
   group('radarIdFromDeepLink', () {
     test('radar bağlantısından kimliği çözer', () {
       expect(radarIdFromDeepLink('/radar?r=$id'), id);

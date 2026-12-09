@@ -25,8 +25,11 @@ import 'package:otopiyasa/services/notification_service.dart';
 import 'package:otopiyasa/services/push_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/screens/google_login_return_screen.dart';
+import 'package:otopiyasa/screens/email_link_screens.dart';
+import 'package:otopiyasa/screens/offer_thread_screen.dart';
 import 'package:otopiyasa/utils/deep_link.dart';
 import 'package:otopiyasa/utils/google_login_link.dart';
+import 'package:otopiyasa/widgets/session_gate.dart';
 
 /// Bildirime dokunulduğunda (FCM ya da yerel yoklama) ilanı açabilmek için:
 /// servisler Navigator'a doğrudan erişemez, bu anahtar üzerinden gidilir.
@@ -41,41 +44,51 @@ final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 final Map<String, int> _recentlyOpened = {};
 const _duplicateOpenWindowMs = 2000;
 
-/// İlan detayını açar (aynı ilan kısa süre içinde tekrar istenirse yok sayılır).
-void _openCar(String carId) {
+/// Bir web bağlantısının uygulamada açacağı ekran (App Link, bildirim dokunuşu): `/cars/<id>` → ilan, `/offers[/<id>]` →
+/// teklifler / teklif sohbeti, `/radar[?r=<id>]` → radar, `/verify-email` → e-posta doğrulama, `/reset-password` → şifre
+/// sıfırlama. Tanınmayan bağlantıda null. Eski yerel bildirimlerin yükü yalnızca ilan kimliğiydi; carIdFromDeepLink onu da çözer.
+/// Teklif ve radar ekranları oturum ister: bağlantıyla soğuk açılışta oturum geri yüklenene kadar SessionGate bekletir.
+Widget? _screenForLink(String? link) {
+  final carId = carIdFromDeepLink(link);
+  if (carId != null) return DetailScreen(carId: carId);
+  final offerId = offerIdFromDeepLink(link);
+  if (offerId != null) {
+    return SessionGate(
+      title: 'Teklifler',
+      builder: (_) => offerId.isEmpty ? const OffersScreen() : OfferThreadScreen(offerId: offerId),
+    );
+  }
+  final radarId = radarIdFromDeepLink(link);
+  if (radarId != null) {
+    // Radar ekranı girişsiz durumu kendisi gösterir; yalnızca oturumun geri gelmesi beklenir.
+    return SessionGate(title: 'Radar', requireLogin: false, builder: (_) => RadarScreen(focusId: radarId));
+  }
+  final verify = verifyEmailFromDeepLink(link);
+  if (verify != null) return VerifyEmailLinkScreen(link: verify);
+  final reset = resetPasswordFromDeepLink(link);
+  if (reset != null) return ResetPasswordLinkScreen(link: reset);
+  return null;
+}
+
+/// Bildirimin bağlantısını açar (aynı bağlantı kısa süre içinde tekrar gelirse yok sayılır). Eskiden yalnızca ilan ve radar
+/// açılıyordu: "yeni teklif" bildirimine dokununca uygulama açılıyor ama teklife gitmiyordu.
+void _openLink(String link) {
   final navigator = _navigatorKey.currentState;
   if (navigator == null) return;
+  final screen = _screenForLink(link);
+  if (screen == null) return;
+  // Aynı ilan "/cars/<id>" ya da yalnız kimlik olarak gelebilir: ilanlarda anahtar kimliktir.
+  final key = carIdFromDeepLink(link) ?? link.trim();
   final now = DateTime.now().millisecondsSinceEpoch;
-  final last = _recentlyOpened[carId];
+  final last = _recentlyOpened[key];
   if (last != null && now - last < _duplicateOpenWindowMs) return;
-  _recentlyOpened[carId] = now;
-  // Sözlük sınırsız büyümesin: yalnızca son 32 ilan izlenir.
+  _recentlyOpened[key] = now;
+  // Sözlük sınırsız büyümesin: yalnızca son 32 bağlantı izlenir.
   if (_recentlyOpened.length > 32) {
     final oldest = _recentlyOpened.entries.reduce((a, b) => a.value <= b.value ? a : b);
     _recentlyOpened.remove(oldest.key);
   }
-  navigator.push(MaterialPageRoute(builder: (_) => DetailScreen(carId: carId)));
-}
-
-/// Bildirimin bağlantısını açar: `/cars/<id>` → ilan, `/radar?r=<id>` → o radarın eşleşmeleri.
-/// Eski yerel bildirimlerin yükü yalnızca ilan kimliğiydi; carIdFromDeepLink onu da çözer.
-void _openLink(String link) {
-  final carId = carIdFromDeepLink(link);
-  if (carId != null) {
-    _openCar(carId);
-    return;
-  }
-  final radarId = radarIdFromDeepLink(link);
-  if (radarId != null) {
-    final navigator = _navigatorKey.currentState;
-    if (navigator == null) return;
-    final key = 'radar:$radarId';
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final last = _recentlyOpened[key];
-    if (last != null && now - last < _duplicateOpenWindowMs) return;
-    _recentlyOpened[key] = now;
-    navigator.push(MaterialPageRoute(builder: (_) => RadarScreen(focusId: radarId)));
-  }
+  navigator.push(MaterialPageRoute(builder: (_) => screen));
 }
 
 Future<void> main() async {
@@ -148,7 +161,7 @@ class OtoPiyasaApp extends StatelessWidget {
         darkTheme: AppTheme.dark,
         themeMode: mode,
         home: const MainShell(),
-                onGenerateRoute: (settings) {
+        onGenerateRoute: (settings) {
           // Google ile girişin dönüşü (https://otopiyasa.app/mobil-giris?code=...): bilet oturuma çevrilir.
           final googleLink = parseGoogleLoginLink(settings.name);
           if (googleLink != null) {
@@ -157,32 +170,19 @@ class OtoPiyasaApp extends StatelessWidget {
               settings: settings,
             );
           }
-          // https://otopiyasa.app/cars/<id> ve otopiyasa://cars/<id> biçimlerinin ikisi de
-          // utils/deep_link.dart içinde çözülür (bildirim dokunuşu da aynı fonksiyonu kullanır).
-          final carId = carIdFromDeepLink(settings.name);
-          if (carId != null) {
-            return MaterialPageRoute(
-              builder: (_) => DetailScreen(carId: carId),
-              settings: settings,
-            );
-          }
-          final radarId = radarIdFromDeepLink(settings.name);
-          if (radarId != null) {
-            return MaterialPageRoute(
-              builder: (_) => RadarScreen(focusId: radarId),
-              settings: settings,
-            );
-          }
+          // İlan, teklif, radar ve e-posta bağlantıları (https://otopiyasa.app/... ve otopiyasa://cars/<id>); bildirim
+          // dokunuşu da aynı eşlemeyi kullanır. "/offers" ve "/radar" bu yüzden aşağıdaki sabit rota tablosunda değil:
+          // bağlantıyla soğuk açılışta oturum beklenmeden kurulup "giriş yap"/hata gösteriyorlardı.
+          final screen = _screenForLink(settings.name);
+          if (screen != null) return MaterialPageRoute(builder: (_) => screen, settings: settings);
           return null;
         },
         routes: {
           '/login': (_) => const LoginScreen(),
           '/favorites': (_) => const FavoritesScreen(),
-          '/offers': (_) => const OffersScreen(),
           '/listings': (_) => const MyListingsScreen(),
           '/sell': (_) => const SellScreen(),
           '/notifications': (_) => const NotificationsScreen(),
-          '/radar': (_) => const RadarScreen(),
           '/profile': (_) => const ProfileScreen(),
           '/predict': (_) => const PredictScreen(),
           '/assistant': (_) => const AssistantScreen(),

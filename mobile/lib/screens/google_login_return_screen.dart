@@ -30,6 +30,8 @@ class _GoogleLoginReturnScreenState extends State<GoogleLoginReturnScreen> {
       return;
     }
     try {
+      // Soğuk açılışta geç biten oturum geri yüklemesi yeni oturumu ezmesin (bkz. ApiService.sessionReady).
+      await ApiService().sessionReady();
       await ApiService().exchangeGoogleTicket(code);
       NotificationService.instance.startPolling();
       if (!mounted) return;

@@ -83,6 +83,8 @@ class _DetailScreenState extends State<DetailScreen> {
     }
     _load();
     if (_api.isLoggedIn) _loadFavoriteState();
+    // İlan bağlantısıyla soğuk açılışta oturum bu ekrandan sonra geri gelir: o an kalp (favori) durumu yüklenir.
+    _api.authRevision.addListener(_onAuthChanged);
     // Görüntülenme + bekçi önceliği (kaynakta son kontrolü eski ilan sıranın başına alınır).
     _api.reportView(widget.carId);
     _api.fetchFuelCost(widget.carId).then((cost) {
@@ -140,6 +142,16 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   /// Favori kimliği, listeler ve bu ilanın not/bildirim ayarı.
+  void _onAuthChanged() {
+    if (mounted && _api.isLoggedIn) _loadFavoriteState();
+  }
+
+  @override
+  void dispose() {
+    _api.authRevision.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
   Future<void> _loadFavoriteState() async {
     try {
       final state = await _api.fetchFavoriteState();

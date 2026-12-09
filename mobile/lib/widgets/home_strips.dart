@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:otopiyasa/models/car.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
 import 'package:otopiyasa/services/api_service.dart';
@@ -13,6 +13,47 @@ import 'package:otopiyasa/utils/tr_text.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
 
 final _money = NumberFormat.currency(locale: 'tr_TR', symbol: '₺', decimalDigits: 0);
+
+/// Şerit kartının iç genişliği (168 kart − 2×10 iç boşluk).
+const _miniTextWidth = 148.0;
+
+/// İki satırlık başlıkta denenen yazı boyutları (özgün boyuta oran). Büyük yazı tipi ayarında (1,3×) "Volkswagen Tayron 1.5 e-TSI
+/// R Line" %90'da iki satıra sığmıyor, "…" ile kesiliyordu; sığana kadar küçülür.
+const _miniTwoLineScales = [0.9, 0.84, 0.78, 0.72];
+
+/// Marka model başlığı "…" ile kesilmez ("Ford Tourneo Cust…" oluyordu): önce tek satıra sığacak kadar küçülür (en çok
+/// %80'e), yine sığmazsa iki satıra sarar (gerekirse biraz daha küçülerek). Şerit yüksekliği iki satıra göre ayrıldı (bkz. _stripShell).
+Widget _miniTitle(BuildContext context, String text, TextStyle style) {
+  final base = DefaultTextStyle.of(context).style.merge(style);
+  final scaler = MediaQuery.textScalerOf(context);
+  final painter = TextPainter(text: TextSpan(text: text, style: base), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)
+    ..layout();
+  final width = painter.width;
+  if (width <= _miniTextWidth) {
+    painter.dispose();
+    return Text(text, maxLines: 1, softWrap: false, style: style);
+  }
+  final size = style.fontSize ?? 14;
+  final scale = _miniTextWidth / width * 0.97;
+  if (scale >= 0.8) {
+    painter.dispose();
+    return Text(text, maxLines: 1, softWrap: false, style: style.copyWith(fontSize: size * scale));
+  }
+  var twoLine = style.copyWith(fontSize: size * _miniTwoLineScales.last, height: 1.15);
+  painter.maxLines = 2;
+  for (final factor in _miniTwoLineScales) {
+    final candidate = style.copyWith(fontSize: size * factor, height: 1.15);
+    painter
+      ..text = TextSpan(text: text, style: base.merge(candidate))
+      ..layout(maxWidth: _miniTextWidth);
+    if (!painter.didExceedMaxLines) {
+      twoLine = candidate;
+      break;
+    }
+  }
+  painter.dispose();
+  return Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: twoLine);
+}
 
 /// Şerit kartı — web'deki MiniCarCard ile aynı düzen: fotoğraf + etiket, yıl / şehir, marka model, fiyat.
 Widget _miniCard(BuildContext context, CarListing car, {String? badge, bool cheap = false}) {
@@ -59,27 +100,27 @@ Widget _miniCard(BuildContext context, CarListing car, {String? badge, bool chea
                 ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  trUpper('${car.year}  /  ${car.city}'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.eyebrow(context, size: 9),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  carHeadline(title: car.title, brand: car.brand, model: car.model),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.display(size: 13.5),
-                ),
-                const SizedBox(height: 4),
-                Text(_money.format(car.price), style: AppText.num(size: 15, weight: FontWeight.w600, color: onSurface)),
-              ],
+          // Fiyat kartın altına yaslanır (ana listedeki kart gibi): başlığı tek satır olan kartla iki satır olanın fiyatı aynı
+          // hizada durur, tek satırlı kartta boşluk fiyatın altında kalmaz.
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    trUpper('${car.year}  /  ${car.city}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.eyebrow(context, size: 9),
+                  ),
+                  const SizedBox(height: 3),
+                  _miniTitle(context, carHeadline(title: car.title, brand: car.brand, model: car.model), AppText.display(size: 13.5)),
+                  const SizedBox(height: 4),
+                  const Spacer(),
+                  Text(_money.format(car.price), style: AppText.num(size: 15, weight: FontWeight.w600, color: onSurface)),
+                ],
+              ),
             ),
           ),
         ],
@@ -116,8 +157,9 @@ Widget _stripShell(
       ),
       const SizedBox(height: 10),
       SizedBox(
-        // Kart yüksekliği yazı tipi ölçeğine göre değişir; sabit yükseklik bazı cihazlarda taşıyordu.
-        height: 190,
+        // Başlık iki satıra sarabildiği için 190'dan 202'ye çıktı (bkz. _miniTitle). Yazı bölümü (~72 dp) büyük yazı tipi
+        // ayarında büyür; fotoğraf (105 dp) ve boşluklar sabit kalır.
+        height: 202 + (MediaQuery.textScalerOf(context).scale(14) / 14 - 1).clamp(0.0, 1.5) * 72,
         child: ListView(scrollDirection: Axis.horizontal, children: children),
       ),
       const SizedBox(height: 22),

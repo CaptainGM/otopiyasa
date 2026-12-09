@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -75,34 +77,48 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
     _init();
   }
 
+  /// Açılış: son görülen analiz (yerel kopya) anında çizilir, tazesi arkada gelir. Model yanıtı marka/model listelerini de
+  /// taşıdığı için tek istek yeter (eskiden önce liste sonra model sırayla bekleniyordu; sekme 3-5 sn boş kalıyordu).
   Future<void> _init() async {
-    try {
-      final data = await _api.fetchModelBreakdown();
-      final brands = (data['brands'] as List<dynamic>? ?? []).map((e) => e.toString()).toList();
-      // Aile listesi: "Tiggo 7 Pro Excellent" ve "Tiggo 7 Pro Luxury" tek "Tiggo 7 Pro" seçeneği; eski sunucuda ham liste.
-      final raw = (data['brandFamilies'] ?? data['brandModels']) as Map<String, dynamic>? ?? {};
-      final brandModels = raw.map((k, v) => MapEntry(k, (v as List<dynamic>).map((e) => e.toString()).toList()));
-      if (!mounted) return;
-      final brand = brands.contains('Renault') ? 'Renault' : (brands.isNotEmpty ? brands.first : '');
-      final models = brandModels[brand] ?? const [];
+    final cached = await _api.cachedModelBreakdown();
+    if (!mounted) return;
+    if (cached != null && _data == null) {
+      final brand = cached['brand']?.toString() ?? '';
+      final model = cached['model']?.toString() ?? '';
       setState(() {
-        _brands = brands;
-        _brandModels = brandModels;
-        _brand = brand;
-        _model = models.contains('Megane') ? 'Megane' : (models.isNotEmpty ? models.first : '');
+        _applyLists(cached);
+        if (brand.isNotEmpty && model.isNotEmpty) {
+          _brand = brand;
+          _model = model;
+          _data = cached;
+          _activeYear = _busiestYear(cached);
+        }
       });
-      await _load();
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
-          _loading = false;
-        });
-      }
+    }
+    if (_brand.isEmpty || _model.isEmpty) {
+      _brand = 'Renault';
+      _model = 'Megane';
+    }
+    await _load(initial: true);
+  }
+
+  void _applyLists(Map<String, dynamic> data) {
+    final brands = (data['brands'] as List<dynamic>?)?.map((e) => e.toString()).toList();
+    // Aile listesi: "Tiggo 7 Pro Excellent" ve "Tiggo 7 Pro Luxury" tek "Tiggo 7 Pro" seçeneği; eski sunucuda ham liste.
+    final raw = (data['brandFamilies'] ?? data['brandModels']) as Map<String, dynamic>?;
+    if (brands != null && brands.isNotEmpty) _brands = brands;
+    if (raw != null && raw.isNotEmpty) {
+      _brandModels = raw.map((k, v) => MapEntry(k, (v as List<dynamic>).map((e) => e.toString()).toList()));
     }
   }
 
-  Future<void> _load() async {
+  int? _busiestYear(Map<String, dynamic> data) {
+    final yearly = (data['yearlyData'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList()
+      ..sort((a, b) => _int(b['count']).compareTo(_int(a['count'])));
+    return yearly.isEmpty ? null : _int(yearly.first['year']);
+  }
+
+  Future<void> _load({bool initial = false}) async {
     if (_brand.isEmpty || _model.isEmpty) return;
     final id = ++_requestId;
     setState(() {
@@ -113,12 +129,28 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
       final range = _kmRanges[_kmIndex];
       final data = await _api.fetchModelBreakdown(brand: _brand, model: _model, condition: _condition, kmMin: range.$2, kmMax: range.$3);
       if (!mounted || id != _requestId) return;
-      final yearly = (data['yearlyData'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList()
-        ..sort((a, b) => _int(b['count']).compareTo(_int(a['count'])));
+      _applyLists(data);
+      // Açılıştaki seçim (son bakılan ya da Renault Megane) artık listede yoksa ilk markanın ilk modeline geçilir.
+      if (initial && _brands.isNotEmpty && !(_brandModels[_brand] ?? const []).contains(_model)) {
+        final brand = _brands.contains(_brand) ? _brand : (_brands.contains('Renault') ? 'Renault' : _brands.first);
+        final models = _brandModels[brand] ?? const [];
+        final model = models.contains('Megane') ? 'Megane' : (models.isNotEmpty ? models.first : '');
+        if (model.isNotEmpty && (brand != _brand || model != _model)) {
+          setState(() {
+            _brand = brand;
+            _model = model;
+          });
+          await _load();
+          return;
+        }
+      }
       setState(() {
         _data = data;
-        _activeYear = yearly.isEmpty ? null : _int(yearly.first['year']);
+        _activeYear = _busiestYear(data);
       });
+      if (_condition.isEmpty && _kmIndex == 0 && _int(data['count']) > 0) {
+        unawaited(_api.saveModelBreakdown(data));
+      }
     } catch (e) {
       if (mounted && id == _requestId) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {

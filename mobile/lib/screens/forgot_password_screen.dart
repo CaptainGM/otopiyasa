@@ -90,7 +90,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final faint = TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12);
+    // Tema rengi: sabit beyaz açık temada görünmüyordu.
+    final c = AppColors.of(context);
+    final faint = TextStyle(color: c.muted, fontSize: 12);
     return Scaffold(
       appBar: AppBar(title: const Text('Şifremi unuttum')),
       body: ListView(
@@ -138,11 +140,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ],
           if (_info != null && _codeSent) ...[
             const SizedBox(height: 12),
-            Text(_info!, style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
+            Text(_info!, style: TextStyle(color: c.cheap, fontSize: 12)),
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+            Text(_error!, style: TextStyle(color: c.pricey)),
           ],
           const SizedBox(height: 20),
           FilledButton(

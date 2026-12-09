@@ -93,7 +93,7 @@ class _AdminHealthTabState extends State<AdminHealthTab> {
               ],
               const SizedBox(height: 8),
               Text(
-                'Denetim saatte bir sunucu motorundan, günde bir Vercel zamanlayıcısından çalışır. Aynı sorun için günde en fazla bir bildirim gelir.',
+                'Denetim saatte bir sunucu motorundan, günde bir GitHub zamanlayıcısından çalışır. Aynı sorun için günde en fazla bir bildirim gelir.',
                 style: TextStyle(fontSize: 12, color: c.faint, height: 1.4),
               ),
             ],

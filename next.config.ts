@@ -16,6 +16,11 @@ const nextConfig: NextConfig = {
     // derlenmez, bellekte de yer tutmaz. Ana uçları açılış ısıtması zaten çağırıyor (bkz. instrumentation.ts).
     // NEXT_PRELOAD_ENTRIES=1 eski davranışa döner (ölçüm için).
     preloadEntriesOnStart: process.env.NEXT_PRELOAD_ENTRIES === "1",
+    // Sayfa ve sayfa geçişi verisi (RSC) aynı adresten, yalnız istek başlığına göre farklı döner. Cloudflare Vary başlığına
+    // bakmadan saklar: korumasız hâlde "RSC: 1" başlıklı tek bir istek, ana sayfanın önbellekteki kopyasını herkese ham
+    // veri metni olarak gösterebilirdi. Açıkken başlıklara uymayan _rsc değeri gelen istek doğru adrese 307 ile yönlenir
+    // (kararlı sürümde varsayılan kapalı). Cloudflare kuralı ayrıca _rsc'li istekleri hiç saklamaz.
+    validateRSCRequestHeaders: true,
   },
   serverExternalPackages: ["playwright", "playwright-core"],
   // Geliştirme sunucusu proje klasörünün tamamını izliyordu: tarama her ilanda logs/ içine ilerleme yazdığı için
@@ -65,12 +70,16 @@ const nextConfig: NextConfig = {
         value: `public, s-maxage=${seconds}, stale-while-revalidate=${stale}`,
       },
     ];
+    // Yalnız düz sayfa isteğine eklenir. Sayfa geçişi verisi (RSC başlıklı istek) ve onun 307 yönlendirmesi de aynı
+    // adrese gelir; bu başlık onlara da yapışınca Cloudflare yönlendirmeyi ana sayfa yerine saklayabiliyordu. RSC
+    // yanıtlarının süresini Next kendisi revalidate'ten yazar; yönlendirmede başlık olmadığı için hiç saklanmaz.
+    const pageOnly = [{ type: "header" as const, key: "rsc" }];
     return [
-      { source: "/", headers: cdnPage(300, 1800) },
-      { source: "/analytics", headers: cdnPage(600, 3600) },
-      { source: "/map", headers: cdnPage(600, 3600) },
-      { source: "/predict", headers: cdnPage(3600, 86400) },
-      { source: "/compare", headers: cdnPage(3600, 86400) },
+      { source: "/", missing: pageOnly, headers: cdnPage(300, 1800) },
+      { source: "/analytics", missing: pageOnly, headers: cdnPage(600, 3600) },
+      { source: "/map", missing: pageOnly, headers: cdnPage(600, 3600) },
+      { source: "/predict", missing: pageOnly, headers: cdnPage(3600, 86400) },
+      { source: "/compare", missing: pageOnly, headers: cdnPage(3600, 86400) },
       {
         source: "/api/:path*",
         headers: [

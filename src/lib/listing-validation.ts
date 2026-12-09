@@ -2,6 +2,7 @@
 
 import { outOfScopeReason } from "@/lib/vehicle-scope";
 import { MAX_PLAUSIBLE_PRICE } from "@/lib/price-plausibility";
+import { isRealSellerNote, MIN_SELLER_NOTE_LETTERS } from "@/lib/listing-content";
 
 export interface ListingInput {
   brand?: string;
@@ -13,6 +14,8 @@ export interface ListingInput {
   city?: string;
   description?: string;
   contactPhone?: string;
+  /** Verilirse en az bir fotoğraf şartı denetlenir (yayın şartı, bkz. listing-content.ts). */
+  images?: readonly string[];
 }
 
 
@@ -95,7 +98,12 @@ export function validateListingFields(input: ListingInput): FieldCheck {
   else if (!/^[\d\s()+-]{7,20}$/.test(input.contactPhone.trim()))
     add("Telefon numarası geçerli değil.");
 
-  if ((input.description?.length ?? 0) > 5000)
+  // Yayın şartı (bkz. listing-content.ts): fotoğrafsız ya da açıklamasız ilan herkese açık listelerde gösterilmez; üye ilanı
+  // baştan bu şartla alınır ki yayınlanıp görünmez kalmasın.
+  if (input.images !== undefined && input.images.length === 0) add("En az bir fotoğraf eklenmelidir.");
+  if (!isRealSellerNote(input.description))
+    add(`Açıklama zorunludur: aracı birkaç kelimeyle anlatın (en az ${MIN_SELLER_NOTE_LETTERS} harf).`);
+  else if ((input.description?.length ?? 0) > 5000)
     add("Açıklama çok uzun (en fazla 5000 karakter).");
 
   // Kaynak ilanlarla aynı kapsam: ATV/UTV, deniz aracı, plaka ilanı yayınlanmaz (bkz. vehicle-scope.ts).

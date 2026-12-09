@@ -8,6 +8,8 @@ export const PUBLIC_LISTING_FILTER = {
   mileageSuspect: { $ne: true },
   // Segment tavanını aşan fiyatlı ilanlar da herkese açık yerlerde gösterilmez (bkz. segment-cap.ts).
   segmentSuspect: { $ne: true },
+  // Fotoğrafı ya da satıcı açıklaması olmayan ilanlar da gösterilmez (bkz. listing-content.ts).
+  contentIncomplete: { $ne: true },
 } as const;
 
 /**

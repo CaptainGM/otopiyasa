@@ -1,6 +1,7 @@
 import mongoose, { Schema, models, model } from "mongoose";
 import { isPlausibleListingPrice, isPlausibleMileage } from "@/lib/price-plausibility";
 import { addDescDamageToUpdate, buildDescDamage } from "@/lib/damage-effective";
+import { isContentIncomplete } from "@/lib/listing-content";
 
 const PricePointSchema = new Schema(
   {
@@ -53,6 +54,8 @@ const CarSchema = new Schema(
     mileageSuspect: { type: Boolean, default: false },
     // Segment tavanını aşan fiyat (bkz. segment-cap.ts): herkese açık sorgular dışarıda tutar, arşive almaz.
     segmentSuspect: { type: Boolean, default: false },
+    // Fotoğrafı ya da satıcı açıklaması yok (bkz. listing-content.ts): herkese açık sorgular dışarıda tutar, arşive almaz.
+    contentIncomplete: { type: Boolean },
     mileage: { type: Number, required: true },
     city: { type: String, required: true },
     address: { type: String, default: "" },
@@ -264,6 +267,12 @@ CarSchema.pre("save", function (next) {
   }
   if (this.isNew || this.isModified("mileage")) {
     this.mileageSuspect = !isPlausibleMileage(this.mileage, this.vehicleClass);
+  }
+  // Yayın şartı: fotoğraf ve satıcı açıklaması. Yeni kayıtta ve galeri/açıklama değişince yeniden hesaplanır; updateOne ile
+  // yazan yolları saatlik iş yakalar (bkz. listing-content-job.ts).
+  if (this.isNew || this.isModified("images") || this.isModified("imageUrl") || this.isModified("description") || this.isModified("title")) {
+    const incomplete = isContentIncomplete(this as any);
+    if (incomplete !== Boolean((this as any).contentIncomplete)) this.set("contentIncomplete", incomplete ? true : undefined);
   }
   // Açıklamadan hasar özeti (bkz. lib/damage-effective.ts): açıklamayı yazan her yol özeti de yazar. Özeti kendisi hesaplayan
   // çağıran (saveListing) aynı kayıtta descDamage'i de değiştirdiği için dokunulmaz.

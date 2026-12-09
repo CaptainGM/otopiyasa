@@ -1,11 +1,22 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  compress: true,
+  // Sıkıştırmayı Render'ın önündeki kenar yapıyor: Next'in sıkıştırıcısı yalnız gzip bilir, canlıda HTML, JSON ve RSC yanıtları
+  // yine de br ile geliyor (9 Ara ölçümü), yani kenar yanıtı açıp yeniden sıkıştırıyor. Node'da gzip 0,1 çekirdeğin payından
+  // yiyordu (zlib iş parçacığı da aynı kotadan harcar); işi tek yere, kenara bırakıyoruz.
+  compress: false,
   poweredByHeader: false,
   reactStrictMode: true,
   // Render 512 MB ücretsiz planda Next.js ISR/veri bellek önbelleğini dar tut (varsayılan 50 MB)
   cacheMaxMemorySize: 16 * 1024 * 1024,
+  experimental: {
+    // Next açılışta 152 sayfa/route girişinin hepsini (16 MB sunucu kodu) önceden yükleyip derliyordu. Render'ın 0,1 çekirdeğinde
+    // bu, bağlantı kabul edildikten sonra 16 sn'lik tek parça olay döngüsü kilidiydi (9 Ara ölçümü: süreç 29. sn'de 16,3 sn; o
+    // pencerede hiçbir iş bitmemiş). Kapalıyken her giriş ilk isteğinde yüklenir; yönetici sayfaları gibi hiç açılmayanlar hiç
+    // derlenmez, bellekte de yer tutmaz. Ana uçları açılış ısıtması zaten çağırıyor (bkz. instrumentation.ts).
+    // NEXT_PRELOAD_ENTRIES=1 eski davranışa döner (ölçüm için).
+    preloadEntriesOnStart: process.env.NEXT_PRELOAD_ENTRIES === "1",
+  },
   serverExternalPackages: ["playwright", "playwright-core"],
   // Geliştirme sunucusu proje klasörünün tamamını izliyordu: tarama her ilanda logs/ içine ilerleme yazdığı için
   // sunucu saniyede bir yeniden derleniyordu ("Compiled in 1.5s" satırları, sürekli işlemci). Kaynak kodu dışındaki

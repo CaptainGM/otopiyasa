@@ -221,6 +221,11 @@ export async function refreshesSettled(): Promise<void> {
   while (refreshDraining) await new Promise((resolve) => setTimeout(resolve, 1));
 }
 
+/** Ağır hesabı süreç ölçerine bildirir (bkz. runtime-stats.ts); ölçer yoksa (geliştirme, kenar) hiçbir şey yapmaz. */
+function noteWork(key: string, costMs: number) {
+  (globalThis as { __otopiyasa_runtime_probe?: { note?: (label: string, ms: number) => void } }).__otopiyasa_runtime_probe?.note?.(key, costMs);
+}
+
 function save(key: string, value: unknown, ttlMs: number, staleMs: number, costMs: number) {
   const bytes = estimateBytes(value);
   store.delete(key);
@@ -259,6 +264,7 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
         try {
           const fresh = await fn();
           const costMs = Date.now() - started;
+          noteWork(key, costMs);
           save(key, fresh, ttlMs, staleWindowFor(ttlMs, costMs, staleMs), costMs);
         } catch {
           hit.refreshing = false;
@@ -274,6 +280,7 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   const started = Date.now();
   const task = fn().then((value) => {
     const costMs = Date.now() - started;
+    noteWork(key, costMs);
     save(key, value, ttlMs, staleWindowFor(ttlMs, costMs, staleMs), costMs);
     return value;
   });

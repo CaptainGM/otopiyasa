@@ -247,6 +247,17 @@ async function main() {
       } catch (err: unknown) {
         console.warn(`[TEKNİK DOLDURMA] ${(err as Error)?.message || err}`);
       }
+      // Yayın şartı (fotoğraf + satıcı açıklaması): galeri ya da açıklamayı updateOne ile yazan yollar (detay tamamlayıcı,
+      // bekçi) model kancasından geçmez; bayrak burada iki yönde düzeltilir (bkz. lib/listing-content-job.ts).
+      try {
+        const { refreshContentIncompleteFlags } = await import("@/lib/listing-content-job");
+        const content = await refreshContentIncompleteFlags();
+        if (content.flagged || content.cleared) {
+          log(`🖼️ [YAYIN ŞARTI] ${content.flagged} ilan gizlendi, ${content.cleared} ilan geri açıldı (${content.candidates} aday, ${Math.round(content.ms / 1000)} sn).`);
+        }
+      } catch (err: unknown) {
+        console.warn(`[YAYIN ŞARTI] ${(err as Error)?.message || err}`);
+      }
       // Adil piyasa değeri (kart göstergesi, ilan sayfası, fırsatlar): eksik, eski ya da fiyatı değişmiş ilanlar.
       const { refreshFairValues } = await import("@/lib/market-fair");
       // Birikmiş iş varsa (hesap mantığı sürümü artınca tüm ilanlar) aynı saatte birkaç parti: kartlar bir günü beklemesin.

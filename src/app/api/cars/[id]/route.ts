@@ -70,6 +70,10 @@ export async function GET(
     if (isInactive && viewer?.role !== "admin") {
       return NextResponse.json({ error: "Araç bulunamadı." }, { status: 404 });
     }
+    // Yayın şartını (fotoğraf + satıcı açıklaması) karşılamayan ilan da yalnız sahibine ve yöneticiye açılır (bkz. listing-content.ts).
+    if ((carDoc as { contentIncomplete?: boolean }).contentIncomplete === true && !canSeePrivateFields) {
+      return NextResponse.json({ error: "Araç bulunamadı." }, { status: 404 });
+    }
 
     const [marketMap, favoriteCount, segment, similarCars, live] = await Promise.all([
       getMarketMap([{ brand: carDoc.brand, model: carDoc.model, year: carDoc.year, vehicleClass: carDoc.vehicleClass }]),

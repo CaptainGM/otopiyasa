@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import type { ComponentProps } from "react";
 
 /**
- * Akilli Gezinti Baglantisi:
- * - Next.js varsayilan prefetch yetenegini acik tutar.
- * - Fare uzerine geldiginde (hover) rotayi aninda hafizaya alir.
- * - Tiklandigi anda sayfa 0ms gecikmeyle (aninda) acilir.
+ * Gezinti bağlantısı (telefondaki alt menü):
+ * - Ön yükleme Next'in otomatik kipinde: sabit sayfalar tümüyle, dinamik sayfalar (ana sayfa, favoriler, giriş) yalnız
+ *   yükleniyor iskeletine kadar alınır. Eskiden prefetch={true} her sayfa açılışında 7 sayfayı tam çizdiriyordu; ana sayfanın
+ *   tam ön yüklemesi 122 KB ham RSC idi (otomatikte 18 KB). Bu hem 0,1 çekirdekli sunucuyu hem kullanıcının hücresel verisini
+ *   yiyordu (9 Ara ölçümü).
+ * - Dokunma/üzerine gelme anında hedef sayfa tam alınır: kullanıcı gerçekten gitmek üzere.
  */
 export function NavLink({ href, onMouseEnter, onFocus, ...props }: ComponentProps<typeof Link>) {
   const router = useRouter();
@@ -30,7 +32,6 @@ export function NavLink({ href, onMouseEnter, onFocus, ...props }: ComponentProp
   return (
     <Link
       href={href}
-      prefetch={true}
       onMouseEnter={handleHover}
       onFocus={handleFocus}
       {...props}

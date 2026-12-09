@@ -14,6 +14,7 @@ import { jsonValueAfter, nextFlightText } from "@/lib/scraper/next-flight";
 import { provinceFromLocation } from "@/lib/scraper/location-province";
 import type { DamagePart } from "@/lib/scraper/browser-scrape";
 import { mergeSourceSpecs, type FilledFrom } from "@/lib/spec-fill";
+import { isPlaceholderDescription } from "@/lib/listing-content";
 
 /**
  * KURUMSAL KAYNAKLARDA İLAN DETAYI
@@ -89,7 +90,8 @@ export function shouldReplaceDetailDescription(current?: string | null, next?: s
   if (!incoming) return false;
   const existing = (current || "").trim();
   if (incoming === existing) return false;
-  if (!existing) return true;
+  // Mevcut metin yer tutucu ("<başlık> - Kaynak ilanı") ya da boşsa gerçek not ne kadar kısa olursa olsun yerine geçer.
+  if (!existing || isPlaceholderDescription(existing)) return !isPlaceholderDescription(incoming);
   return incoming.length >= existing.length * 0.8;
 }
 

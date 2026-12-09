@@ -8,11 +8,25 @@ import { constants, monitorEventLoopDelay, PerformanceObserver, type IntervalHis
  * büyük GC yok) yoksa büyük çöp toplama mı (büyük GC süresi döngü gecikmesine yakın) olduğunu ayırmak için. İkisi de
  * duvar saatiyle ölçülür, işlemci kısıtlamasında geçen bekleme dahildir.
  */
+interface WorkNote {
+  label: string;
+  ms: number;
+}
+
 interface RuntimeProbe {
   loop: IntervalHistogram;
   overallMaxMs: number;
-  /** 10 sn'lik pencereler: her pencerenin en uzun döngü gecikmesi (son 60 pencere = 10 dk). */
-  windows: Array<{ at: number; maxMs: number; p99Ms: number }>;
+  /**
+   * 10 sn'lik pencereler: her pencerenin en uzun döngü gecikmesi (son 60 pencere = 10 dk) ve o pencerede biten ağır işler
+   * (önbellek hesapları, 200 ms üstü). Uzun bir donmanın hangi işle aynı pencereye düştüğünü canlıda görmek için.
+   */
+  windows: Array<{ at: number; maxMs: number; p99Ms: number; work: WorkNote[] }>;
+  /** Şu anki pencerede biten ağır işler; pencere kapanınca windows'a taşınır. */
+  work: WorkNote[];
+  /** Açılıştan bu yana en uzun donmalı pencere ve o andaki süreç yaşı (açılış donmasını 10 dk sonra da görmek için). */
+  worst: { at: number; maxMs: number; uptimeSec: number; work: WorkNote[] } | null;
+  /** Önbellek modülü içe aktarmadan çağırır (bkz. cache.ts): globalThis üzerinden, kenar derlemesine node modülü girmesin. */
+  note: (label: string, ms: number) => void;
   gc: { minor: number; major: number; majorTotalMs: number; majorMaxMs: number; recentMajor: Array<{ at: number; ms: number }> };
 }
 
@@ -21,6 +35,9 @@ declare global {
 }
 
 const WINDOW_MS = 10_000;
+/** Pencereye yazılacak en kısa iş süresi ve pencere başına en çok iş sayısı. */
+const WORK_MIN_MS = 200;
+const MAX_WORK_PER_WINDOW = 6;
 const MAX_WINDOWS = 60;
 const MAX_RECENT_GC = 30;
 const nsToMs = (ns: number) => Math.round(ns / 1e5) / 10;
@@ -35,12 +52,27 @@ export function startRuntimeProbe(): RuntimeProbe {
     loop,
     overallMaxMs: 0,
     windows: [],
+    work: [],
+    worst: null,
+    note(label, ms) {
+      if (ms < WORK_MIN_MS) return;
+      probe.work.push({ label: label.slice(0, 60), ms: Math.round(ms) });
+      if (probe.work.length > MAX_WORK_PER_WINDOW * 4) {
+        probe.work.sort((a, b) => b.ms - a.ms);
+        probe.work.length = MAX_WORK_PER_WINDOW;
+      }
+    },
     gc: { minor: 0, major: 0, majorTotalMs: 0, majorMaxMs: 0, recentMajor: [] },
   };
 
   const timer = setInterval(() => {
     const maxMs = nsToMs(loop.max);
-    probe.windows.push({ at: Date.now(), maxMs, p99Ms: nsToMs(loop.percentile(99)) });
+    const work = probe.work.sort((a, b) => b.ms - a.ms).slice(0, MAX_WORK_PER_WINDOW);
+    probe.work = [];
+    probe.windows.push({ at: Date.now(), maxMs, p99Ms: nsToMs(loop.percentile(99)), work });
+    if (!probe.worst || maxMs > probe.worst.maxMs) {
+      probe.worst = { at: Date.now(), maxMs, uptimeSec: Math.round(process.uptime()), work };
+    }
     if (probe.windows.length > MAX_WINDOWS) probe.windows.shift();
     probe.overallMaxMs = Math.max(probe.overallMaxMs, maxMs);
     loop.reset();
@@ -81,7 +113,13 @@ export function runtimeStats() {
     eventLoop: {
       overallMaxMs: Math.max(probe.overallMaxMs, nsToMs(probe.loop.max)),
       currentWindowMaxMs: nsToMs(probe.loop.max),
-      windows: probe.windows.slice(-30).map((w) => ({ agoSec: Math.round((now - w.at) / 1000), maxMs: w.maxMs, p99Ms: w.p99Ms })),
+      windows: probe.windows
+        .slice(-30)
+        .map((w) => ({ agoSec: Math.round((now - w.at) / 1000), maxMs: w.maxMs, p99Ms: w.p99Ms, ...(w.work.length ? { work: w.work } : {}) })),
+      /** Açılıştan bu yana ilk pencereler kayarak silinmesin diye: en uzun donmanın penceresi ayrıca tutulur. */
+      worstWindow: probe.worst
+        ? { agoSec: Math.round((now - probe.worst.at) / 1000), uptimeSec: probe.worst.uptimeSec, maxMs: probe.worst.maxMs, work: probe.worst.work }
+        : null,
     },
     gc: {
       ...probe.gc,

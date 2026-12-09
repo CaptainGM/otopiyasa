@@ -132,6 +132,22 @@ describe("parseArabamDetailHtml etiket yazımı", () => {
     expect(listing?.confirmedFeatures).not.toContain("bodyType");
     expect(listing?.confirmedFeatures).not.toContain("fuelType");
   });
+
+  const withNote = (note: string) =>
+    "<html><body><script type=\"application/ld+json\">" +
+    JSON.stringify({ "@type": "Car", brand: "Seat", model: "Ateca", name: "Seat Ateca", offers: { price: 1000000 } }) +
+    `</script><div id="tab-description"><h5>Açıklama</h5><p>${note}</p></div></body></html>`;
+
+  it("kısa ama gerçek satıcı notunu açıklama olarak alır, boş notta yer tutucu yazar", async () => {
+    const { parseArabamDetailHtml } = await import("./browser-scrape");
+    const url = "https://www.arabam.com/ilan/seat-ateca/41921782";
+    const short = parseArabamDetailHtml(withNote("Temiz araç"), url);
+    expect(short?.description).toBe("Temiz araç");
+    expect(short?.descriptionVerified).toBe(true);
+    const empty = parseArabamDetailHtml(withNote(" - "), url);
+    expect(empty?.description).toMatch(/ - Arabam ilanı$/);
+    expect(empty?.descriptionVerified).toBe(false);
+  });
 });
 
 describe("Arabam engel ve ağır istek filtresi", () => {

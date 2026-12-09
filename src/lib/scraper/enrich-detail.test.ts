@@ -329,6 +329,12 @@ describe("shouldReplaceDetailDescription", () => {
     expect(shouldReplaceDetailDescription("Bu daha uzun açıklama", "Kısa")).toBe(false);
     expect(shouldReplaceDetailDescription("Önceki açıklama", "Yeni açıklama")).toBe(true);
   });
+
+  it("yer tutucu açıklamanın yerine kısa ama gerçek notu yazar, yer tutucuyla yer tutucuyu ezmez", () => {
+    expect(shouldReplaceDetailDescription("Seat Ateca 1.6 TDI Xcellence - Arabam ilanı", "Temiz araç")).toBe(true);
+    expect(shouldReplaceDetailDescription("", "Seat Ateca - Arabam ilanı")).toBe(false);
+    expect(shouldReplaceDetailDescription("Seat Ateca - Arabam ilanı", "Seat Ateca 1.6 - Arabam ilanı")).toBe(false);
+  });
 });
 
 describe("shouldReplaceFuel", () => {

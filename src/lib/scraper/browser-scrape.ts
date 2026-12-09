@@ -6,6 +6,7 @@ import { classFromSourceCategory } from "@/lib/vehicle-scope";
 import { ScrapedListing } from "@/lib/scraper/types";
 import { waitForSlot, withRetry } from "@/lib/scraper/rate-limit";
 import { parseRangeText } from "@/lib/spec-fill";
+import { isRealSellerNote } from "@/lib/listing-content";
 
 const USER_AGENTS = [
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -880,7 +881,10 @@ export function parseArabamDetailHtml(
 
   
   const sellerNote = $("#tab-description").find("h5").remove().end().text().replace(/\s+/g, " ").trim();
-  const description = sellerNote.length > 20 ? sellerNote.slice(0, 4000) : `${title} - Arabam ilanı`;
+  // Kısa ama gerçek notlar da ("Temiz araç", "Acil satılık") açıklamadır; eskiden 20 karakterin altı atılıp yer tutucu
+  // yazılıyordu ve ilan ekranda açıklamasız görünüyordu. Yer tutucu yalnızca not gerçekten boşsa yazılır (bkz. listing-content.ts).
+  const hasSellerNote = isRealSellerNote(sellerNote);
+  const description = hasSellerNote ? sellerNote.slice(0, 4000) : `${title} - Arabam ilanı`;
 
    
   const engineSizeCcMatch = (props["Motor Hacmi"] || "").match(/[\d.,]+/);
@@ -930,7 +934,7 @@ export function parseArabamDetailHtml(
     cityVerified: city !== "Türkiye" && Boolean(cityToCoords(city)),
     address,
     description,
-    descriptionVerified: sellerNote.length > 20,
+    descriptionVerified: hasSellerNote,
     imageUrl: images[0] || "",
     images,
     damageFlag,

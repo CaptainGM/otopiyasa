@@ -22,6 +22,9 @@ permissions:
 
 jobs:
   release:
+    # Geçmiş yeniden yazılıp zorla gönderilince (commit birleştirme) ağaç aynı kalsa da yol süzgeci eşleşip APK yayınlanmaya
+    # başlıyordu (9 Ara 2026, elle iptal edildi). Zorla gönderimde yayın yapılmaz; gerekirse elle (workflow_dispatch) başlatılır.
+    if: ${{ github.event_name != 'push' || !github.event.forced }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

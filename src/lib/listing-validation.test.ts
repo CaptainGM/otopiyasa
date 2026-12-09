@@ -44,6 +44,13 @@ describe("validateListingFields", () => {
   it("aşırı yüksek (trilyonluk) fiyatı reddeder", () => {
     expect(validateListingFields({ ...validListing, price: 999_999_999_999 }).valid).toBe(false);
   });
+
+  it("yayın şartı: fotoğrafsız ya da açıklamasız ilanı reddeder", () => {
+    expect(validateListingFields({ ...validListing, images: [] }).valid).toBe(false);
+    expect(validateListingFields({ ...validListing, images: ["https://img.example/1.jpg"] }).valid).toBe(true);
+    expect(validateListingFields({ ...validListing, description: "" }).valid).toBe(false);
+    expect(validateListingFields({ ...validListing, description: " . " }).valid).toBe(false);
+  });
 });
 
 describe("checkPriceFloor", () => {

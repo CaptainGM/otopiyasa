@@ -28,11 +28,11 @@ const getCachedCar = cache(async (id: string) => {
   });
 });
 
-/** Herkese açık mı: aktif ve (üye ilanıysa) onaylı. */
-function isPublicListing(carDoc: { status?: string; moderationStatus?: string }) {
+/** Herkese açık mı: aktif, (üye ilanıysa) onaylı ve yayın şartını (fotoğraf + açıklama) karşılıyor. */
+function isPublicListing(carDoc: { status?: string; moderationStatus?: string; contentIncomplete?: boolean }) {
   const inactive = carDoc.status === "removed" || carDoc.status === "sold";
   const unapproved = carDoc.moderationStatus === "pending" || carDoc.moderationStatus === "rejected";
-  return !inactive && !unapproved;
+  return !inactive && !unapproved && carDoc.contentIncomplete !== true;
 }
 
 export async function generateMetadata({
@@ -50,6 +50,7 @@ export async function generateMetadata({
       images?: string[];
       status?: string;
       moderationStatus?: string;
+      contentIncomplete?: boolean;
     } | null;
     if (!car || !car.brand || !car.model) return { title: "İlan Bulunamadı | OtoPiyasa" };
     if (!isPublicListing(car)) return { title: "İlan | OtoPiyasa", robots: { index: false } };

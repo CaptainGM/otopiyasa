@@ -50,6 +50,7 @@ import { normalizeCity } from "@/lib/normalize-city";
 import { verifiedCityUpdate } from "@/lib/scraper/city-merge";
 import { normalizeVehicleTransmission } from "@/lib/vehicle-attrs";
 import { isIncompleteRemoval, lacksGallery } from "@/lib/scraper/listing-quality";
+import { isPlaceholderDescription } from "@/lib/listing-content";
 import { isDamagePartsUpgrade } from "@/lib/scraper/browser-scrape";
 import { mergeSourceSpecs } from "@/lib/spec-fill";
 import { ListingSource } from "@/types";
@@ -211,7 +212,7 @@ export async function saveListing(
       !detailKept &&
       listing.descriptionVerified === true &&
       listing.description !== existing.description &&
-      listing.description.length > 20 &&
+      !isPlaceholderDescription(listing.description, listing.title) &&
       shouldReplaceDetailDescription(existing.description, listing.description)
     );
     // Eski 6 parçalı şemanın 13 parçaya tamamlanması (okuma düzeltmesi) kaydedilir ama "hasar değişti" sayılmaz.
@@ -306,7 +307,7 @@ export async function saveListing(
     if (
       listing.descriptionVerified === true &&
       listing.description &&
-      listing.description.length > 20 &&
+      !isPlaceholderDescription(listing.description, listing.title) &&
       !detailKept &&
       shouldReplaceDetailDescription(existing.description, listing.description)
     ) {

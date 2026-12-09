@@ -190,6 +190,11 @@ export function SellForm({ initial, listingId, brands = [], brandModels = {} }: 
       setError("Hasar durumunu seç.");
       return;
     }
+    // Yayın şartı: en az bir fotoğraf (sunucu da denetler; burada gönderimden önce söylenir).
+    if (images.length === 0) {
+      setError("En az bir fotoğraf eklenmelidir.");
+      return;
+    }
     setLoading(true);
     setError("");
     setResult(null);
@@ -540,7 +545,7 @@ export function SellForm({ initial, listingId, brands = [], brandModels = {} }: 
           )}
         </div>
         <p className="mt-1 text-xs text-slate-500">
-          En fazla 12 fotoğraf. Fotoğraflar cihazında küçültülüp güvenle yüklenir.
+          En az 1, en fazla 12 fotoğraf. Fotoğraflar cihazında küçültülüp güvenle yüklenir.
         </p>
       </div>
 
@@ -552,6 +557,8 @@ export function SellForm({ initial, listingId, brands = [], brandModels = {} }: 
           defaultValue={g("description")}
           className="input min-h-[120px]"
           placeholder="Aracın durumu, bakımları, ekstra donanımlar…"
+          required
+          minLength={5}
         />
       </div>
 

@@ -5,6 +5,7 @@ import { isUnknownValue, shouldReplaceDetailDescription, shouldReplaceFuel } fro
 import type { ScrapedListing } from "@/lib/scraper/types";
 import { mergeSourceSpecs, type FillDoc } from "@/lib/spec-fill";
 import { normalizeFuelType } from "@/lib/normalize-fuel";
+import { isPlaceholderDescription } from "@/lib/listing-content";
 import { isAcceptableScrapedPrice } from "@/lib/scraper/price-guard";
 
 /**
@@ -86,9 +87,10 @@ function verifiedAdd(listing: ScrapedListing) {
 
 /** Ayrıştırılan ilandan DB'ye yazılacak alanlar (yalnızca gerçekten bilinenler). */
 export function arabamDetailSet(listing: ScrapedListing, car: StoredCar): Record<string, unknown> {
-  // Satıcı açıklama yazmamışsa ayrıştırıcı "<başlık> - Arabam ilanı" döndürür; mevcut metni ezmesin.
-  const candidateDescription = listing.description && !/- Arabam ilanı$/.test(listing.description) ? listing.description : "";
-  const description = candidateDescription.length > 20 && shouldReplaceDetailDescription(car.description, candidateDescription) ? candidateDescription : "";
+  // Satıcı açıklama yazmamışsa ayrıştırıcı "<başlık> - Arabam ilanı" döndürür; mevcut metni ezmesin. Kısa ama gerçek not
+  // ("Temiz araç") yazılır: mevcut metin yer tutucuysa onun yerine geçer (bkz. shouldReplaceDetailDescription).
+  const candidateDescription = listing.description && !isPlaceholderDescription(listing.description, listing.title) ? listing.description : "";
+  const description = candidateDescription && shouldReplaceDetailDescription(car.description, candidateDescription) ? candidateDescription : "";
   const f = car.features || {};
   const fill = (key: "color" | "bodyType" | "fuelType" | "transmission", value?: string) =>
     value && !isUnknownValue(value) && isUnknownValue(f[key]) ? { [`features.${key}`]: value } : {};

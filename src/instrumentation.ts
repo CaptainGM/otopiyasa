@@ -39,7 +39,10 @@ async function warm(base: string) {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         await response.arrayBuffer();
-        console.log(`[isitma] ${path} ${response.status} ${Date.now() - started} ms`);
+        const ms = Date.now() - started;
+        console.log(`[isitma] ${path} ${response.status} ${ms} ms`);
+        // Açılış donmasının ısıtmadaki hangi adımla aynı pencereye düştüğü yönetici ucunda görünsün (bkz. runtime-stats.ts).
+        (globalThis as { __otopiyasa_runtime_probe?: { note?: (label: string, ms: number) => void } }).__otopiyasa_runtime_probe?.note?.(`isitma ${path}`, ms);
         break;
       } catch {
         // Sunucu henüz dinlemiyor olabilir: biraz bekleyip yeniden dene.

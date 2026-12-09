@@ -17,6 +17,16 @@ import { RestrictedListingGate } from "@/components/ListingViewerIslands";
  */
 export const revalidate = 180;
 
+/**
+ * Boş liste şart: değişken adresli (`[id]`) sayfada generateStaticParams yoksa Next `revalidate` değerini yok sayıp sayfayı
+ * HER istekte yeniden çiziyor (derleme çıktısında "ƒ Dynamic", canlıda `Cache-Control: private, no-store`). 9 Ara 2026'ya kadar
+ * böyleydi: ilan sayfası hiç önbelleğe girmiyordu, Render'ın 0,1 çekirdeğinde her açılış ~0,1 sn, ilk açılış ~0,9 sn olay
+ * döngüsünü kilitliyordu. Boş liste derlemede hiçbir ilanı çizmez; ilk istekte çizilen sayfa 180 sn saklanır (ISR).
+ */
+export async function generateStaticParams() {
+  return [];
+}
+
 interface CarDetailPageProps {
   params: Promise<{ id: string }>;
 }

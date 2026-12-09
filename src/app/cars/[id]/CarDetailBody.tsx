@@ -36,7 +36,6 @@ import { ValuationReportModal } from "@/components/ValuationReportModal";
 import { resolveTechnicalSpecs } from "@/lib/catalog/specs-catalog";
 import { horsepowerText, isCertainSpec, type TechSpecFieldName } from "@/lib/certainty";
 import { connectDB } from "@/lib/mongodb";
-import { Car } from "@/models/Car";
 import { getMarketMap, segmentKey } from "@/lib/market-price";
 import { liveFairValue } from "@/lib/market-fair";
 import { intervalScale, priceRange, rangeFactorsFromScale } from "@/lib/price-interval";
@@ -65,7 +64,7 @@ import {
   ViewerReportButton,
 } from "@/components/ListingViewerIslands";
 import { cached, CACHE_TTL } from "@/lib/cache";
-import { PUBLIC_LISTING_FILTER } from "@/lib/listing-visibility";
+import { loadSegmentPrices } from "@/lib/segment-prices";
 import { enrichArabamCarIfNeeded } from "@/lib/scraper/enrich-arabam";
 import { LIFECYCLE } from "@/lib/scraper/listing-lifecycle";
 
@@ -73,23 +72,6 @@ import { LIFECYCLE } from "@/lib/scraper/listing-lifecycle";
 function isStaleCheck(lastChecked?: string | Date | null): boolean {
   if (!lastChecked) return true;
   return Date.now() - new Date(lastChecked).getTime() > LIFECYCLE.priorityStaleMs;
-}
-
-/** Fiyat dağılımı için segment fiyatları: önce marka+model, az ise yalnız marka. */
-async function loadSegmentPrices(
-  brand: string,
-  model: string,
-  vehicleClass?: string
-): Promise<{ label: string; prices: number[] }> {
-  const classFilter = vehicleClass ? { vehicleClass: vehicleClass === "otomobil" ? { $in: ["otomobil", null] } : vehicleClass } : {};
-  const mm = (
-    await Car.find({ brand, model, ...classFilter, ...PUBLIC_LISTING_FILTER }).select("price").limit(200).lean()
-  ).map((doc) => doc.price as number);
-  if (mm.length >= 5) return { label: `${brand} ${model}`, prices: mm };
-  const b = (
-    await Car.find({ brand, ...classFilter, ...PUBLIC_LISTING_FILTER }).select("price").limit(200).lean()
-  ).map((doc) => doc.price as number);
-  return { label: brand, prices: b };
 }
 
 export async function CarDetailBody({ carDoc }: { carDoc: any }) {
@@ -110,7 +92,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
   const [marketMap, { prediction, fields: fair }, segment, favoriteCount, fuelCost, priceScale, owner, similar, equipment] = await Promise.all([
     getMarketMap([{ brand, model, year, vehicleClass: carDoc.vehicleClass }]),
     liveFairValue(carDoc),
-    cached(`segment:${brand}|${model}|${carDoc.vehicleClass || "otomobil"}`, CACHE_TTL.medium, () => loadSegmentPrices(brand, model, carDoc.vehicleClass)),
+    loadSegmentPrices(brand, model, carDoc.vehicleClass),
     cached(`favCount:${carDoc._id}`, CACHE_TTL.short, () => Promise.race([User.countDocuments({ favorites: carDoc._id }), new Promise<number>((r) => setTimeout(() => r(0), 400))])),
     // Yakıt maliyeti hesaplanamazsa (fiyat kaynağına ulaşılamadı, tüketim bilinmiyor) kart gösterilmez.
     Promise.race([getFuelCostForCar(carDoc).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 800))]),

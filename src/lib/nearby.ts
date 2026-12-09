@@ -177,8 +177,8 @@ interface CityPlacements {
  * Şehirdeki ilanların hangi ilçe kümesine düştüğü konumdan bağımsızdır: şehir başına bir kez hesaplanır, bütün
  * kullanıcılar paylaşır. Eskiden her yeni konumda (110 m hücre) yarıçaptaki şehirlerin bütün ilanları adresleriyle
  * yeniden taranıyordu; İstanbul'da (~12 bin ilan) "yakınımdaki ilanlar" 4-10 sn sürüyordu (8 Ara 2026 ölçümü).
- * 15 dk sonra bayat sayılır, 6 saat boyunca anında dönülüp arka planda yenilenir. Sütun düzeni bellekte İstanbul için
- * ~1,5 MB (nesne dizisinin yarısı kadar).
+ * 15 dk sonra bayat sayılır, 24 saat boyunca anında dönülüp arka planda yenilenir (6 saatti: gece boyu kimse bakmayınca
+ * sabah ilk açılış İstanbul'da 7,6 sn sürdü, 9 Ara 2026). Sütun düzeni bellekte İstanbul için ~1,5 MB (nesne dizisinin yarısı kadar).
  */
 function cityPlacements(city: string): Promise<CityPlacements> {
   return cached(
@@ -219,7 +219,7 @@ function cityPlacements(city: string): Promise<CityPlacements> {
       }
       return out;
     },
-    6 * 60 * 60 * 1000
+    24 * 60 * 60 * 1000
   );
 }
 

@@ -11,6 +11,7 @@ import { listingCompleteness, showsListingQuality } from "@/lib/listing-complete
 import { getCurrentUser, requireAdmin } from "@/lib/auth";
 import { logAudit } from "@/lib/audit-log";
 import { buildPriceBins } from "@/lib/price-bins";
+import { loadSegmentPrices } from "@/lib/segment-prices";
 import { getSimilarCarIds, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
 import { serializeCarListItem } from "@/lib/serialize-car-list-item";
 import { enrichArabamCarIfNeeded } from "@/lib/scraper/enrich-arabam";
@@ -22,17 +23,6 @@ import { effectiveDamageParts } from "@/lib/damage-effective";
 import { buildShareSummary, shareTextWithUrl } from "@/lib/share-summary";
 import { carHeadline } from "@/lib/car-headline";
 import { appBaseUrl } from "@/lib/app-url";
-
-/** Fiyat dağılımı için segment fiyatları: önce marka+model, az ise yalnız marka (web detay sayfasıyla aynı mantık). */
-async function loadSegmentPrices(brand: string, model: string, vehicleClass?: string): Promise<{ label: string; prices: number[] }> {
-  const classFilter = vehicleClass ? { vehicleClass: vehicleClass === "otomobil" ? { $in: ["otomobil", null] } : vehicleClass } : {};
-  return cached(`segment-prices:${brand}:${model}:${vehicleClass || "all"}`, CACHE_TTL.long, async () => {
-    const mm = (await Car.find({ brand, model, ...classFilter, status: "active" }, { price: 1 }).limit(200).lean()).map((doc) => doc.price as number);
-    if (mm.length >= 5) return { label: `${brand} ${model}`, prices: mm };
-    const b = (await Car.find({ brand, ...classFilter, status: "active" }, { price: 1 }).limit(200).lean()).map((doc) => doc.price as number);
-    return { label: brand, prices: b };
-  });
-}
 
 export async function GET(
   _request: Request,
@@ -84,9 +74,7 @@ export async function GET(
     const [marketMap, favoriteCount, segment, similarCars, live] = await Promise.all([
       getMarketMap([{ brand: carDoc.brand, model: carDoc.model, year: carDoc.year, vehicleClass: carDoc.vehicleClass }]),
       cached(`car-fav-count:${carDoc._id}`, CACHE_TTL.short, () => User.countDocuments({ favorites: carDoc._id })),
-      cached(`segment:${carDoc.brand}|${carDoc.model}`, CACHE_TTL.medium, () =>
-        loadSegmentPrices(carDoc.brand, carDoc.model, carDoc.vehicleClass || "otomobil")
-      ),
+      loadSegmentPrices(carDoc.brand, carDoc.model, carDoc.vehicleClass),
       // Benzer ilanlar: web ilan sayfası ve /api/cars/:id/similar ile aynı sıra (aynı ilan belgesiyle); ilk sayfa burada,
       // kalanı uygulamanın "Daha fazlasını gör" düğmesiyle sayfa sayfa. Toplam sayı başlıkta ve düğmede gösterilir.
       cached(`similar:v2:${carDoc._id}|${carDoc.year}|${carDoc.mileage}|${carDoc.price}`, CACHE_TTL.medium, async () => {

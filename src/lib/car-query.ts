@@ -304,7 +304,9 @@ async function searchCarsPage(filters: CarFilters): Promise<CarsPage> {
     if ((filters.page || 1) === 1 && isValidFeedSlot(filters.slot)) {
       const bucket = resolveFeedBucket(filters.bucket);
       const slotKey = `feed:s${filters.slot}:b${bucket}:l${filters.limit || 24}:vc${filters.vehicleClass || "all"}`;
-      return cached(slotKey, 15 * 60 * 1000, () => findCarsPageUncached(filters));
+      // Bayat pencere açıkça kısa: dilim ucuz ve dönem anahtarı değişince eskisi hiç okunmaz; açılıştaki soğuk bağlantıda
+      // yavaş çıkınca 24 saat korunan kayıtlar arasına girip yer kaplamasın (bkz. staleWindowFor).
+      return cached(slotKey, 15 * 60 * 1000, () => findCarsPageUncached(filters), 5 * 60 * 1000);
     }
     return findCarsPageUncached(filters);
   }

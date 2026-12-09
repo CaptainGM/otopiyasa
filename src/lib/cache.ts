@@ -8,6 +8,8 @@ interface Entry {
   bytes: number;
   /** Süresi geçtikten sonra bayat olarak tutulacağı pencere (temizlik de buna bakar). */
   staleMs: number;
+  /** Son hesabın sürdüğü süre (ms): yer açarken uzun pencereli kayıtlardan önce yeniden hesaplaması ucuz olan atılır. */
+  costMs: number;
   refreshing?: boolean;
 }
 
@@ -60,20 +62,63 @@ function evictIfNeeded(now: number, incomingBytes = 0) {
       totalBytes += entry.bytes ?? 0;
     }
   }
+  const fits = () => store.size < MAX_ENTRIES && totalBytes <= MAX_BYTES;
+  if (fits()) return;
   // Yer açarken önce kısa bayat pencereli (yeniden hesaplaması ucuz) kayıtlar en uzun süredir okunmayandan başlayarak atılır;
   // uzun pencereli kayıtlara (analiz özeti, değer kaybı, şehir yerleşimi: hesaplaması saniyeler süren) ancak başka yol kalmazsa.
-  for (const longLived of [false, true]) {
-    for (const [key, entry] of store) {
-      if (store.size < MAX_ENTRIES && totalBytes <= MAX_BYTES) return;
-      if (((entry.staleMs ?? STALE_WINDOW_MS) > STALE_WINDOW_MS) !== longLived) continue;
-      totalBytes -= entry.bytes ?? 0;
-      store.delete(key);
-    }
+  for (const [key, entry] of store) {
+    if (fits()) return;
+    if ((entry.staleMs ?? STALE_WINDOW_MS) > STALE_WINDOW_MS) continue;
+    totalBytes -= entry.bytes ?? 0;
+    store.delete(key);
+  }
+  // Uzun pencereli kayıtlarda sıra hesap süresine göre: önce yeniden hesaplaması en ucuz olan, eşitlikte en uzun süredir okunmayan.
+  // Yalnız okunma sırasına bakılırken ısıtılıp okunmayan İstanbul yerleşimi (~6 sn) birkaç tahmin isteğinin satırlarına
+  // (her biri ~0,3 sn, MB'larca) yer açmak için atılıyor, 22 dk sonra "yakınımdaki ilanlar" 4 sn sürüyordu (9 Ara 2026).
+  const longLived = [...store.entries()]
+    .map(([key, entry], order) => ({ key, entry, order }))
+    .sort((a, b) => (a.entry.costMs ?? 0) - (b.entry.costMs ?? 0) || a.order - b.order);
+  for (const { key, entry } of longLived) {
+    if (fits()) return;
+    totalBytes -= entry.bytes ?? 0;
+    store.delete(key);
   }
 }
 
-/** staleMs: süresi geçen değerin bayat olarak anında dönülebileceği pencere (varsayılan 5 dk); yenileme arka planda. */
-export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>, staleMs = STALE_WINDOW_MS): Promise<T> {
+/** Hesabı bu kadar ya da daha uzun süren kayıt pahalı sayılır (sunucuda ölçülür). */
+const EXPENSIVE_MS = 500;
+/** Pahalı kaydın, süresi dolduktan sonra bayat olarak anında dönülebileceği pencere. */
+const EXPENSIVE_STALE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Bayat pencere verilmemişse: hesabı pahalı (≥ 500 ms) ve süresi en az 5 dk olan kayıt 24 saat bayat sunulur, yenileme arka
+ * planda yapılır; ucuz ya da kısa süreli kayıtta varsayılan 5 dk kalır. Eskiden harita kümeleri, şehir yerleşimi, harita
+ * seçenekleri, piyasa panosu, marka listeleri gibi saniyeler süren hesaplar 15 + 5 dk sonra tamamen siliniyordu: 20 dk kimse
+ * bakmayınca sıradaki kullanıcı bekliyordu (8-9 Ara 2026: "yakınımdaki ilanlar" sunucu 15 saattir açıkken 7,6 sn, harita 4,4 sn).
+ * Kısa süreli (< 5 dk) kayıtlar tazelik istediği için (sayım, sağlık durumu) uzatılmaz.
+ */
+export function staleWindowFor(ttlMs: number, computeMs: number, staleMs?: number): number {
+  if (staleMs !== undefined) return staleMs;
+  return ttlMs >= CACHE_TTL.medium && computeMs >= EXPENSIVE_MS ? EXPENSIVE_STALE_MS : STALE_WINDOW_MS;
+}
+
+/** Aynı anahtar için süren ilk hesaplar: aynı anda gelen istekler aynı pahalı hesabı yeniden başlatmaz, sonucu bekler. */
+const inflight = new Map<string, Promise<unknown>>();
+
+function save(key: string, value: unknown, ttlMs: number, staleMs: number, costMs: number) {
+  const bytes = estimateBytes(value);
+  store.delete(key);
+  if (bytes <= MAX_ENTRY_BYTES) {
+    evictIfNeeded(Date.now(), bytes);
+    store.set(key, { value, expires: Date.now() + ttlMs, bytes, staleMs, costMs });
+  }
+}
+
+/**
+ * staleMs: süresi geçen değerin bayat olarak anında dönülebileceği pencere; yenileme arka planda. Verilmezse hesabın süresine
+ * göre seçilir (bkz. staleWindowFor).
+ */
+export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>, staleMs?: number): Promise<T> {
   const now = Date.now();
   const hit = store.get(key);
 
@@ -85,18 +130,17 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
     return hit.value as T;
   }
 
-  // 2. Süresi geçmiş ama bayat pencere içindeyse bayatı anında dön, arka planda yenile (stale-while-revalidate):
-  if (hit && now - hit.expires < staleMs) {
+  // 2. Süresi geçmiş ama bayat pencere içindeyse bayatı anında dön, arka planda yenile (stale-while-revalidate). Pencere
+  // kaydın kendisinde; yenilemenin süresiyle yeniden seçilir (açılıştaki soğuk bağlantı yüzünden yavaş çıkan ucuz kayıt
+  // ilk yenilemede kısa pencereye döner).
+  if (hit && now - hit.expires < (hit.staleMs ?? STALE_WINDOW_MS)) {
     if (!hit.refreshing) {
       hit.refreshing = true;
+      const started = Date.now();
       void fn()
         .then((fresh) => {
-          const bytes = estimateBytes(fresh);
-          store.delete(key);
-          if (bytes <= MAX_ENTRY_BYTES) {
-            evictIfNeeded(Date.now(), bytes);
-            store.set(key, { value: fresh, expires: Date.now() + ttlMs, bytes, staleMs });
-          }
+          const costMs = Date.now() - started;
+          save(key, fresh, ttlMs, staleWindowFor(ttlMs, costMs, staleMs), costMs);
         })
         .catch(() => {
           hit.refreshing = false;
@@ -105,20 +149,27 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
     return hit.value as T;
   }
 
-  // 3. İlk kez isteniyorsa çalıştır ve kaydet:
-  const value = await fn();
-  const bytes = estimateBytes(value);
-  store.delete(key);
-  if (bytes <= MAX_ENTRY_BYTES) {
-    evictIfNeeded(Date.now(), bytes);
-    store.set(key, { value, expires: Date.now() + ttlMs, bytes, staleMs });
+  // 3. İlk kez isteniyorsa (ya da bayat pencere de geçtiyse) hesapla ve kaydet; aynı anda gelen istekler aynı hesabı bekler.
+  const running = inflight.get(key);
+  if (running) return running as Promise<T>;
+  const started = Date.now();
+  const task = fn().then((value) => {
+    const costMs = Date.now() - started;
+    save(key, value, ttlMs, staleWindowFor(ttlMs, costMs, staleMs), costMs);
+    return value;
+  });
+  inflight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    inflight.delete(key);
   }
-  return value;
 }
 
 export function invalidateCache(prefix?: string) {
   if (!prefix) {
     store.clear();
+    inflight.clear();
     return;
   }
   for (const key of store.keys()) {

@@ -7,26 +7,34 @@ import { describeWatcher, estimateRemaining, fillDayHours, summarizeDays, type H
 import { getTurkeyDateStr } from "@/lib/utils";
 import { UNVERIFIED_ARABAM_FILTER } from "@/lib/unverified-listings";
 import { trustedFeatureFilter } from "@/lib/vehicle-attrs";
+import { cached, CACHE_TTL } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
 const DAYS_SHOWN = 14;
 
-let cachedQueue: { active: number; neverVerified: number; verifiedLast24h: number; gearVerified: number; ts: number } | null = null;
-
-async function queueCounts() {
-  const now = Date.now();
-  if (cachedQueue && now - cachedQueue.ts < 60_000) return cachedQueue;
-  const dayAgo = new Date(now - 24 * 60 * 60 * 1000);
-  const [active, neverVerified, verifiedLast24h, gearVerified] = await Promise.all([
-    Car.countDocuments({ sourceSite: "arabam", status: "active" }),
-    Car.countDocuments(UNVERIFIED_ARABAM_FILTER),
-    Car.countDocuments({ sourceSite: "arabam", status: "active", lastVerifiedAt: { $gte: dayAgo } }),
-    // Vitesi kaynaktan (ilan ya da liste sayfasından) doğrulanmış aktif ilan: analiz kartlarının kapsamı.
-    Car.countDocuments({ $and: [{ sourceSite: "arabam", status: "active" }, trustedFeatureFilter("transmission")] }),
-  ]);
-  cachedQueue = { active, neverVerified, verifiedLast24h, gearVerified, ts: now };
-  return cachedQueue;
+/**
+ * Bekçi kuyruğu sayıları. Vites sayımı indekssiz alana baktığı için bütün aktif ilanları okur. Eskiden 60 sn'lik yerel
+ * önbellek vardı; yönetici paneli her açılışta yeniden sayıyordu (canlıda 0,7-1,9 sn, 9 Ara 2026). Artık 5 dk taze,
+ * sonraki 30 dk boyunca eski sayı anında verilip arka planda yenilenir.
+ */
+function queueCounts() {
+  return cached(
+    "admin:watcher-queue:v1",
+    CACHE_TTL.medium,
+    async () => {
+      const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [active, neverVerified, verifiedLast24h, gearVerified] = await Promise.all([
+        Car.countDocuments({ sourceSite: "arabam", status: "active" }),
+        Car.countDocuments(UNVERIFIED_ARABAM_FILTER),
+        Car.countDocuments({ sourceSite: "arabam", status: "active", lastVerifiedAt: { $gte: dayAgo } }),
+        // Vitesi kaynaktan (ilan ya da liste sayfasından) doğrulanmış aktif ilan: analiz kartlarının kapsamı.
+        Car.countDocuments({ $and: [{ sourceSite: "arabam", status: "active" }, trustedFeatureFilter("transmission")] }),
+      ]);
+      return { active, neverVerified, verifiedLast24h, gearVerified };
+    },
+    30 * 60 * 1000
+  );
 }
 
 /**

@@ -554,7 +554,14 @@ export function ManualDetailModal({ log, onClose }: ManualDetailModalProps) {
                 </div>
               </div>
             ) : (
-              allVehicles.length > 0 && (
+              // Araç listesi pencere açılınca ayrı uçtan gelir (tarama geçmişi listesi araçları taşımaz).
+              allVehicles.length === 0 ? (
+                loadingVehicles && (
+                  <div className="pt-2 border-t border-white/10 text-[11px] text-amber-400 font-semibold animate-pulse">
+                    ⏳ İşlenen araçlar yükleniyor...
+                  </div>
+                )
+              ) : (
                 <div className="pt-2 border-t border-white/10 space-y-3">
                   {/* Başlık, Arama ve Filtre Sekmeleri */}
                   <div className="space-y-2.5">

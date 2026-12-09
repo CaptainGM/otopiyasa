@@ -1,4 +1,5 @@
 import { Car } from "@/models/Car";
+import { cached } from "@/lib/cache";
 import { derivePainted, effectivePaintChange, heavyDamageRecord } from "@/lib/damage-effective";
 import { parseDamageReport } from "@/lib/damage-report";
 import { listingVariantKey } from "@/lib/listing-variant";
@@ -23,8 +24,15 @@ export type Condition = "clean" | "painted" | "damaged";
  */
 let queryMemo: Map<string, Promise<unknown>> | null = null;
 
+/**
+ * Toplu hesap dışında (tahmin formu, satış tahmini, ilan sayfası) aynı sorgular 10 dk sunucu önbelleğinden paylaşılır: formda
+ * km ya da yıl değiştirip yeniden tahmin edince aynı modelin 800 eğitim satırı her seferinde yeniden okunuyordu (canlıda ikinci
+ * tahmin bile 0,5-0,9 sn). Diziler burada da salt okunur kullanılır; 10 dk'lık gecikme tahmini etkilemez.
+ */
+const SINGLE_REQUEST_CACHE_MS = 10 * 60 * 1000;
+
 function memo<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  if (!queryMemo) return fn();
+  if (!queryMemo) return cached(`predict:${key}`, SINGLE_REQUEST_CACHE_MS, fn, SINGLE_REQUEST_CACHE_MS);
   const hit = queryMemo.get(key);
   if (hit) return hit as Promise<T>;
   const pending = fn();

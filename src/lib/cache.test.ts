@@ -1,7 +1,86 @@
 import { describe, expect, it, vi } from "vitest";
-import { cached, invalidateCache } from "./cache";
+import { cached, invalidateCache, staleWindowFor } from "./cache";
+
+describe("staleWindowFor", () => {
+  const HOUR = 60 * 60 * 1000;
+  it("pahalı ve uzun süreli kayıt 24 saat bayat sunulur", () => {
+    expect(staleWindowFor(15 * 60 * 1000, 1300)).toBe(24 * HOUR);
+    expect(staleWindowFor(5 * 60 * 1000, 500)).toBe(24 * HOUR);
+  });
+  it("ucuz ya da kısa süreli kayıt 5 dk'da kalır", () => {
+    expect(staleWindowFor(15 * 60 * 1000, 120)).toBe(5 * 60 * 1000);
+    // Kısa süreli kayıt (sayım, sağlık durumu) tazelik ister: pahalı olsa da uzatılmaz.
+    expect(staleWindowFor(60 * 1000, 4000)).toBe(5 * 60 * 1000);
+  });
+  it("açıkça verilen pencereye dokunmaz", () => {
+    expect(staleWindowFor(15 * 60 * 1000, 5000, 5 * 60 * 1000)).toBe(5 * 60 * 1000);
+    expect(staleWindowFor(60 * 1000, 10, 6 * HOUR)).toBe(6 * HOUR);
+  });
+});
 
 describe("cached", () => {
+  it("pahalı kayıt boşta 20 dk'yı geçince silinmez, bayatı anında döner (eskiden 15 + 5 dk sonra siliniyordu)", async () => {
+    vi.useFakeTimers();
+    try {
+      invalidateCache();
+      let calls = 0;
+      const slow = async () => {
+        calls++;
+        vi.advanceTimersByTime(800); // hesap 800 ms sürmüş gibi
+        return calls;
+      };
+      expect(await cached("t:pahali", 15 * 60 * 1000, slow)).toBe(1);
+      vi.advanceTimersByTime(3 * 60 * 60 * 1000); // 3 saat kimse bakmadı
+      await cached("t:baska", 1000, async () => 0); // temizliği tetikler
+      expect(await cached("t:pahali", 15 * 60 * 1000, slow)).toBe(1); // beklemeden bayat değer
+      await vi.runAllTimersAsync();
+      expect(calls).toBe(2); // arka planda yenilendi
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ucuz kayıt eskisi gibi 5 dk bayat pencereden sonra yeniden hesaplanır", async () => {
+    vi.useFakeTimers();
+    try {
+      invalidateCache();
+      let calls = 0;
+      const cheap = async () => ++calls;
+      expect(await cached("t:ucuz", 15 * 60 * 1000, cheap)).toBe(1);
+      vi.advanceTimersByTime(3 * 60 * 60 * 1000);
+      expect(await cached("t:ucuz", 15 * 60 * 1000, cheap)).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aynı anda gelen ilk istekler hesabı bir kez yapar", async () => {
+    invalidateCache();
+    let calls = 0;
+    const fn = async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 20));
+      return calls;
+    };
+    const results = await Promise.all([cached("t:ayni-anda", 60_000, fn), cached("t:ayni-anda", 60_000, fn), cached("t:ayni-anda", 60_000, fn)]);
+    expect(results).toEqual([1, 1, 1]);
+    expect(calls).toBe(1);
+  });
+
+  it("hesap hata verirse bekleyenler de hatayı alır, sonraki istek yeniden dener", async () => {
+    invalidateCache();
+    let calls = 0;
+    const flaky = async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 10));
+      if (calls === 1) throw new Error("gecici");
+      return calls;
+    };
+    const first = await Promise.allSettled([cached("t:hata", 60_000, flaky), cached("t:hata", 60_000, flaky)]);
+    expect(first.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(await cached("t:hata", 60_000, flaky)).toBe(2);
+  });
+
   it("aynı anahtar için fn'i bir kez çağırır (TTL içinde)", async () => {
     let calls = 0;
     const fn = async () => {
@@ -100,6 +179,40 @@ describe("cached", () => {
     for (let i = 0; i < 1000; i++) await cached(`t:ucuz:${i}`, 60_000, async () => i); // akış dilimleri, filtreler...
     expect(await cached("t:pahali", 60_000, async () => ++expensiveCalls, 24 * 60 * 60 * 1000)).toBe(1);
     expect(expensiveCalls).toBe(1);
+  });
+
+  it("uzun pencereli kayıtlardan önce yeniden hesaplaması ucuz olanı atar; okunmamış pahalı kaydı tutar", async () => {
+    vi.useFakeTimers();
+    try {
+      invalidateCache();
+      let placementCalls = 0;
+      // Şehir yerleşimi gibi: hesap 6 sn sürdü, 24 saat bayat tutulur, ısıtıldıktan sonra hiç okunmadı (~2 MB).
+      const placement = async () => {
+        placementCalls++;
+        vi.advanceTimersByTime(6000);
+        return "x".repeat(1_000_000);
+      };
+      await cached("t:yerlesim", 15 * 60_000, placement, 24 * 60 * 60_000);
+      // Tahmin satırları gibi: ucuz (300 ms) ama büyük (~3,8 MB) uzun pencereli kayıtlar 24 MB sınırını aşar.
+      const rows = "y".repeat(1_900_000);
+      let rowCalls = 0;
+      const loadRows = async () => {
+        rowCalls++;
+        vi.advanceTimersByTime(300);
+        return rows;
+      };
+      for (let i = 0; i < 10; i++) await cached(`t:satirlar:${i}`, 10 * 60_000, loadRows, 10 * 60_000);
+      expect(rowCalls).toBe(10);
+      // Pahalı kayıt yerinde: yeniden hesaplanmadan döner (eskiden en eski okunan olduğu için ilk o atılıyordu).
+      expect(await cached("t:yerlesim", 15 * 60_000, placement, 24 * 60 * 60_000)).toHaveLength(1_000_000);
+      expect(placementCalls).toBe(1);
+      // Yer, ucuz kayıtların en eskisinden açıldı.
+      await cached("t:satirlar:0", 10 * 60_000, loadRows, 10 * 60_000);
+      expect(rowCalls).toBe(11);
+    } finally {
+      vi.useRealTimers();
+      invalidateCache();
+    }
   });
 
   it("invalidateCache önekle temizler", async () => {

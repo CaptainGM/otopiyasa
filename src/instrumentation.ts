@@ -8,9 +8,13 @@
  */
 const WARM_PATHS = [
   "/api/analytics/overview",
+  // Mobil ana sayfadaki "En çok bakılanlar" şeridi (yeniden başlatma sonrası ilk istek canlıda 1,5 sn).
+  "/api/trending",
   // Değer kaybı: marka/model listesi ve iki istemcinin de varsayılan seçimi (Renault Megane, tüm hasar ve km).
   "/api/analytics/model-breakdown?v=2",
   "/api/analytics/model-breakdown?v=2&brand=Renault&model=Megane",
+  // Harita: ilçe kümeleri (yakınımdaki ilanlar da bunları kullanır) ve marka/şehir/yakıt seçenekleri (canlıda soğuk ~4,4 sn).
+  "/api/map",
   // Yakınımdaki ilanlar: şehir başına ilan yerleşimi ilk istekte hesaplanır (canlıda İstanbul ~8 sn, İzmir ~2,3 sn); en çok
   // ilanı olan üç şehir önceden hazırlanır. İstanbul 50 km çevresindeki komşu illeri de kapsar.
   "/api/nearby?lat=41.01&lng=28.97&radiusKm=50&page=1&pageSize=20&sort=distance",

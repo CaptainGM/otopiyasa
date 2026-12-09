@@ -5,6 +5,7 @@ import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { escapeRegExp, formatPrice } from "@/lib/utils";
 import { SourceBadge } from "@/components/SourceBadge";
+import { FallbackImage } from "@/components/FallbackImage";
 import { ListingSource } from "@/types";
 
 export const metadata = { title: "Piyasa Arşivi (Kaldırılan İlanlar) | OtoPiyasa" };
@@ -228,18 +229,19 @@ export default async function AdminArchivePage({ searchParams }: ArchivePageProp
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-800 border border-slate-700">
-                          {car.imageUrl ? (
-                            <img
-                              src={car.imageUrl}
-                              alt={car.title}
-                              className="h-full w-full object-cover grayscale-[30%]"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-500">
-                              Yok
-                            </div>
-                          )}
+                          {/* Kaynak kaldırılan ilanın fotoğrafını silmiş olabilir: sıradaki fotoğrafa, o da yoksa "Yok"a geçer. */}
+                          <FallbackImage
+                            src={car.imageUrl}
+                            fallbacks={car.images || []}
+                            maxPhotos={3}
+                            alt={car.title}
+                            className="h-full w-full object-cover grayscale-[30%]"
+                            fallback={
+                              <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-500">
+                                Yok
+                              </div>
+                            }
+                          />
                         </div>
                         <div className="max-w-[220px]">
                           <p className="truncate font-semibold text-white text-xs" title={car.title}>

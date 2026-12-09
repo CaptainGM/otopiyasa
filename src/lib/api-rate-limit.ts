@@ -2,7 +2,15 @@ import { createHash } from "crypto";
 import { NextResponse } from "next/server";
 import { ApiRateLimit } from "@/models/ApiRateLimit";
 
+/**
+ * Ziyaretçinin IP'si. Önce `cf-connecting-ip`: Render'ın önündeki Cloudflare bu başlığı her istekte kendisi yazar (istemci
+ * sahteleyemez); alan adı ayrıca kendi Cloudflare hesabımızdan geçirilirse x-forwarded-for zincirinin son halkası
+ * Cloudflare kenar IP'si olur ve paylaşılan sınırlar (ör. değer kaybı 10 dk'da 60) herkesi tek ziyaretçi sayardı.
+ */
 export function clientIp(request: Request) {
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
 

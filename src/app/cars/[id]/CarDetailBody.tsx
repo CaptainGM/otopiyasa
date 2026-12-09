@@ -68,6 +68,9 @@ import { loadSegmentPrices } from "@/lib/segment-prices";
 import { enrichArabamCarIfNeeded } from "@/lib/scraper/enrich-arabam";
 import { LIFECYCLE } from "@/lib/scraper/listing-lifecycle";
 
+/** Yan bilgilerin (favori sayısı, yakıt kartı, rapor donanım matrisi) en çok bekleneceği süre. */
+const DETAIL_SOFT_TIMEOUT_MS = 2500;
+
 /** Kaynaktaki son kontrol, açılınca öncelik verilecek kadar eski mi (bkz. requestPriorityVerify). */
 function isStaleCheck(lastChecked?: string | Date | null): boolean {
   if (!lastChecked) return true;
@@ -93,9 +96,12 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
     getMarketMap([{ brand, model, year, vehicleClass: carDoc.vehicleClass }]),
     liveFairValue(carDoc),
     loadSegmentPrices(brand, model, carDoc.vehicleClass),
-    cached(`favCount:${carDoc._id}`, CACHE_TTL.short, () => Promise.race([User.countDocuments({ favorites: carDoc._id }), new Promise<number>((r) => setTimeout(() => r(0), 400))])),
+    // Süre sınırları sayfa ISR ile 180 sn saklandığından geniş (DETAIL_SOFT_TIMEOUT_MS): eskiden 400/800 ms'ti; Render'ın 0,1
+    // çekirdeğinde yük altında favori sayımı 1,2-2 sn sürüyor, sınırı aşan çizim "favori 0" ya da yakıt kartsız hâliyle
+    // herkese 3 dk gösterilirdi. Bekleyen yalnızca önbellekte olmayan ilk çizim.
+    cached(`favCount:${carDoc._id}`, CACHE_TTL.short, () => Promise.race([User.countDocuments({ favorites: carDoc._id }), new Promise<number>((r) => setTimeout(() => r(0), DETAIL_SOFT_TIMEOUT_MS))])),
     // Yakıt maliyeti hesaplanamazsa (fiyat kaynağına ulaşılamadı, tüketim bilinmiyor) kart gösterilmez.
-    Promise.race([getFuelCostForCar(carDoc).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 800))]),
+    Promise.race([getFuelCostForCar(carDoc).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), DETAIL_SOFT_TIMEOUT_MS))]),
     // Fiyat skalası: emsallerin yıl, km, hasar ve donanım kademelerine göre medyanı. Ortalama satırı bu kademeyi gösterir.
     loadPriceScale(carDoc._id.toString(), carDoc),
     // Üye ilanına özel: ilanı veren kişinin adı. Derlenen (arabam/otomerkezi) ilanlarda karşılığı yok, sorgu çalıştırılmaz.
@@ -127,7 +133,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
       ])
         .then((r) => r[0] ?? null)
         .catch(() => null),
-      new Promise<null>((r) => setTimeout(() => r(null), 800)),
+      new Promise<null>((r) => setTimeout(() => r(null), DETAIL_SOFT_TIMEOUT_MS)),
     ]),
   ]);
   const similarCars = similar.cars;

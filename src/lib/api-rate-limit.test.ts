@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRateLimit } from "@/lib/api-rate-limit";
+import { checkRateLimit, clientIp } from "@/lib/api-rate-limit";
 
 function requestFromIp(ip: string) {
   return new Request("http://localhost/api/test", {
@@ -54,5 +54,19 @@ describe("checkRateLimit", () => {
 
     expect(checkRateLimit(req("1.1.1.1"), bucket, { limit: 1 })).toBeNull();
     expect(checkRateLimit(req("4.4.4.4"), bucket, { limit: 1 })?.status).toBe(429);
+  });
+});
+
+describe("clientIp", () => {
+  it("Cloudflare'in yazdığı ziyaretçi IP'sini önceler (ikinci Cloudflare katmanında zincirin sonu kenar IP'si olur)", () => {
+    const req = new Request("http://localhost/api/test", {
+      headers: { "cf-connecting-ip": "88.1.2.3", "x-forwarded-for": "88.1.2.3, 172.70.1.1", "x-real-ip": "172.70.1.1" },
+    });
+    expect(clientIp(req)).toBe("88.1.2.3");
+  });
+
+  it("cf-connecting-ip yoksa eskisi gibi x-real-ip, sonra zincirin son halkası", () => {
+    expect(clientIp(new Request("http://localhost/", { headers: { "x-real-ip": "10.0.0.1", "x-forwarded-for": "1.1.1.1, 2.2.2.2" } }))).toBe("10.0.0.1");
+    expect(clientIp(new Request("http://localhost/", { headers: { "x-forwarded-for": "1.1.1.1, 2.2.2.2" } }))).toBe("2.2.2.2");
   });
 });

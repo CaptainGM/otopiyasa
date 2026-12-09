@@ -4,8 +4,16 @@ import { checkImageRateLimit } from "@/lib/image-rate-limit";
 
 export const runtime = "nodejs";
 
+// Render'da sunucu 0,1 çekirdek ve 512 MB: libvips'in varsayılan işlem önbelleği (~50 MB) ve çekirdek sayısı kadar iş
+// parçacığı burada hız kazandırmıyor, yalnız bellek tutuyor. Önünde saklayan bir CDN de yok (Render'ın Cloudflare katmanı
+// yanıtları saklamıyor, cf-cache-status: DYNAMIC; 9 Ara 2026): her yeni ziyaretçide küçültme yeniden yapılıyor.
+sharp.cache(false);
+sharp.concurrency(1);
+
 /** İndirilecek en büyük kaynak fotoğraf: bundan büyüğü işlenmez (bellek/süre koruması). */
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
+/** Açılınca bellekte kaplayacağı en büyük piksel sayısı: küçük dosyalı ama dev çözünürlüklü fotoğraf belleği taşırmasın. */
+const MAX_INPUT_PIXELS = 40_000_000;
 const UPSTREAM_TIMEOUT_MS = 12_000;
 
 const IMMUTABLE = "public, max-age=31536000, s-maxage=31536000, immutable";
@@ -13,8 +21,8 @@ const IMMUTABLE = "public, max-age=31536000, s-maxage=31536000, immutable";
 /**
  * GET /api/img?u=<fotoğraf adresi>&w=<genişlik>
  * İzinli kaynaklardaki fotoğrafı istenen genişliğe küçültüp WebP olarak verir. Yanıt değişmez kabul
- * edilip CDN'de uzun süre saklanır; kaynak/ağ hatasında kısa süreli 502 döner ve istemci özgün
- * adrese düşer.
+ * edilir (tarayıcı bir yıl saklar; Vercel'deyken CDN de saklıyordu, Render'da saklayan CDN yok); kaynak/ağ
+ * hatasında kısa süreli 502 döner ve istemci özgün adrese düşer.
  *
  * Genişlik clampProxyWidth ile 80 px'lik adımlara yuvarlanır: adres CDN'de genişliğe göre
  * saklandığı için serbest w değerleri önbelleği ıskalatıp her seferinde yeni bir küçültme işi
@@ -47,7 +55,7 @@ export async function GET(request: Request) {
     const input = Buffer.from(await upstream.arrayBuffer());
     if (input.length > MAX_SOURCE_BYTES) return new Response("Fotoğraf çok büyük", { status: 413, headers: { "Cache-Control": "no-store" } });
 
-    const output = await sharp(input, { failOn: "none" })
+    const output = await sharp(input, { failOn: "none", limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize({ width, withoutEnlargement: true })
       .webp({ quality: 72, effort: 4 })

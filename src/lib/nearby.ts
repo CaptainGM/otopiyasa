@@ -98,8 +98,9 @@ export async function findNearbyListings(point: { lat: number; lng: number }, li
   }
   const ranked = hits.sort((a, b) => a.hit.distanceKm - b.hit.distanceKm || b.created - a.created).slice(0, limit);
 
-  // 2. adım: yalnızca gösterilecek ilanların ayrıntısı.
-  const docs = (await Car.find({ _id: { $in: ranked.map((r) => r.id) } })
+  // 2. adım: yalnızca gösterilecek ilanların ayrıntısı. Yerleşim önbellekten geldiği için arada satılan/kaldırılan ilan
+  // burada süzülür (eskiden yerleşim yenilenene kadar listede kalıyordu).
+  const docs = (await Car.find({ ...PUBLIC_LISTING_FILTER, _id: { $in: ranked.map((r) => r.id) } })
     .select("title year city price mileage imageUrl images")
     .slice("images", LIST_IMAGE_LIMIT)
     .lean()) as unknown as Array<{ _id: unknown; title: string; year: number; city: string; price: number; mileage: number; imageUrl: string; images?: string[] }>;
@@ -288,7 +289,8 @@ export async function findNearbyPage(
   const slice = pageSlice(rankNearbyCandidates(pool.candidates, options.sort), options.page, options.pageSize);
   if (slice.items.length === 0) return { items: [], total: slice.total, hasMore: false, withoutDistrict: pool.withoutDistrict };
 
-  const docs = (await Car.find({ _id: { $in: slice.items.map((c) => c.id) } })
+  // Havuz önbellekten geliyor: arada satılan/kaldırılan ilan sayfada gösterilmez.
+  const docs = (await Car.find({ ...PUBLIC_LISTING_FILTER, _id: { $in: slice.items.map((c) => c.id) } })
     .select("title year city price mileage imageUrl images")
     .slice("images", LIST_IMAGE_LIMIT)
     .lean()) as unknown as Array<{ _id: unknown; title: string; year: number; city: string; price: number; mileage: number; imageUrl: string; images?: string[] }>;

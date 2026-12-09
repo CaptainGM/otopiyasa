@@ -62,6 +62,23 @@ describe("clusterKeyFor", () => {
     const placed = clusterKeyFor(car("Ankara", "Kadıköy Mah. Çankaya, Ankara", 800_000));
     expect(placed?.district).not.toBe("kadikoy");
   });
+
+  it("aynı il ve adresi bir kez çözer, donmuş sonucu paylaşır; açıklama verilince hatırlananı kullanmaz", () => {
+    const first = clusterKeyFor(car("İstanbul", "Moda Mh. Kadıköy, İstanbul", 1_000_000));
+    const again = clusterKeyFor(car("İstanbul", "Moda Mh. Kadıköy, İstanbul", 450_000));
+    expect(again).toBe(first);
+    expect(Object.isFrozen(first)).toBe(true);
+    // Fiyat sonucu etkilemez; il farklıysa ayrı sonuç.
+    expect(clusterKeyFor(car("Ankara", "Moda Mh. Kadıköy, İstanbul", 1))).not.toBe(first);
+    // Açıklama da yerleşime girer: hatırlanan sonuç kullanılmaz, yeniden hesaplanır (aynı değerde).
+    const withDescription = clusterKeyFor({ ...car("İstanbul", "Moda Mh. Kadıköy, İstanbul", 1), description: "Sahibinden temiz" });
+    expect(withDescription).not.toBe(first);
+    expect(withDescription).toEqual(first);
+    // İlçesi çözülemeyen (il geneli) ve hiç çözülemeyen sonuç da hatırlanır.
+    expect(clusterKeyFor(car("İstanbul", "", 5))).toBe(clusterKeyFor(car("İstanbul", "", 9)));
+    expect(clusterKeyFor(car("Bilinmeyen Yer", "", 5))).toBeNull();
+    expect(clusterKeyFor(car("Bilinmeyen Yer", "", 5))).toBeNull();
+  });
 });
 
 describe("buildClusters", () => {

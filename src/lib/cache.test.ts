@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cached, invalidateCache, staleWindowFor } from "./cache";
+import { cached, invalidateCache, refreshesSettled, staleWindowFor } from "./cache";
 
 describe("staleWindowFor", () => {
   const HOUR = 60 * 60 * 1000;
@@ -124,6 +124,65 @@ describe("cached", () => {
   
     await Promise.all([cached("t:swr", 1, fn), cached("t:swr", 1, fn), cached("t:swr", 1, fn)]);
     expect(calls).toBe(2);
+  });
+
+  it("arka plan yenilemeleri sırayla çalışır: ikinci yenileme ilki bitince başlar", async () => {
+    invalidateCache();
+    await refreshesSettled(); // önceki testten süren yenileme sırayı tutmasın
+    const events: string[] = [];
+    let release: () => void = () => {};
+    let aCalls = 0;
+    let bCalls = 0;
+    const a = async () => {
+      aCalls++;
+      if (aCalls === 1) return "a1";
+      events.push("a başladı");
+      await new Promise<void>((resolve) => (release = resolve));
+      events.push("a bitti");
+      return "a2";
+    };
+    const b = async () => {
+      bCalls++;
+      if (bCalls > 1) events.push("b başladı");
+      return `b${bCalls}`;
+    };
+    await cached("t:sira:a", 1, a);
+    await cached("t:sira:b", 1, b);
+    await new Promise((r) => setTimeout(r, 5));
+
+    expect(await cached("t:sira:a", 1, a)).toBe("a1"); // bayat döner, yenileme hemen başlar
+    expect(await cached("t:sira:b", 1, b)).toBe("b1"); // bayat döner, yenileme sıraya girer
+    await new Promise((r) => setTimeout(r, 5));
+    expect(events).toEqual(["a başladı"]);
+
+    release();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(events).toEqual(["a başladı", "a bitti", "b başladı"]);
+    expect(await cached("t:sira:b", 60_000, b)).toBe("b2");
+  });
+
+  it("sırada beklerken kayıt yenisiyle değişirse eski yenileme hesaplanmaz", async () => {
+    invalidateCache();
+    await refreshesSettled();
+    let release: () => void = () => {};
+    let blockerCalls = 0;
+    const blocker = async () => {
+      blockerCalls++;
+      if (blockerCalls > 1) await new Promise<void>((resolve) => (release = resolve));
+      return blockerCalls;
+    };
+    let calls = 0;
+    const fn = async () => ++calls;
+    await cached("t:engel", 1, blocker);
+    await cached("t:degisen", 1, fn);
+    await new Promise((r) => setTimeout(r, 5));
+    await cached("t:engel", 1, blocker); // sırayı tutan yenileme
+    expect(await cached("t:degisen", 1, fn)).toBe(1); // yenilemesi sırada bekliyor
+    invalidateCache("t:degisen");
+    expect(await cached("t:degisen", 60_000, fn)).toBe(2); // yeni hesap (sıradaki iş değil)
+    release();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(calls).toBe(2); // sıradaki iş kaydın değiştiğini görüp hesaplamadı
   });
 
   it("bayat pencere verilmişse süresi geçen değeri o pencere içinde anında döner, dışında bekletir", async () => {

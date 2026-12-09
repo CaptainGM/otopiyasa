@@ -51,9 +51,14 @@ async function warm(base: string) {
 }
 
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  if (process.env.NODE_ENV !== "production" || process.env.NEXT_PHASE === "phase-production-build") return;
-  if (process.env.WARMUP_DISABLED === "1") return;
-  const base = `http://127.0.0.1:${process.env.PORT || 3000}`;
-  setTimeout(() => void warm(base), START_DELAY_MS).unref?.();
+  // Node'a özgü içe aktarım bu bloğun içinde kalmalı: middleware için edge derlemesi de bu dosyayı derliyor (Next belgesindeki kalıp).
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    if (process.env.NODE_ENV !== "production" || process.env.NEXT_PHASE === "phase-production-build") return;
+    // Olay döngüsü gecikmesi ve çöp toplama ölçeri (yönetici önbellek ucu): açılıştan itibaren, ısıtma kapalı olsa da.
+    const { startRuntimeProbe } = await import("@/lib/runtime-stats");
+    startRuntimeProbe();
+    if (process.env.WARMUP_DISABLED === "1") return;
+    const base = `http://127.0.0.1:${process.env.PORT || 3000}`;
+    setTimeout(() => void warm(base), START_DELAY_MS).unref?.();
+  }
 }

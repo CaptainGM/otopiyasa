@@ -1,7 +1,8 @@
 /**
  * FOTOĞRAF KÜÇÜLTME: bazı kaynaklar fotoğrafı küçük boyutta sunmuyor (VavaCars ve eski Carvak kayıtları
  * tek fotoğraf 0,5–1 MB, Otomerkezi ~100–150 KB, Otoplus yalnızca 1280 px). Bu adresler `/api/img` üzerinden istenir:
- * sunucu bir kez küçültür, CDN yıllarca saklar; kullanıcı ~15–25 KB indirir. Yalnızca aşağıdaki
+ * sunucu küçültür, tarayıcı bir yıl saklar (Render'da saklayan CDN yok: her yeni ziyaretçide yeniden küçültülür);
+ * kullanıcı ~15–25 KB indirir. Yalnızca aşağıdaki
  * kaynaklara izin verilir (açık proxy olmasın).
  */
 export interface ProxyHost {

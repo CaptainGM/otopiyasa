@@ -34,25 +34,49 @@ export interface MapCluster {
 }
 
 
-export function clusterKeyFor(car: ClusterInput): {
+export interface ClusterPlacement {
   key: string;
   lat: number;
   lng: number;
   district: string;
   level: "district" | "province";
-} | null {
-  
-  const placed = resolvePlacement(car.city || "", car.address, 0, car.description);
-  if (!placed) return null;
+}
 
-  const district = placed.level === "district" ? placed.district || "" : "";
-  return {
-    key: `${car.city}|${district}`,
-    lat: placed.lat,
-    lng: placed.lng,
-    district,
-    level: placed.level,
-  };
+/**
+ * İl + adres → küme sonucu, süreç boyunca hatırlanır. resolvePlacement ilan başına ~15-25 µs işlemci tutuyor ve aynı adresler
+ * tekrar tekrar geliyor: harita kümeleri her yenilemede ~8 bin il/adres çiftini, İstanbul yerleşimi ~12 bin ilanı (yalnız ~800
+ * farklı adres) baştan çözüyordu. Render'ın 0,1 çekirdeğinde küme yenilemesi (yerelde 187 ms işlemci) olay döngüsünü ~2-3 sn
+ * kilitliyor, o sırada gelen istekler bekliyordu (9 Ara 2026 ölçümü). Sonuç yalnız il ve adrese bağlı; açıklama verilmişse
+ * (sonuç ona da bağlı) hatırlanmaz. Paylaşılan nesne dondurulur, çağıran değiştiremez.
+ */
+const placementMemo = new Map<string, ClusterPlacement | null>();
+const PLACEMENT_MEMO_MAX = 30_000;
+
+export function clusterKeyFor(car: ClusterInput): ClusterPlacement | null {
+  const memoKey = car.description ? undefined : `${car.city}\u0001${car.address ?? ""}`;
+  if (memoKey !== undefined) {
+    const known = placementMemo.get(memoKey);
+    if (known !== undefined) return known;
+  }
+
+  const placed = resolvePlacement(car.city || "", car.address, 0, car.description);
+  let result: ClusterPlacement | null = null;
+  if (placed) {
+    const district = placed.level === "district" ? placed.district || "" : "";
+    result = Object.freeze({
+      key: `${car.city}|${district}`,
+      lat: placed.lat,
+      lng: placed.lng,
+      district,
+      level: placed.level,
+    });
+  }
+
+  if (memoKey !== undefined) {
+    if (placementMemo.size >= PLACEMENT_MEMO_MAX) placementMemo.clear();
+    placementMemo.set(memoKey, result);
+  }
+  return result;
 }
 
 export function buildClusters(cars: ClusterInput[]): {

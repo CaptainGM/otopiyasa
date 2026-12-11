@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { cached, CACHE_TTL } from "@/lib/cache";
+import { carDocCacheKey } from "@/lib/revalidate-listing";
 import { isLeanCarDoc } from "@/lib/serialize-car";
 import { formatPrice } from "@/lib/utils";
 import { CarDetailBody } from "./CarDetailBody";
@@ -32,7 +33,7 @@ interface CarDetailPageProps {
 }
 
 const getCachedCar = cache(async (id: string) => {
-  return cached(`car-doc:${id}`, CACHE_TTL.short, async () => {
+  return cached(carDocCacheKey(id), CACHE_TTL.short, async () => {
     await connectDB();
     return Car.findById(id).lean();
   });

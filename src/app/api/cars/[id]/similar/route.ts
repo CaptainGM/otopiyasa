@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { Types } from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
-import { getSimilarIdsCached, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
+import { getSimilarListsCached, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
 import { serializeCarListItem } from "@/lib/serialize-car-list-item";
 import type { DescDamageRecord } from "@/types";
 
 /**
  * İlan sayfasının benzer ilan kartları: ilk sayfa bölüm ekrana yaklaşınca, devamı "Daha fazlasını gör" ile buradan gelir.
- * Sıralı kimlik listesi ilan sayfasının değerleme raporuyla aynı önbellek kaydından okunur (getSimilarIdsCached, 5 dk);
- * cevap 10 dk CDN'de tutulur.
+ * Kartlar ucuzdan pahalıya (byPrice); liste ilan sayfası ve mobil ilan detayıyla aynı önbellek kaydından okunur
+ * (getSimilarListsCached, 5 dk); cevap 10 dk CDN'de tutulur.
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       } | null>();
     if (!car) return NextResponse.json({ items: [], total: 0 }, { status: 404 });
 
-    const ids = await getSimilarIdsCached(
+    const { byPrice: ids } = await getSimilarListsCached(
       id,
       { brand: car.brand, model: car.model, year: car.year, mileage: car.mileage, vehicleClass: car.vehicleClass },
       car

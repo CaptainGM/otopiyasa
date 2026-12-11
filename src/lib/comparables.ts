@@ -86,3 +86,15 @@ export function rankSimilar<T extends ComparableCandidate>(
     .slice(0, limit)
     .map((row) => row.candidate);
 }
+
+/**
+ * Ucuzdan pahalıya; aynı fiyatta önceki sıra (benzerlik) korunur, fiyatı olmayan sona. Kullanıcı benzer ilanları fiyat sırasıyla
+ * görmek istedi (11 Ara 2026).
+ */
+export function byPriceAscending<T extends { price?: number | null }>(rows: T[]): T[] {
+  const key = (row: T) => (typeof row.price === "number" && row.price > 0 ? row.price : Number.POSITIVE_INFINITY);
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => key(a.row) - key(b.row) || a.index - b.index)
+    .map(({ row }) => row);
+}

@@ -7,6 +7,7 @@ import { accuracyInputLevel, predictionAccuracy } from "@/lib/prediction-accurac
 import { buildBuyerChecklist, formChecklistInput } from "@/lib/buyer-checklist";
 import { familyDepreciationEffects } from "@/lib/family-depreciation";
 import { priceRange, priceRangeFactors } from "@/lib/price-interval";
+import { byPriceAscending } from "@/lib/comparables";
 
 export async function POST(request: Request) {
   try {
@@ -56,6 +57,8 @@ export async function POST(request: Request) {
     const range = priceRange(result.predictedPrice, priceRangeFactors(result, year, inputLevel));
     return NextResponse.json({
       ...result,
+      // Emsaller tahminde en yakından seçilir; ekranda (web ve mobil) ucuzdan pahalıya gösterilir.
+      comparables: byPriceAscending(result.comparables),
       lowerBound: range?.low80,
       upperBound: range?.high80,
       range,

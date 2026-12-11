@@ -17,7 +17,8 @@ import { CompareButton } from "@/components/CompareButton";
 import { CarPriceHistoryChart } from "@/components/CarPriceHistoryChart";
 import { PriceHistogram } from "@/components/PriceHistogram";
 import { PricePredictionBadge } from "@/components/PricePredictionBadge";
-import { getSimilarIdsCached, loadComparables, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
+import { getSimilarListsCached, loadComparables, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
+import { byPriceAscending } from "@/lib/comparables";
 import { SimilarListings } from "@/components/SimilarListings";
 import { SourceBadge } from "@/components/SourceBadge";
 import { Icon } from "@/components/Icon";
@@ -104,15 +105,16 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
     loadPriceScale(carDoc._id.toString(), carDoc),
     // Üye ilanına özel: ilanı veren kişinin adı. Derlenen (arabam/otomerkezi) ilanlarda karşılığı yok, sorgu çalıştırılmaz.
     carDoc.sourceSite === "user" && carDoc.ownerId ? User.findById(carDoc.ownerId).select("name").lean<{ name?: string }>() : Promise.resolve(null),
-    // Benzer ilanlar: burada yalnız sayı ve değerleme raporunun 12 emsali (rapor alanlarıyla). Kartlar bölüm ekrana yaklaşınca
-    // istemcide /api/cars/[id]/similar'dan gelir; sıralı liste ikisinde de aynı önbellek kaydı (getSimilarIdsCached).
-    cached(`similar:v3:${carDoc._id.toString()}|${brand}|${model}|${year}|${carDoc.mileage}`, CACHE_TTL.medium, async () => {
-      const ids = await getSimilarIdsCached(
+    // Benzer ilanlar: burada yalnız sayı ve değerleme raporunun 12 emsali (rapor alanlarıyla). Emsal seçimi benzerlikle (en
+    // benzer 12), gösterim ucuzdan pahalıya. Kartlar bölüm ekrana yaklaşınca istemcide /api/cars/[id]/similar'dan ucuzdan
+    // pahalıya gelir; liste ikisinde de aynı önbellek kaydı (getSimilarListsCached).
+    cached(`similar:v4:${carDoc._id.toString()}|${brand}|${model}|${year}|${carDoc.mileage}`, CACHE_TTL.medium, async () => {
+      const { ranked } = await getSimilarListsCached(
         carDoc._id.toString(),
         { brand, model, year: carDoc.year, mileage: carDoc.mileage, vehicleClass: carDoc.vehicleClass },
         carDoc
       );
-      return { total: ids.length, comparables: await loadComparables(ids.slice(0, 12)) };
+      return { total: ranked.length, comparables: byPriceAscending(await loadComparables(ranked.slice(0, 12))) };
     }),
     // Değerleme raporundaki donanım matrisi: karşılaştırma ekranıyla aynı hesap (aynı paketteki ilanların payı dahil). Gecikirse
     // rapor yalnızca metin ve kurallarla kendisi hesaplar.

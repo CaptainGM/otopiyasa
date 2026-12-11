@@ -12,7 +12,7 @@ import { getCurrentUser, requireAdmin } from "@/lib/auth";
 import { logAudit } from "@/lib/audit-log";
 import { buildPriceBins } from "@/lib/price-bins";
 import { loadSegmentPrices } from "@/lib/segment-prices";
-import { getSimilarCarIds, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
+import { getSimilarListsCached, loadCarsInOrder, SIMILAR_PAGE_SIZE } from "@/lib/recommendations";
 import { serializeCarListItem } from "@/lib/serialize-car-list-item";
 import { enrichArabamCarIfNeeded } from "@/lib/scraper/enrich-arabam";
 import { cached, CACHE_TTL } from "@/lib/cache";
@@ -79,15 +79,15 @@ export async function GET(
       getMarketMap([{ brand: carDoc.brand, model: carDoc.model, year: carDoc.year, vehicleClass: carDoc.vehicleClass }]),
       cached(`car-fav-count:${carDoc._id}`, CACHE_TTL.short, () => User.countDocuments({ favorites: carDoc._id })),
       loadSegmentPrices(carDoc.brand, carDoc.model, carDoc.vehicleClass),
-      // Benzer ilanlar: web ilan sayfası ve /api/cars/:id/similar ile aynı sıra (aynı ilan belgesiyle); ilk sayfa burada,
-      // kalanı uygulamanın "Daha fazlasını gör" düğmesiyle sayfa sayfa. Toplam sayı başlıkta ve düğmede gösterilir.
-      cached(`similar:v2:${carDoc._id}|${carDoc.year}|${carDoc.mileage}|${carDoc.price}`, CACHE_TTL.medium, async () => {
-        const ids = await getSimilarCarIds(
+      // Benzer ilanlar: web kartları ve /api/cars/:id/similar ile aynı sıra (ucuzdan pahalıya, aynı önbellek kaydı); ilk sayfa
+      // burada, kalanı uygulamanın "Daha fazlasını gör" düğmesiyle sayfa sayfa. Toplam sayı başlıkta ve düğmede gösterilir.
+      cached(`similar:v3:${carDoc._id}|${carDoc.year}|${carDoc.mileage}|${carDoc.price}`, CACHE_TTL.medium, async () => {
+        const { byPrice } = await getSimilarListsCached(
           carDoc._id.toString(),
           { brand: carDoc.brand, model: carDoc.model, year: carDoc.year, mileage: carDoc.mileage, vehicleClass: carDoc.vehicleClass },
           carDoc
         );
-        return { total: ids.length, cars: await loadCarsInOrder(ids.slice(0, SIMILAR_PAGE_SIZE)) };
+        return { total: byPrice.length, cars: await loadCarsInOrder(byPrice.slice(0, SIMILAR_PAGE_SIZE)) };
       }),
       // Web ilan sayfasıyla aynı adil değer (mobildeki gösterge ve fiyat analizi kartı bunu kullanır).
       liveFairValue(carDoc).catch(() => null),

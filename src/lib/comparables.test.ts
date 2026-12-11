@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { familyQuery, mileageWindow, rankSimilar, similarQuery } from "./comparables";
+import { byPriceAscending, familyQuery, mileageWindow, rankSimilar, similarQuery } from "./comparables";
 
 describe("rankSimilar", () => {
   const row = (year: number, mileage: number, id = `${year}-${mileage}`) => ({ id, year, mileage });
@@ -63,5 +63,20 @@ describe("sorgu kuralları", () => {
   it("araç sınıfı otomobil ise eski kayıtları (sınıfsız) da kapsar", () => {
     const query = familyQuery({ brand: "Fiat", model: "Egea", vehicleClass: "otomobil" });
     expect(query.vehicleClass).toEqual({ $in: ["otomobil", null] });
+  });
+});
+
+describe("byPriceAscending", () => {
+  it("ucuzdan pahalıya dizer, aynı fiyatta benzerlik sırasını korur, fiyatsızı sona atar", () => {
+    const rows = [
+      { id: "a", price: 900_000 },
+      { id: "b", price: 0 },
+      { id: "c", price: 750_000 },
+      { id: "d", price: 900_000 },
+      { id: "e", price: null },
+      { id: "f", price: 600_000 },
+    ];
+    expect(byPriceAscending(rows).map((r) => r.id)).toEqual(["f", "c", "a", "d", "b", "e"]);
+    expect(rows.map((r) => r.id)).toEqual(["a", "b", "c", "d", "e", "f"]);
   });
 });

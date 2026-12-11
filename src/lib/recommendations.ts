@@ -2,7 +2,7 @@ import { Car } from "@/models/Car";
 import { User } from "@/models/User";
 import { getMarketMap } from "@/lib/market-price";
 import { attachMarketToCars, isLeanCarDoc, LeanCarDoc } from "@/lib/serialize-car";
-import { similarQuery, rankSimilar } from "@/lib/comparables";
+import { byPriceAscending, similarQuery, rankSimilar } from "@/lib/comparables";
 import { matchesTier, packageKey, SCALE_TIERS } from "@/lib/price-scale";
 import { toScaleCar } from "@/lib/price-scale-data";
 import { Car as CarType } from "@/types";
@@ -133,6 +133,10 @@ export interface SimilarSubject {
  * kademesi), geri kalanlar sonra; her grup kendi içinde yıl ve km yakınlığına göre.
  */
 export async function getSimilarCarIds(carId: string, subject: SimilarSubject, subjectDoc?: ScaleSource): Promise<string[]> {
+  return (await rankSimilarPool(carId, subject, subjectDoc)).map((doc) => String(doc._id));
+}
+
+async function rankSimilarPool(carId: string, subject: SimilarSubject, subjectDoc?: ScaleSource): Promise<RankRow[]> {
   const pool = (await Car.find({
     ...PUBLIC_LISTING_FILTER,
     ...similarQuery(subject),
@@ -150,17 +154,25 @@ export async function getSimilarCarIds(carId: string, subject: SimilarSubject, s
   const exact = pool.filter(isExact);
   const rest = pool.filter((doc) => !isExact(doc));
   const near = { year: subject.year, mileage: subject.mileage };
-  return [...rankSimilar(exact, near, SIMILAR_POOL_LIMIT), ...rankSimilar(rest, near, SIMILAR_POOL_LIMIT)].map((doc) => String(doc._id));
+  return [...rankSimilar(exact, near, SIMILAR_POOL_LIMIT), ...rankSimilar(rest, near, SIMILAR_POOL_LIMIT)];
+}
+
+/** Benzer ilanların iki sırası: `ranked` en benzerden (raporun emsallerini seçer), `byPrice` ucuzdan pahalıya (kartlar). */
+export interface SimilarLists {
+  ranked: string[];
+  byPrice: string[];
 }
 
 /**
- * Benzer ilanların sıralı kimlikleri, tek önbellek anahtarıyla: ilan sayfası (değerleme raporunun emsalleri) ile kartları veren
- * /api/cars/[id]/similar aynı kaydı okur. Kartlar sayfadan ayrı yüklendiği için ayrı anahtar sıralamayı iki kez yaptırırdı.
+ * Benzer ilan listeleri, tek önbellek anahtarıyla: ilan sayfası (değerleme raporunun emsalleri), kartları veren
+ * /api/cars/[id]/similar ve mobilin ilan detayı aynı kaydı okur. Kartlar sayfadan ayrı yüklendiği için ayrı anahtar sıralamayı
+ * iki kez yaptırırdı; mobilin ilk sayfası ile devamı da aynı sıradan gelmeli.
  */
-export function getSimilarIdsCached(carId: string, subject: SimilarSubject, subjectDoc?: ScaleSource): Promise<string[]> {
-  return cached(`similar-ids:v3:${carId}|${subject.year ?? ""}|${subject.mileage ?? ""}`, CACHE_TTL.medium, () =>
-    getSimilarCarIds(carId, subject, subjectDoc)
-  );
+export function getSimilarListsCached(carId: string, subject: SimilarSubject, subjectDoc?: ScaleSource): Promise<SimilarLists> {
+  return cached(`similar-ids:v4:${carId}|${subject.year ?? ""}|${subject.mileage ?? ""}`, CACHE_TTL.medium, async () => {
+    const rows = await rankSimilarPool(carId, subject, subjectDoc);
+    return { ranked: rows.map((doc) => String(doc._id)), byPrice: byPriceAscending(rows).map((doc) => String(doc._id)) };
+  });
 }
 
 /** Değerleme raporunun emsal satırı: raporun okuduğu alanlar. */

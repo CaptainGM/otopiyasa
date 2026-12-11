@@ -106,6 +106,14 @@ export async function verifyAndApply(car: VerifyTarget, options: { priority?: bo
   return outcome;
 }
 
+/**
+ * Sonuç ilan sayfasında görünen bir şeyi değiştirdi mi. "Yayında" sonucu da değiştirir: son kontrol tarihi yazılır (markSeenAlive).
+ * Eskiden yalnız arşiv/güncelleme sayılıyordu; ilan sayfası önbellekte durduğu için "Kaynakta son kontrol" eski tarihte kalıyordu.
+ */
+export function changesListingPage(result: { status?: unknown; archived?: unknown; updated?: unknown }): boolean {
+  return result.status === "active" || Boolean(result.archived) || Boolean(result.updated);
+}
+
 /** Bekçi: sıradaki isteği atomik olarak alır (iki kopya aynı isteği almaz). */
 export async function claimVerifyRequest(now = new Date()) {
   return VerifyRequest.findOneAndUpdate(

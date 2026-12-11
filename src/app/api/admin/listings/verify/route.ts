@@ -7,7 +7,7 @@ import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { VerifyRequest } from "@/models/VerifyRequest";
 import { INVENTORY_ONLY_SOURCES } from "@/lib/scraper/verify-listing";
-import { agoText, homeWatcherStatus, REQUEST_WAIT_MS, verifyAndApply } from "@/lib/scraper/verify-request";
+import { agoText, changesListingPage, homeWatcherStatus, REQUEST_WAIT_MS, verifyAndApply } from "@/lib/scraper/verify-request";
 import { isManualArchive, MANUAL_ARCHIVE_REASON } from "@/lib/archive-reason";
 import { logAudit } from "@/lib/audit-log";
 
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     }
     if (request.status === "done" && request.result) {
       // Bekçi Next dışında çalıştığı için sayfa önbelleğini o yenileyemez; sonucu ilk okuyan burası yeniler.
-      if (request.result.archived || request.result.updated) revalidateListing(request.car);
+      if (changesListingPage(request.result)) revalidateListing(request.car);
       return NextResponse.json({ success: true, done: true, ...request.result }, { headers: NO_STORE });
     }
     return NextResponse.json({
@@ -165,7 +165,7 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await verifyAndApply(car.toObject(), { priority: true });
-    if (result.archived || result.updated) revalidateListing(car._id);
+    if (changesListingPage(result)) revalidateListing(car._id);
     return NextResponse.json({ success: true, carId, ...result });
   } catch (error: any) {
     console.error("Listing verify API error:", error);

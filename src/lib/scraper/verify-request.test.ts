@@ -15,7 +15,7 @@ vi.mock("@/lib/scraper/verify-listing", () => ({
   sanitizeRefresh: (listing: unknown) => listing,
 }));
 
-const { agoText, verifyAndApply } = await import("./verify-request");
+const { agoText, changesListingPage, verifyAndApply } = await import("./verify-request");
 
 const car = (extra: Record<string, unknown> = {}) => ({
   _id: new Types.ObjectId(),
@@ -86,5 +86,18 @@ describe("agoText", () => {
     expect(agoText(new Date(now - 12 * 60_000), now)).toBe("12 dk önce");
     expect(agoText(new Date(now - 3 * 3_600_000), now)).toBe("3 saat önce");
     expect(agoText(new Date(now - 3 * 86_400_000), now)).toBe("3 gün önce");
+  });
+});
+
+describe("changesListingPage", () => {
+  it("ilan yayında çıkınca da sayfa yenilenir (son kontrol tarihi değişti)", () => {
+    expect(changesListingPage({ status: "active" })).toBe(true);
+    expect(changesListingPage({ status: "gone", archived: true })).toBe(true);
+    expect(changesListingPage({ status: "active", updated: true })).toBe(true);
+  });
+
+  it("kaynağa ulaşılamayınca sayfa boşuna yenilenmez", () => {
+    expect(changesListingPage({ status: "error" })).toBe(false);
+    expect(changesListingPage({ status: "blocked", archived: false, updated: false })).toBe(false);
   });
 });

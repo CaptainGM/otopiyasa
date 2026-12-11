@@ -245,7 +245,8 @@ export function AdminListingPanel({
         setNote({ tone: "warn", text: `Kaynak kontrol edilemedi, ilan olduğu gibi bırakıldı. ${data.reason || ""}`.trim() });
       }
       setConfirm(null);
-      if (action !== "verify" || data.archived || data.updated) router.refresh();
+      // "Yayında" sonucu da sayfayı değiştirir (son kontrol tarihi); sunucu önbelleği bu sonuçta da yeniliyor.
+      if (action !== "verify" || data.status === "active" || data.archived || data.updated) router.refresh();
     } catch (e) {
       setNote({ tone: "error", text: (e as Error).message });
     } finally {

@@ -60,6 +60,24 @@ export function turkeyDayList(days: number, now: Date = new Date()): string[] {
   return list;
 }
 
+/**
+ * GG.AA.YYYY günlerini tekilleştirir, geçersizleri atar ve en yeniden en eskiye TARİHE göre sıralar.
+ *
+ * Metin sıralaması bu biçimde yanlıştır: "30.11.2026" > "13.12.2026" olduğundan ay dönümünde önceki ayın
+ * son günleri listenin başına kaçar ve "en eski gün" diye yanlış gün seçilir.
+ */
+export function sortTurkeyDaysDesc(dayStrs: string[]): { date: string; start: Date }[] {
+  const seen = new Set<string>();
+  const days: { date: string; start: Date }[] = [];
+  for (const date of dayStrs) {
+    if (seen.has(date)) continue;
+    seen.add(date);
+    const start = turkeyDayStartFromStr(date);
+    if (start) days.push({ date, start });
+  }
+  return days.sort((a, b) => b.start.getTime() - a.start.getTime());
+}
+
 /** Gün filtresinin en geriye gidebildiği gün sayısı (gün gün tablo için). */
 export const SUMMARY_RANGE_DAYS = 14;
 

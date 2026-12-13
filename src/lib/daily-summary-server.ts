@@ -8,13 +8,17 @@ import {
   buildDailySummary,
   daemonBySource,
   manualBySource,
+  sortTurkeyDaysDesc,
   turkeyDayStart,
   turkeyDayStartFromStr,
   watcherDelta,
   type DailySummary,
 } from "@/lib/daily-summary";
 
-type CarCounts = { active: Record<string, number>; added: Record<string, number>; removed: Record<string, number> };
+/** Bir Türkiye gününün kaynak bazında gerçek sayıları: gün sonu aktif, o gün eklenen, o gün arşivlenen. */
+type DayCounts = { active: Record<string, number>; added: Record<string, number>; removed: Record<string, number> };
+/** Gün başlangıcı (ms) → o günün sayıları. Her gün AYRI tutulur; aralık görünümünde günler toplanmaz. */
+type CarCounts = Map<number, DayCounts>;
 
 type HourlyRow = { dateStr?: string; bySource?: Record<string, { inserted?: number; updated?: number; deleted?: number }> };
 type WatcherRow = { dateStr?: string; checked?: number; activeSeconds?: number; inserted?: number; archived?: number; updated?: number; listCorrected?: number };
@@ -33,7 +37,7 @@ type ManualRow = {
  * Önbellek GÜN KÜMESİNE göre anahtarlanır: "Bugün" görünümü ile "son 14 gün" tablosu aynı gün için
  * farklı aralıklar istediğinden tek bir güne kilitlemek yanlış sonuç verirdi.
  */
-let cachedCounts: { key: string; at: number; value: CarCounts; activeByDay: Map<number, Record<string, number>> } | null = null;
+let cachedCounts: { key: string; at: number; value: CarCounts } | null = null;
 const COUNTS_TTL_MS = 20_000;
 
 /** Seçilen Türkiye günlerinin [başlangıç, bitiş) aralığı; her gün kendi başına sorgulanır. */
@@ -71,24 +75,28 @@ async function loadCarCounts(dayStarts: Date[]): Promise<CarCounts> {
     })
   );
 
-  const value: CarCounts = { active: {}, added: {}, removed: {} };
-  for (const { rows } of perDay) {
+  // Eskiden eklenen/arşivlenen sayıları tüm günler üzerinden TOPLANIP her güne aynı yazılıyordu: "son 14 gün"
+  // tablosunda her satırın Toplam'ı 14 günün toplamını gösteriyordu. Artık her gün yalnız kendi sayısını taşır.
+  const value: CarCounts = new Map();
+  for (const { dayStart, rows } of perDay) {
+    const day: DayCounts = { active: {}, added: {}, removed: {} };
     for (const row of rows) {
-      value.added[row.source] = (value.added[row.source] || 0) + row.added;
-      value.removed[row.source] = (value.removed[row.source] || 0) + row.removed;
+      day.active[row.source] = row.active;
+      day.added[row.source] = row.added;
+      day.removed[row.source] = row.removed;
     }
+    value.set(dayStart.getTime(), day);
   }
-  cachedCounts = { key, at: now, value, activeByDay: new Map(perDay.map(({ dayStart, rows }) => {
-    const perSource: Record<string, number> = {};
-    for (const row of rows) perSource[row.source] = row.active;
-    return [dayStart.getTime(), perSource] as const;
-  })) };
+  cachedCounts = { key, at: now, value };
   return value;
 }
 
-/** Önbellekteki gün sonu aktif sayıları; tek gün görünümü de buradan okur. */
-function activeOn(dayStart: Date): Record<string, number> {
-  return cachedCounts?.activeByDay?.get(dayStart.getTime()) || {};
+/**
+ * Bir günün sayıları. Sonuç, çağıranın kendi `loadCarCounts` dönüşünden okunur; ortak önbellekten okunsaydı
+ * araya giren başka bir istek (ör. aynı anda "Bugün" ile "son 14 gün") önbelleği değiştirip boş sonuç verdirebilirdi.
+ */
+function countsOn(counts: CarCounts, dayStart: Date): DayCounts {
+  return counts.get(dayStart.getTime()) || { active: {}, added: {}, removed: {} };
 }
 
 /** Tek bir kaynağın gün filtresine göre özeti. `dateStr` verilmezse bugün. */
@@ -108,11 +116,12 @@ export async function loadDailySummary(now = new Date(), dateStr?: string): Prom
       .lean<ManualRow[]>(),
   ]);
 
+  const dayCounts = countsOn(counts, dayStart);
   return buildDailySummary({
     date,
-    active: activeOn(dayStart),
-    truthAdded: counts.added,
-    truthRemoved: counts.removed,
+    active: dayCounts.active,
+    truthAdded: dayCounts.added,
+    truthRemoved: dayCounts.removed,
     watcher: watcherDelta(watcherHours),
     daemon: daemonBySource(daemonHours),
     manual: manualBySource(manualLogs),
@@ -139,17 +148,21 @@ export interface DailySummaryRange {
  * bir günü saklar. Aktif ilan sayısı geçmiş günler için geriye dönük hesaplanamaz, o yüzden satırlarda
  * aktif sütunu boş bırakılır (arayüz tire gösterir).
  */
-export async function loadDailyRange(dayStrs: string[], now = new Date()): Promise<DailySummaryRange> {
-  const days = [...new Set(dayStrs)].filter((d) => turkeyDayStartFromStr(d) !== null).sort().reverse();
-  if (days.length === 0) return { days: [], hasData: false };
+export async function loadDailyRange(dayStrs: string[]): Promise<DailySummaryRange> {
+  // Tarihe göre sırala (metne göre değil): yoksa ay dönümünde 30.11, 13.12'nin önüne geçer ve son eleman
+  // "en eski gün" olmaktan çıkar; manuel kayıt sorgusu da o yanlış günden başlayıp en eski günü kaçırırdı.
+  const sorted = sortTurkeyDaysDesc(dayStrs);
+  if (sorted.length === 0) return { days: [], hasData: false };
+  const days = sorted.map((d) => d.date);
+  const oldestStart = sorted[sorted.length - 1].start;
 
   const [counts, daemonHours, watcherHours, manualLogs] = await Promise.all([
-    loadCarCounts(days.map((d) => turkeyDayStartFromStr(d) as Date)),
+    loadCarCounts(sorted.map((d) => d.start)),
     HourlyScrapeStat.find({ dateStr: { $in: days } }).select("dateStr bySource").lean<HourlyRow[]>(),
     HomeWatcherHour.find({ watcherId: HOME_WATCHER_ID, dateStr: { $in: days } })
       .select("dateStr checked activeSeconds inserted archived updated listCorrected")
       .lean<WatcherRow[]>(),
-    ManualScrapeLog.find({ createdAt: { $gte: turkeyDayStartFromStr(days[days.length - 1]) as Date } })
+    ManualScrapeLog.find({ createdAt: { $gte: oldestStart } })
       .select("source inserted updated deleted bySource createdAt")
       .lean<ManualRow[]>(),
   ]);
@@ -170,8 +183,8 @@ export async function loadDailyRange(dayStrs: string[], now = new Date()): Promi
   const daemonByDay = groupBy(daemonHours);
   const watcherByDay = groupBy(watcherHours);
 
-  const results = days.map((date) => {
-    const dayStart = turkeyDayStartFromStr(date) as Date;
+  const results = sorted.map(({ date, start: dayStart }) => {
+    const dayCounts = countsOn(counts, dayStart);
     const manualForDay = manualLogs.filter((log) => {
       const at = (log as { createdAt?: Date }).createdAt;
       if (!at) return false;
@@ -182,9 +195,9 @@ export async function loadDailyRange(dayStrs: string[], now = new Date()): Promi
     const summary: DailySummaryDay = {
       ...buildDailySummary({
         date,
-        active: activeOn(dayStart),
-        truthAdded: counts.added,
-        truthRemoved: counts.removed,
+        active: dayCounts.active,
+        truthAdded: dayCounts.added,
+        truthRemoved: dayCounts.removed,
         watcher: watcherDelta(watcherRows),
         daemon: daemonBySource(daemonByDay.get(date) || []),
         manual: manualBySource(manualForDay),

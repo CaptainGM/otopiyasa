@@ -4,6 +4,7 @@ import {
   daemonBySource,
   emptyDelta,
   manualBySource,
+  sortTurkeyDaysDesc,
   turkeyDayList,
   turkeyDayStart,
   turkeyDayStartFromStr,
@@ -52,6 +53,23 @@ describe("turkeyDayList", () => {
   it("ay sınırını doğru geçer", () => {
     const now = new Date("2026-11-01T10:00:00Z"); // Türkiye 1 Kasım
     expect(turkeyDayList(2, now)).toEqual(["01.11.2026", "31.10.2026"]);
+  });
+});
+
+describe("sortTurkeyDaysDesc", () => {
+  it("ay dönümünde metne göre değil tarihe göre sıralar", () => {
+    // Metin sıralamasında "30.11.2026" > "13.12.2026" çıkar ve listenin başına kaçardı.
+    const now = new Date("2026-12-13T10:00:00Z"); // Türkiye 13 Aralık
+    const sorted = sortTurkeyDaysDesc(turkeyDayList(14, now)).map((d) => d.date);
+    expect(sorted[0]).toBe("13.12.2026");
+    expect(sorted[sorted.length - 1]).toBe("30.11.2026");
+    expect(sorted).toEqual(turkeyDayList(14, now));
+  });
+
+  it("yıl dönümünü ve karışık girdiyi doğru sıralar, tekrarları ve geçersizleri atar", () => {
+    const sorted = sortTurkeyDaysDesc(["31.12.2026", "02.01.2027", "31.02.2026", "01.01.2027", "31.12.2026", "x"]);
+    expect(sorted.map((d) => d.date)).toEqual(["02.01.2027", "01.01.2027", "31.12.2026"]);
+    expect(sorted[0].start.toISOString()).toBe("2027-01-01T21:00:00.000Z");
   });
 });
 

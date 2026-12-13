@@ -146,21 +146,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
   }
 
   /// Bekçinin henüz hiç kontrol etmediği ilanların sayfalı listesi.
-  void _openUnverifiedSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.8,
-        maxChildSize: 0.95,
-        builder: (_, controller) =>
-            _UnverifiedList(api: _api, scrollController: controller),
-      ),
-    );
-  }
+  void _openUnverifiedSheet() => showUnverifiedListingsSheet(context);
 
   /// Saat satırına dokununca o saatte arşive giden ve eklenen ilanların listesi.
   void _openHourSheet(String date, int hour, int archived, int inserted) {
@@ -717,6 +703,22 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
 }
 
 /// Bekçinin henüz hiç doğrulamadığı Arabam ilanları: sayfa sayfa yüklenir, ilana dokununca kaynağı açılır.
+/// Bekçinin henüz hiç kontrol etmediği Arabam ilanlarının listesi (Genel sekmesindeki sayaçtan da açılır).
+void showUnverifiedListingsSheet(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.8,
+      maxChildSize: 0.95,
+      builder: (_, controller) => _UnverifiedList(api: ApiService(), scrollController: controller),
+    ),
+  );
+}
+
 class _UnverifiedList extends StatefulWidget {
   const _UnverifiedList({required this.api, required this.scrollController});
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
+import 'package:otopiyasa/widgets/admin/admin_kit.dart';
 
 /// Sunucu motoru kontrolü — web yönetim panelindeki Başlat / Durdur / Yeniden başlat düğmeleri ve çalışma modu
 /// seçimi (bkz. DaemonStatsPanel.tsx). Düğme motora yalnızca komut bırakır; taramayı Oracle'daki motor yapar.
@@ -60,85 +61,95 @@ class _AdminMotorControlsState extends State<AdminMotorControls> {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
+    final accent = adminAccentText(context);
     final command = widget.daemon['command']?.toString() ?? 'run';
     final mode = widget.daemon['mode']?.toString() ?? 'hybrid';
     final stopped = command == 'stop';
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('MOTOR KONTROLÜ', style: AppText.eyebrow(context)),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: stopped
-                      ? FilledButton.icon(
-                          onPressed: _busy ? null : () => _send('start'),
-                          icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                          label: const Text('Motoru başlat'),
-                        )
-                      : OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _send('stop', confirm: 'Motor durdurulursa kurumsal kaynak taraması ve otomatik bakım yeniden başlatılana kadar çalışmaz.'),
-                          icon: Icon(Icons.stop_rounded, size: 20, color: c.pricey),
-                          label: Text('Durdur', style: TextStyle(color: c.pricey)),
+    return AdminPanel(
+      icon: Icons.tune,
+      title: 'Motor kontrolü',
+      subtitle: 'Düğme motora yalnızca komut bırakır; taramayı sunucudaki motor yapar.',
+      trailing: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: stopped
+                    ? FilledButton.icon(
+                        onPressed: _busy ? null : () => _send('start'),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                        label: const Text('Motoru başlat'),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _send(
+                                'stop',
+                                confirm:
+                                    'Motor durdurulursa kurumsal kaynak taraması ve otomatik bakım yeniden başlatılana kadar çalışmaz.',
+                              ),
+                        icon: Icon(Icons.stop_rounded, size: 20, color: c.pricey),
+                        label: Text('Durdur', style: TextStyle(color: c.pricey)),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => _send(
+                          'restart',
+                          confirm: 'Motor yeniden başlatılır ve GitHub\'dan en güncel kodu çeker (birkaç dakika sürer).',
                         ),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                  label: const Text('Yeniden başlat'),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _send('restart', confirm: 'Motor yeniden başlatılır ve GitHub\'dan en güncel kodu çeker (birkaç dakika sürer).'),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 20),
-                    label: const Text('Yeniden başlat'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text('ÇALIŞMA MODU', style: AppText.eyebrow(context)),
-            const SizedBox(height: 8),
-            for (final (key, label, note, icon) in _modes)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('ÇALIŞMA MODU', style: AppText.eyebrow(context)),
+          const SizedBox(height: 8),
+          for (final (key, label, note, icon) in _modes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: mode == key ? accent.withValues(alpha: 0.08) : c.surface2,
+                borderRadius: BorderRadius.circular(14),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(14),
                   onTap: _busy || mode == key ? null : () => _send('set_mode', mode: key),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: mode == key ? AppTheme.accent : c.border, width: mode == key ? 1.5 : 1),
-                      color: mode == key ? AppTheme.accent.withValues(alpha: 0.08) : null,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: mode == key ? accent : c.border, width: mode == key ? 1.5 : 1),
                     ),
                     child: Row(
                       children: [
-                        Icon(icon, size: 20, color: mode == key ? AppTheme.accent : c.muted),
+                        Icon(icon, size: 20, color: mode == key ? accent : c.muted),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                              Text(note, style: TextStyle(fontSize: 11.5, color: c.muted)),
+                              const SizedBox(height: 1),
+                              Text(note, style: TextStyle(fontSize: 12, color: c.muted)),
                             ],
                           ),
                         ),
-                        if (mode == key) const Icon(Icons.check_circle, size: 18, color: AppTheme.accent),
+                        if (mode == key) Icon(Icons.check_circle, size: 18, color: accent),
                       ],
                     ),
                   ),
                 ),
               ),
-            if (_busy) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator(minHeight: 2)),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

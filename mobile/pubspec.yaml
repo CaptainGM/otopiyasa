@@ -30,6 +30,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Takvim (tarih seçici), metin seçme menüsü ve erişilebilirlik etiketleri Türkçe çıksın diye.
+  flutter_localizations:
+    sdk: flutter
   cupertino_icons: ^1.0.8
   http: ^1.2.2
   intl: ^0.20.2

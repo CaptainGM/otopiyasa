@@ -1786,16 +1786,68 @@ class ApiService {
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
-  /// Günlük özet: bugün her kaynakta bekçi / otonom motor / elle yapılan taramaların yeni (+), arşive alınan (−) ve güncellenen (~) ilanları.
-  Future<Map<String, dynamic>> fetchDailySummary() async {
+  /// Günlük özet: her kaynakta bekçi / otonom motor / elle yapılan taramaların yeni (+), arşive alınan (−) ve
+  /// güncellenen (~) ilanları. [date] "GG.AA.YYYY" verilirse o gün, [range] verilirse son N gün gün gün (web panelindeki
+  /// "Tümü (son 14 gün)"); ikisi de yoksa bugün.
+  Future<Map<String, dynamic>> fetchDailySummary({String? date, int? range}) async {
     final response = await _http.get(
-      _uri('/api/admin/daily-summary'),
+      _uri('/api/admin/daily-summary', range != null ? {'range': '$range'} : {'date': ?date}),
       headers: _headers,
     );
     if (response.statusCode != 200) {
       throw Exception(_errorOf(response, 'Günlük özet alınamadı'));
     }
     return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  /// Motorun bir saatlik kaydının ayrıntısı: o saatte eklenen, fiyatı / bilgisi değişen ve arşive alınan ilanlar.
+  Future<Map<String, dynamic>> fetchDaemonSlotDetail(String id) async {
+    final response = await _http.get(
+      _uri('/api/admin/daemon-stats/detail', {'id': id}),
+      headers: _headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'Saat ayrıntısı alınamadı'));
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  /// Site özelliklerinin canlı durumu (web panelindeki "Site özellikleri"). [force] tüm kontrolleri hemen yeniden dener.
+  Future<Map<String, dynamic>> fetchFeatureStatus({bool force = false}) async {
+    final response = await _http.get(
+      _uri('/api/admin/feature-status', {if (force) 'force': '1'}),
+      timeout: const Duration(seconds: 70),
+      headers: _headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'Site özelliklerinin durumu alınamadı'));
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  /// Genel talep formundan gelen kayıtlar. [status]: active (açık ve incelemede) | resolved | rejected | all.
+  Future<List<Map<String, dynamic>>> fetchAdminRequests({String status = 'active'}) async {
+    final response = await _http.get(
+      _uri('/api/admin/requests', {'status': status}),
+      headers: _headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'Talepler alınamadı'));
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return (body['items'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  /// Talebin durumunu (open | in_review | resolved | rejected) ya da kullanıcıya görünmeyen yönetici notunu günceller.
+  Future<void> updateAdminRequest(String id, {String? status, String? adminNote}) async {
+    final response = await _http.patch(
+      _uri('/api/admin/requests/$id'),
+      headers: _headers,
+      body: jsonEncode({'status': ?status, 'adminNote': ?adminNote}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorOf(response, 'Talep güncellenemedi'));
+    }
   }
 
   /// Sunucu motoruna komut: action = start | stop | restart | set_mode (mode: hybrid | new_only | sweep_only).

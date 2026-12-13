@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:otopiyasa/screens/favorites_screen.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
@@ -160,6 +161,10 @@ class OtoPiyasaApp extends StatelessWidget {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: mode,
+        // Uygulama yalnız Türkçe: takvim, "Kopyala/Yapıştır" menüsü ve ekran okuyucu etiketleri de Türkçe olsun.
+        locale: const Locale('tr', 'TR'),
+        supportedLocales: const [Locale('tr', 'TR')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: const MainShell(),
         onGenerateRoute: (settings) {
           // Google ile girişin dönüşü (https://otopiyasa.app/mobil-giris?code=...): bilet oturuma çevrilir.

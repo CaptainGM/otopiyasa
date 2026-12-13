@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
+import 'package:otopiyasa/widgets/admin/admin_kit.dart';
 
 /// Kullanıcı listesi (yalnızca yönetici): web panelindeki "Kullanıcılar" tablosunun karşılığı. Ad ya da e-postayla
 /// aranır, 30'ar kayıt yüklenir. Rol buradan değiştirilemez; yöneticilik yalnızca veritabanına doğrudan yazılarak verilir.
@@ -87,6 +88,7 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -100,78 +102,139 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              _loading ? '…' : '$_total kullanıcı · $_admins yönetici',
-              style: AppText.num(size: 12, color: c.muted),
-            ),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+          child: Wrap(
+            alignment: WrapAlignment.start,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              AdminPill(
+                _loading ? 'Kullanıcılar yükleniyor' : '${adminNumber(_total)} kullanıcı',
+                color: c.muted,
+                icon: Icons.people_outline,
+              ),
+              if (!_loading) AdminPill('${adminNumber(_admins)} yönetici', color: adminAccentText(context), icon: Icons.shield_outlined),
+            ],
           ),
         ),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-                  ? Center(child: Text(_error!, style: TextStyle(color: c.pricey)))
-                  : RefreshIndicator(
-                      onRefresh: () => _load(),
-                      child: ListView.separated(
-                        controller: _scroll,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        itemCount: _users.length + (_loadingMore ? 1 : 0),
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, i) {
-                          if (i >= _users.length) {
-                            return const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()));
-                          }
-                          return _userCard(_users[i], c);
-                        },
-                      ),
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: c.pricey),
                     ),
+                  ),
+                )
+              : _users.isEmpty
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  children: const [
+                    AdminEmpty(
+                      icon: Icons.person_search_outlined,
+                      title: 'Kullanıcı bulunamadı',
+                      message: 'Aramayı kısaltmayı ya da yalnızca e-postanın bir kısmını yazmayı dene.',
+                    ),
+                  ],
+                )
+              : RefreshIndicator(
+                  onRefresh: () => _load(),
+                  child: ListView.separated(
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    itemCount: _users.length + (_loadingMore ? 1 : 0),
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) {
+                      if (i >= _users.length) {
+                        return const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      return _userCard(_users[i], c);
+                    },
+                  ),
+                ),
         ),
       ],
     );
   }
 
   Widget _userCard(Map<String, dynamic> u, AppColors c) {
+    final tone = AdminTone.of(context);
     final isAdmin = u['role'] == 'admin';
     final business = u['business'] as Map<String, dynamic>?;
     final created = DateTime.tryParse(u['createdAt']?.toString() ?? '');
     final name = (u['name']?.toString() ?? '').trim();
+    final email = u['email']?.toString() ?? '';
+    final verified = u['emailVerified'] == true;
+    // Baş harf rengi ada göre sabit seçilir: liste renkli ama her açılışta aynı kalır. Yönetici her zaman vurgu renginde.
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = [tone.info, tone.plus, isDark ? AppTheme.accent2 : const Color(0xFF0F766E), tone.updated];
+    final seed = (name.isEmpty ? email : name).codeUnits.fold<int>(0, (sum, unit) => sum + unit);
+    final avatarColor = isAdmin ? adminAccentText(context) : palette[seed % palette.length];
+    final initial = (name.isEmpty ? (email.isEmpty ? '?' : email) : name).characters.first.toUpperCase();
+    final meta = ['${u['favorites'] ?? 0} favori', if (created != null) 'kayıt ${relativeTimeTr(created)}'].join(' · ');
+
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
-              backgroundColor: (isAdmin ? AppTheme.accent : c.surface2).withValues(alpha: isAdmin ? 0.2 : 1),
-              child: Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: TextStyle(color: isAdmin ? AppTheme.accent : null, fontWeight: FontWeight.w700)),
+            Container(
+              width: 42,
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: avatarColor.withValues(alpha: 0.16),
+                border: Border.all(color: avatarColor.withValues(alpha: 0.45)),
+              ),
+              child: Text(
+                initial,
+                style: AppText.display(size: 17, weight: FontWeight.w800, color: avatarColor),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  // Uzun ad kesilmez; rozetler sığmazsa alt satıra geçer.
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
-                      if (isAdmin) ...[
-                        const SizedBox(width: 6),
-                        _chip('yönetici', AppTheme.accent),
-                      ],
-                      if (business != null) ...[
-                        const SizedBox(width: 6),
-                        _chip(business['status'] == 'approved' ? 'işletme' : 'işletme (${business['status']})', c.fair),
-                      ],
+                      Text(name.isEmpty ? 'Adsız kullanıcı' : name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                      if (isAdmin) AdminPill('yönetici', color: adminAccentText(context), icon: Icons.shield_outlined),
+                      if (business != null)
+                        AdminPill(
+                          business['status'] == 'approved' ? 'işletme' : 'işletme (${business['status']})',
+                          color: tone.info,
+                          icon: Icons.storefront_outlined,
+                        ),
                     ],
                   ),
-                  Text(u['email']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: c.muted)),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${u['favorites'] ?? 0} favori · ${created == null ? '' : 'kayıt ${relativeTimeTr(created)}'}${u['emailVerified'] == true ? '' : ' · e-posta doğrulanmamış'}',
-                    style: TextStyle(fontSize: 11.5, color: c.faint),
+                  const SizedBox(height: 3),
+                  Text(email, style: TextStyle(fontSize: 12.5, color: c.muted)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(meta, style: TextStyle(fontSize: 12, color: c.faint)),
+                      if (!verified) AdminPill('e-posta doğrulanmamış', color: tone.minus, icon: Icons.mark_email_unread_outlined),
+                    ],
                   ),
                 ],
               ),
@@ -181,14 +244,4 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
       ),
     );
   }
-
-  Widget _chip(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: color.withValues(alpha: 0.4)),
-        ),
-        child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color)),
-      );
 }

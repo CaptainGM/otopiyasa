@@ -31,13 +31,31 @@ void main() {
     await _pump(tester, 320, 1.0);
     expect(tester.takeException(), isNull);
     expect(find.textContaining('CANLI'), findsOneWidget);
-    expect(find.text('Fiyat iyi mi?'), findsOneWidget);
-    expect(find.text('Piyasaya sor.'), findsOneWidget);
-    expect(find.textContaining('karşılaştırılır'), findsOneWidget);
+    expect(find.textContaining('Fiyat iyi mi?', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Piyasaya sor.', findRichText: true), findsOneWidget);
+    expect(find.textContaining('karşılaştırılır', findRichText: true), findsOneWidget);
     expect(find.text('57.906'), findsOneWidget);
     expect(find.text('+339'), findsOneWidget);
     expect(find.text('2.511'), findsOneWidget);
     expect(find.text('8'), findsOneWidget);
+  });
+
+  testWidgets('pano kısa kalır: dört sayı tek satırda (2x2 ızgara değil)', (tester) async {
+    await _pump(tester, 320, 1.0);
+    expect(tester.takeException(), isNull);
+    final rowY = tester.getTopLeft(find.text('57.906')).dy;
+    for (final value in ['+339', '2.511', '8']) {
+      expect(tester.getTopLeft(find.text(value)).dy, rowY, reason: '$value aynı satırda olmalı');
+    }
+  });
+
+  testWidgets('fırsat sayısının açıklaması dokununca açılır', (tester) async {
+    await _pump(tester, 393, 1.0);
+    expect(find.textContaining('Haftanın fırsatları'), findsNothing);
+    await tester.tap(find.text('2.511'));
+    // Canlı nokta sürekli döndüğünden pumpAndSettle bitmez; açılma animasyonu kadar ilerletilir.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.textContaining('Haftanın fırsatları'), findsOneWidget);
   });
 

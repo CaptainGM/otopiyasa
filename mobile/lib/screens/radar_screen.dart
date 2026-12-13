@@ -9,6 +9,7 @@ import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
 import 'package:otopiyasa/utils/tr_text.dart';
+import 'package:otopiyasa/widgets/empty_state.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
 import 'package:otopiyasa/widgets/sheet_insets.dart';
 
@@ -161,13 +162,12 @@ class _RadarScreenState extends State<RadarScreen> {
                           ),
                           const SizedBox(height: 16),
                           if (radars.where((r) => !r.isAverage).isEmpty)
-                            Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Text(
-                                  'Henüz radarın yok. "Radar kur" ile marka, fiyat, yıl gibi ölçütlerini seç.',
-                                  style: TextStyle(color: c.muted),
-                                ),
+                            const Card(
+                              child: EmptyState(
+                                compact: true,
+                                icon: Icons.radar,
+                                title: 'Henüz radarın yok',
+                                message: 'Sağ alttaki "Radar kur" ile marka, fiyat ve yıl gibi ölçütlerini seç; uyan ilan düşünce bildirim gelir.',
                               ),
                             ),
                           for (final r in radars.where((r) => !r.isAverage))

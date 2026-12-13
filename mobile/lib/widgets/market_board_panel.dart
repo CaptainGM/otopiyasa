@@ -81,8 +81,10 @@ class MarketBoardContent extends StatelessWidget {
           ),
           // İnce ölçü ızgarası — web'deki .grid-paper zemini (bkz. src/app/globals.css).
           Positioned.fill(child: CustomPaint(painter: _GridPaperPainter(isDark: isDark))),
+          // Küçültülmüş pano: eskiden ilk ekranın yarısından fazlasını kaplıyor, ilanlar ancak kaydırınca
+          // görünüyordu. Kimlik aynı (canlı rozet, başlık, renkli açıklama, dört sayı), yükseklik yaklaşık yarısı.
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -101,23 +103,23 @@ class MarketBoardContent extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                // Başlık — web'deki font-display (Archivo Bold).
-                Text(
-                  'Fiyat iyi mi?',
-                  style: TextStyle(fontFamily: AppTheme.display, fontSize: 24, fontWeight: FontWeight.w700, height: 1.05, color: onSurface),
+                const SizedBox(height: 6),
+                // Başlık — web'deki font-display (Archivo Bold); tek satıra sığmazsa sarar.
+                Text.rich(
+                  TextSpan(
+                    style: TextStyle(fontFamily: AppTheme.display, fontSize: 21, fontWeight: FontWeight.w700, height: 1.1, letterSpacing: -0.4),
+                    children: [
+                      TextSpan(text: 'Fiyat iyi mi? ', style: TextStyle(color: onSurface)),
+                      TextSpan(text: 'Piyasaya sor.', style: TextStyle(color: c.muted)),
+                    ],
+                  ),
                 ),
-                Text(
-                  'Piyasaya sor.',
-                  style: TextStyle(fontFamily: AppTheme.display, fontSize: 24, fontWeight: FontWeight.w700, height: 1.05, color: c.muted),
-                ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text.rich(
                   TextSpan(
                     style: TextStyle(fontSize: 12.5, height: 1.4, color: c.muted),
                     children: [
-                      TextSpan(text: '${sources ?? 8} kaynaktan toplanan her ilan kendi marka, model ve yıl emsalleriyle '
-                          'karşılaştırılır. Kartlardaki çizgi fiyatın yerini gösterir: '),
+                      TextSpan(text: '${sources ?? 8} kaynaktaki her ilan kendi emsalleriyle karşılaştırılır; kartlardaki çizgi yerini gösterir: '),
                       TextSpan(text: 'ucuz', style: TextStyle(color: c.cheap, fontWeight: FontWeight.w700)),
                       const TextSpan(text: ', '),
                       TextSpan(text: 'adil', style: TextStyle(color: c.fair, fontWeight: FontWeight.w700)),
@@ -127,39 +129,37 @@ class MarketBoardContent extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Container(
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: c.border)),
+                  decoration: BoxDecoration(
+                    color: (isDark ? Colors.black : Colors.white).withValues(alpha: isDark ? 0.18 : 0.6),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.border),
+                  ),
                   clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: _tile(context, 'AKTİF İLAN', _n.format(total))),
-                          _divider(c),
-                          Expanded(child: _tile(context, 'SON 24 SAAT', '+${_n.format(addedLastDay ?? 0)}')),
-                        ],
-                      ),
-                      Divider(height: 1, thickness: 1, color: c.border),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _tile(
-                              context,
-                              'FIRSAT VE KIYAS İLANI',
-                              featured == null ? '—' : _n.format(featured),
-                              valueColor: c.cheap,
-                              note: 'Haftanın fırsatları ile her marka, model ve yılın en düşük fiyatlı ilanı, tekrarsız',
-                            ),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: _stat(context, 'AKTİF İLAN', _n.format(total))),
+                        _divider(c),
+                        Expanded(child: _stat(context, 'SON 24 SAAT', '+${_n.format(addedLastDay ?? 0)}')),
+                        _divider(c),
+                        Expanded(
+                          child: _stat(
+                            context,
+                            'FIRSAT',
+                            featured == null ? '—' : _n.format(featured),
+                            valueColor: c.cheap,
+                            onTap: () => _explainFeatured(context),
                           ),
-                          _divider(c),
-                          Expanded(child: _tile(context, 'KAYNAK SİTE', '${sources ?? '—'}')),
-                        ],
-                      ),
-                    ],
+                        ),
+                        _divider(c),
+                        Expanded(child: _stat(context, 'KAYNAK', '${sources ?? '—'}')),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
               ],
             ),
           ),
@@ -170,33 +170,75 @@ class MarketBoardContent extends StatelessWidget {
 
   Widget _divider(AppColors c) => Container(width: 1, color: c.border);
 
-  Widget _tile(BuildContext context, String label, String value, {Color? valueColor, String? note}) {
+  /// "Fırsat" sayısının açıklaması: üzerine gelince değil, dokununca açılır ve metin kapatılana kadar görünür kalır.
+  static void _explainFeatured(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Fırsat ve kıyas ilanı', style: AppText.display(size: 18, weight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Text(
+                'Haftanın fırsatları ile her marka, model ve yılın en düşük fiyatlı ilanı, tekrarsız sayılır. '
+                'Fırsatlar şeridi ve "Piyasanın altında" listesi bu ilanlardan oluşur.',
+                style: TextStyle(fontSize: 14, height: 1.5, color: AppColors.of(ctx).muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stat(BuildContext context, String label, String value, {Color? valueColor, VoidCallback? onTap}) {
     final c = AppColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+    final body = Padding(
+      padding: const EdgeInsets.fromLTRB(9, 9, 6, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontFamily: AppTheme.mono, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.3, color: c.muted)),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontFamily: AppTheme.mono,
-              fontSize: 21,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -0.3,
-              color: valueColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          // Sayı bölünmez: dar ekranda biraz küçülür.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontFamily: AppTheme.mono,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.4,
+                color: valueColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-          if (note != null) ...[
-            const SizedBox(height: 4),
-            Text(note, style: TextStyle(fontSize: 10.5, height: 1.25, color: c.muted)),
-          ],
+          const SizedBox(height: 3),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: label),
+                if (onTap != null)
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(padding: const EdgeInsets.only(left: 3), child: Icon(Icons.info_outline, size: 11, color: c.muted)),
+                  ),
+              ],
+            ),
+            style: TextStyle(fontFamily: AppTheme.mono, fontSize: 9.5, fontWeight: FontWeight.w600, letterSpacing: 0.2, height: 1.25, color: c.muted),
+          ),
         ],
       ),
     );
+    if (onTap == null) return body;
+    return Semantics(button: true, child: InkWell(onTap: onTap, child: body));
   }
 }
 

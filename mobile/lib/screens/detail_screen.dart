@@ -15,7 +15,9 @@ import 'package:otopiyasa/widgets/listing_interaction.dart';
 import 'package:otopiyasa/screens/compare_screen.dart';
 import 'package:otopiyasa/screens/photo_viewer_screen.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
+import 'package:otopiyasa/utils/market_position.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
+import 'package:otopiyasa/widgets/empty_state.dart';
 import 'package:otopiyasa/widgets/market_badge.dart';
 import 'package:otopiyasa/widgets/price_histogram.dart';
 import 'package:otopiyasa/widgets/damage_diagram.dart';
@@ -317,7 +319,67 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
-  
+  /// Sunucunun paylaşım özeti: fiyat, piyasa konumu, km, yakıt, vites, şehir ve hasar özeti + bağlantı (web ile aynı).
+  void _share(CarListing car) {
+    SharePlus.instance.share(
+      ShareParams(text: car.shareText ?? '${car.title} — ${_formatPrice(car.price)}\nhttps://otopiyasa.app/cars/${car.id}'),
+    );
+  }
+
+  /// Alt çubuk yalnızca yayındaki, kaynağı başka sitede olan ilanlarda: fiyat her an görünür, ana eylem tek dokunuşta.
+  bool _hasActionBar(CarListing car) => car.isActive && car.listingUrl.isNotEmpty;
+
+  Widget _buildActionBar(CarListing car) {
+    final c = AppColors.of(context);
+    final theme = Theme.of(context);
+    final position = MarketPosition.of(car.price, car.fairPrice, car.fairSample);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.cardTheme.color ?? theme.colorScheme.surface,
+        border: Border(top: BorderSide(color: c.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _formatPrice(car.price),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: AppText.num(size: 20, weight: FontWeight.w600, color: theme.colorScheme.onSurface),
+                      ),
+                    ),
+                    if (position != null)
+                      Text(
+                        position.label,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: MarketGauge.bandColor(context, position.band)),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                onPressed: () => _openListing(car.listingUrl),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('İlana git'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildImageGallery(CarListing car) {
     final allImages = car.images.isNotEmpty
         ? car.images
@@ -329,11 +391,7 @@ class _DetailScreenState extends State<DetailScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Container(
-              color: const Color(0xFF202631),
-              alignment: Alignment.center,
-              child: const Icon(Icons.directions_car_outlined, size: 48, color: Colors.white38),
-            ),
+            ListingImage(url: ''),
             Positioned(top: 10, right: 10, child: _compareOverlayButton(car)),
           ],
         ),
@@ -413,11 +471,12 @@ class _DetailScreenState extends State<DetailScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(active ? Icons.check : Icons.compare_arrows, size: 17, color: Colors.white),
+                // Amber zeminde beyaz yazı okunmuyordu; ekliyken koyu mürekkep rengi.
+                Icon(active ? Icons.check : Icons.compare_arrows, size: 17, color: active ? AppTheme.accentInk : Colors.white),
                 const SizedBox(width: 5),
                 Text(
                   active ? 'Karşılaştırmada' : 'Karşılaştır',
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: active ? AppTheme.accentInk : Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -442,7 +501,7 @@ class _DetailScreenState extends State<DetailScreen> {
             onPressed: _togglingFavorite ? null : _onHeart,
             icon: Icon(
               _isFavorite ? Icons.favorite : Icons.favorite_outline,
-              color: _isFavorite ? Colors.redAccent : null,
+              color: _isFavorite ? AppColors.of(context).pricey : null,
             ),
             tooltip: _isFavorite ? 'Favori seçenekleri' : 'Favorilere ekle',
           ),
@@ -458,51 +517,23 @@ class _DetailScreenState extends State<DetailScreen> {
           : _loading
               ? const Center(child: CircularProgressIndicator())
               : _buildUnavailableState(),
+      bottomNavigationBar: _car != null && _hasActionBar(_car!) ? _buildActionBar(_car!) : null,
     );
   }
 
   Widget _buildUnavailableState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.amber.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-              ),
-              child: const Icon(Icons.remove_shopping_cart_outlined, size: 56, color: Colors.amber),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'Bu İlan Yayından Kaldırılmış',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _error ?? 'İncelemek istediğiniz araç ilanı artık satışta değildir veya yayından kaldırılmıştır.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, color: Colors.white60, height: 1.4),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.arrow_back, size: 18),
-              label: const Text('Geri Dön'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.accent,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              ),
-            ),
-          ],
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 32, 16, 24),
+      children: [
+        EmptyState(
+          icon: Icons.remove_shopping_cart_outlined,
+          title: 'Bu ilan yayından kaldırılmış',
+          message: _error ?? 'İncelemek istediğin ilan artık satışta değil ya da yayından kaldırılmış.',
+          actionLabel: 'Geri dön',
+          actionIcon: Icons.arrow_back,
+          onAction: () => Navigator.of(context).maybePop(),
         ),
-      ),
+      ],
     );
   }
 
@@ -521,26 +552,26 @@ class _DetailScreenState extends State<DetailScreen> {
             margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.redAccent.withValues(alpha: 0.15),
+              color: AppColors.of(context).pricey.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.redAccent.withValues(alpha: 0.4)),
+              border: Border.all(color: AppColors.of(context).pricey.withValues(alpha: 0.4)),
             ),
             child: Row(
               children: [
-                const Icon(Icons.lock_clock_outlined, color: Colors.redAccent, size: 24),
+                Icon(Icons.lock_clock_outlined, color: AppColors.of(context).pricey, size: 24),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Piyasa Arşivi (Yönetici Görünümü)',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.redAccent, fontSize: 13),
+                      Text(
+                        'Piyasa arşivi (yönetici görünümü)',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.of(context).pricey, fontSize: 13),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         'Bu araç orijinal sitede (${car.sourceSite.toUpperCase()}) yayından kalkmıştır.',
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        style: const TextStyle(fontSize: 12),
                       ),
                       if (car.removedAt != null)
                         Padding(
@@ -548,7 +579,7 @@ class _DetailScreenState extends State<DetailScreen> {
                           child: Text(
                             'Arşive taşındı: ${relativeTimeTr(car.removedAt!)}'
                             '${car.removedReason.isNotEmpty ? ' — ${car.removedReason}' : ''}',
-                            style: const TextStyle(color: Colors.white54, fontSize: 11),
+                            style: TextStyle(color: AppColors.of(context).muted, fontSize: 11),
                           ),
                         ),
                     ],
@@ -595,8 +626,13 @@ class _DetailScreenState extends State<DetailScreen> {
                 );
               }),
               const SizedBox(height: 10),
+              // Grup içi boşluklar bölünmez; dar ekranda satır yalnız ayraçta kırılır ("0 / favori" olmaz).
               Text(
-                '${NumberFormat.decimalPattern('tr_TR').format(car.mileage)} km  ·  ${car.viewCount} görüntülenme  ·  ${car.favoriteCount} favori',
+                [
+                  '${NumberFormat.decimalPattern('tr_TR').format(car.mileage)}\u00A0km',
+                  '${car.viewCount}\u00A0görüntülenme',
+                  '${car.favoriteCount}\u00A0favori',
+                ].join('\u00A0\u00A0·  '),
                 style: AppText.num(size: 12, color: AppColors.of(context).muted),
               ),
               if (car.verifiedLabel.isNotEmpty) ...[
@@ -617,9 +653,9 @@ class _DetailScreenState extends State<DetailScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
+                    color: AppColors.of(context).surface2,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                    border: Border.all(color: AppColors.of(context).border),
                   ),
                   child: const Text(
                     'Bu ilan satıldı olarak işaretlendi. Yeni teklif ya da soru gönderilemez.',
@@ -705,7 +741,8 @@ class _DetailScreenState extends State<DetailScreen> {
                 ListingMap(point: car.mapPoint!),
               ],
               const SizedBox(height: 20),
-              if (car.listingUrl.isNotEmpty) ...[
+              // Yayındaki dış ilanda "İlana git" alttaki sabit çubukta; arşivdeki ilanda (yönetici) burada kalır.
+              if (car.listingUrl.isNotEmpty && !_hasActionBar(car)) ...[
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
@@ -716,30 +753,47 @@ class _DetailScreenState extends State<DetailScreen> {
                 ),
                 const SizedBox(height: 10),
               ],
-              OutlinedButton.icon(
-                onPressed: () => _toggleCompare(car),
-                icon: Icon(_inCompare ? Icons.check : Icons.compare_arrows),
-                label: Text(_inCompare ? 'Karşılaştırmadan çıkar' : 'Karşılaştırmaya ekle'),
+              // İki düğme eşit genişlikte; dar ekranda (320 px) alt alta, tam genişlikte.
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compare = OutlinedButton.icon(
+                    onPressed: () => _toggleCompare(car),
+                    icon: Icon(_inCompare ? Icons.check : Icons.compare_arrows, size: 19),
+                    label: Text(_inCompare ? 'Karşılaştırmada' : 'Karşılaştır'),
+                  );
+                  final share = OutlinedButton.icon(
+                    onPressed: () => _share(car),
+                    icon: const Icon(Icons.ios_share, size: 19),
+                    label: const Text('Paylaş'),
+                  );
+                  if (constraints.maxWidth < 340) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [compare, const SizedBox(height: 10), share],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: compare),
+                      const SizedBox(width: 10),
+                      Expanded(child: share),
+                    ],
+                  );
+                },
               ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                // Sunucunun paylaşım özeti: fiyat, piyasa konumu, km, yakıt, vites, şehir ve hasar özeti + bağlantı (web ile aynı).
-                onPressed: () => SharePlus.instance.share(
-                  ShareParams(text: car.shareText ?? '${car.title} — ${_formatPrice(car.price)}\nhttps://otopiyasa.app/cars/${car.id}'),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => showReportDialog(
+                    context,
+                    reasons: listingReportReasons,
+                    onSubmit: (reason, note) => _api.reportListing(carId: car.id, reason: reason, note: note),
+                  ),
+                  icon: const Icon(Icons.flag_outlined, size: 16),
+                  label: const Text('İlanı bildir', style: TextStyle(fontSize: 12.5)),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.of(context).muted),
                 ),
-                icon: const Icon(Icons.ios_share),
-                label: const Text('Paylaş'),
-              ),
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: () => showReportDialog(
-                  context,
-                  reasons: listingReportReasons,
-                  onSubmit: (reason, note) => _api.reportListing(carId: car.id, reason: reason, note: note),
-                ),
-                icon: const Icon(Icons.flag_outlined, size: 16),
-                label: const Text('İlanı bildir', style: TextStyle(fontSize: 12)),
-                style: TextButton.styleFrom(foregroundColor: AppColors.of(context).muted),
               ),
               // Teklif + soru-cevap (yalnızca üye ilanlarında ve aktif ilanlarda görünür).
               ListingInteraction(
@@ -768,11 +822,11 @@ class _DetailScreenState extends State<DetailScreen> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Row(
           children: [
-            const Icon(Icons.auto_awesome, size: 18, color: AppTheme.accent),
+            Icon(Icons.auto_awesome, size: 18, color: AppTheme.accentTextFor(Theme.of(context).brightness)),
             const SizedBox(width: 8),
             const Text(
-              'Benzer İlanlar',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              'Benzer ilanlar',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             const Spacer(),
             Container(
@@ -787,7 +841,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  color: Theme.of(context).brightness == Brightness.dark ? AppTheme.accent : const Color(0xFF9A6A0C),
+                  color: AppTheme.accentTextFor(Theme.of(context).brightness),
                 ),
               ),
             ),
@@ -859,11 +913,11 @@ class _DetailScreenState extends State<DetailScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: AppColors.of(context).surface2,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        border: Border.all(color: AppColors.of(context).border),
       ),
-      child: Text(label, style: const TextStyle(fontSize: 12)),
+      child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
     );
   }
 
@@ -938,7 +992,7 @@ class _DetailScreenState extends State<DetailScreen> {
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w900,
-                            color: isDark ? AppTheme.accent : const Color(0xFF9A6A0C),
+                            color: AppTheme.accentTextFor(isDark ? Brightness.dark : Brightness.light),
                           ),
                         ),
                         Text(
@@ -969,6 +1023,7 @@ class _PriceHistoryChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final sorted = [...history]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
     final spots = [
       for (var i = 0; i < sorted.length; i++)
@@ -989,9 +1044,9 @@ class _PriceHistoryChart extends StatelessWidget {
       height: 220,
       padding: const EdgeInsets.fromLTRB(8, 16, 16, 8),
       decoration: BoxDecoration(
-        color: AppTheme.card,
+        color: Theme.of(context).cardTheme.color ?? Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        border: Border.all(color: c.border),
       ),
       child: LineChart(
         LineChartData(
@@ -1000,7 +1055,7 @@ class _PriceHistoryChart extends StatelessWidget {
           gridData: FlGridData(
             drawVerticalLine: false,
             getDrawingHorizontalLine: (_) => FlLine(
-              color: Colors.white.withValues(alpha: 0.06),
+              color: c.border,
               strokeWidth: 1,
             ),
           ),
@@ -1014,7 +1069,7 @@ class _PriceHistoryChart extends StatelessWidget {
                 reservedSize: 56,
                 getTitlesWidget: (value, _) => Text(
                   shortPrice.format(value),
-                  style: const TextStyle(fontSize: 10, color: Colors.white54),
+                  style: TextStyle(fontSize: 10, color: c.muted),
                 ),
               ),
             ),
@@ -1029,7 +1084,7 @@ class _PriceHistoryChart extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       dateFormat.format(sorted[index].recordedAt),
-                      style: const TextStyle(fontSize: 10, color: Colors.white54),
+                      style: TextStyle(fontSize: 10, color: c.muted),
                     ),
                   );
                 },

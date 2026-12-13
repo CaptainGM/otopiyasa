@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/models/account.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
 import 'package:otopiyasa/screens/offer_thread_screen.dart';
@@ -118,7 +119,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 final n = items[i];
                 return ListTile(
                   leading: Icon(_iconFor(n.type),
-                      color: n.read ? Colors.white38 : Theme.of(context).colorScheme.primary),
+                      color: n.read ? AppColors.of(context).faint : Theme.of(context).colorScheme.primary),
                   title: Text(
                     n.title,
                     style: TextStyle(fontWeight: n.read ? FontWeight.normal : FontWeight.bold),

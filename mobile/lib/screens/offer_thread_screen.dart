@@ -223,7 +223,7 @@ class _OfferThreadScreenState extends State<OfferThreadScreen> {
             if (time.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(left: 4, right: 4, bottom: 2),
-                child: Text(time, style: const TextStyle(fontSize: 10, color: Colors.white38)),
+                child: Text(time, style: TextStyle(fontSize: 10, color: AppColors.of(context).faint)),
               ),
             if (event.riskFlags.isNotEmpty)
               Padding(

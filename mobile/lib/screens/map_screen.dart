@@ -716,7 +716,7 @@ class _MapScreenState extends State<MapScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: const Color(0xFF111317),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -934,7 +934,7 @@ class _MapScreenState extends State<MapScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: const Color(0xFF111317),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1091,7 +1091,7 @@ class _MapScreenState extends State<MapScreen> {
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: const Color(
-                                  0xFF1E293B,
+                                  0xFF1A1D23,
                                 ).withValues(alpha: 0.6),
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(color: Colors.white10),

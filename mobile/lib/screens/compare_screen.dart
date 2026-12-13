@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import 'package:otopiyasa/models/car.dart';
 import 'package:otopiyasa/models/damage_report.dart';
@@ -9,6 +10,7 @@ import 'package:otopiyasa/utils/fit_words.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
 import 'package:otopiyasa/utils/tr_text.dart';
 import 'package:otopiyasa/widgets/compare_add_slot.dart';
+import 'package:otopiyasa/widgets/empty_state.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -137,6 +139,9 @@ class _CompareScreenState extends State<CompareScreen> {
   static const _pagePadding = 8.0;
   static const _rowHeight = 44.0;
   static const _accent = Color(0xFFF5B942);
+
+  /// Vurgu yazısı temaya göre: aydınlık temada açık amber beyaz zeminde okunmuyordu.
+  Color get _accentText => Theme.of(context).brightness == Brightness.dark ? _accent : AppTheme.accentTextFor(Brightness.light);
 
   final _api = ApiService();
   final _money = NumberFormat.decimalPattern('tr_TR');
@@ -288,13 +293,16 @@ class _CompareScreenState extends State<CompareScreen> {
           : _error != null
               ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
               : _cars.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Text(
-                          'Karşılaştırma listen boş.\n\nİlan detayında "Karşılaştır" '
-                          'düğmesine basarak en fazla 4 araç ekleyebilirsin.',
-                          textAlign: TextAlign.center,
+                  ? Center(
+                      child: SingleChildScrollView(
+                        child: EmptyState(
+                          icon: Icons.compare_arrows_rounded,
+                          title: 'Karşılaştırma listen boş',
+                          message: 'İlan sayfasındaki "Karşılaştır" düğmesiyle en fazla ${CompareStore.maxItems} araç ekle; '
+                              'fiyat, donanım, hasar ve piyasadaki yeri yan yana gelsin.',
+                          actionLabel: 'İlanlara göz at',
+                          actionIcon: Icons.explore_outlined,
+                          onAction: _goToDiscover,
                         ),
                       ),
                     )
@@ -309,7 +317,7 @@ class _CompareScreenState extends State<CompareScreen> {
                             _table(),
                             // Tek araçta bu yazı gereksiz: sağdaki kutu zaten "bir araç daha ekle" diyor.
                             if (_cars.length >= 2)
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.symmetric(vertical: 12),
                                 child: Text(
                                   'Yeşil zemin o satırda en avantajlı olanı gösterir. '
@@ -317,7 +325,7 @@ class _CompareScreenState extends State<CompareScreen> {
                                   'Beygir kaynakta aralık verildiyse aralık gösterilir (101–125 HP). '
                                   'Donanımda düz Var/Yok ilanın kendi açıklamasından ya da yasal zorunluluktan gelir (2016 ve sonrası otomobilde ESP ve lastik basınç uyarısı). ~Var %62: ilanda yazmıyor ama aynı paketteki (aynı motor ve donanım paketi, model yılı ±1) ilanların %62\'si yazıyor. Diğer soluk ~Var/~Yok paket adı ya da model yılı kuralından veya AI\'nın o paket ve yıla göre tahmininden gelir, doğrulanmamıştır. "–" bilinmeyendir. '
                                   'Fotoğrafa dokunarak ilana gidebilirsin.',
-                                  style: TextStyle(fontSize: 12, color: Colors.white54),
+                                  style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                                   textAlign: TextAlign.center,
                                 ),
                               ),
@@ -338,7 +346,7 @@ class _CompareScreenState extends State<CompareScreen> {
       if (m.start > last) spans.add(TextSpan(text: text.substring(last, m.start).replaceAll('*', '')));
       spans.add(TextSpan(
         text: m.group(1),
-        style: const TextStyle(fontWeight: FontWeight.w700, color: _accent),
+        style: TextStyle(fontWeight: FontWeight.w700, color: _accentText),
       ));
       last = m.end;
     }
@@ -363,14 +371,14 @@ class _CompareScreenState extends State<CompareScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('AI Önerisi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _accent)),
+              Text('AI Önerisi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _accentText)),
               const SizedBox(height: 8),
               if (_aiLoading)
-                const Row(
+                Row(
                   children: [
                     SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                     SizedBox(width: 10),
-                    Text('Araçlar analiz ediliyor…', style: TextStyle(fontSize: 14, color: Colors.white54)),
+                    Text('Araçlar analiz ediliyor…', style: TextStyle(fontSize: 14, color: AppColors.of(context).muted)),
                   ],
                 )
               else ...[
@@ -384,7 +392,7 @@ class _CompareScreenState extends State<CompareScreen> {
                   alignment: Alignment.centerRight,
                   child: Text(
                     _aiExpanded ? 'Daha az göster ▲' : 'Devamını oku ▼',
-                    style: const TextStyle(fontSize: 12.5, color: _accent, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 12.5, color: _accentText, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -622,7 +630,7 @@ class _CompareScreenState extends State<CompareScreen> {
                         style: fitWordsStyle(
                           context,
                           _shortName(car),
-                          const TextStyle(fontWeight: FontWeight.w700, fontSize: 11, height: 1.15, color: _accent),
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 11, height: 1.15, color: _accentText),
                           columnWidth - 4,
                         ),
                       ),
@@ -671,9 +679,11 @@ class _CompareScreenState extends State<CompareScreen> {
       final imageWidth = columnWidth - 6;
       final imageHeight = imageWidth * 0.72;
       final headerHeight = imageHeight + 4 + 30 + 6;
-      final stripe = Colors.white.withValues(alpha: 0.04);
-      const headerBg = Color(0xFF1E293B);
-      const labelStyle = TextStyle(color: Colors.white54, fontSize: 10.5, height: 1.15);
+      // Şerit ve bölüm başlığı temadan: koyu temada grafit, aydınlıkta açık bej (eskiden sabit lacivert başlık + beyaz şerit).
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final stripe = isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03);
+      final headerBg = isDark ? AppColors.of(context).surface2 : AppTheme.bgSoftLight;
+      final labelStyle = TextStyle(color: AppColors.of(context).muted, fontSize: 10.5, height: 1.15);
       // Hücre içi yatay boşluklar: dış 2 + iç 3 (her iki yanda).
       final valueTextWidth = columnWidth - 10;
 
@@ -705,17 +715,17 @@ class _CompareScreenState extends State<CompareScreen> {
               child: Center(
                 child: Text(
                   _aiEquipDone ? '–' : '…',
-                  style: const TextStyle(fontSize: 12, color: Colors.white38),
+                  style: TextStyle(fontSize: 12, color: AppColors.of(context).faint),
                 ),
               ),
             );
           }
-          final baseColor = present ? const Color(0xFF34D399) : const Color(0xFFF87171);
+          final baseColor = present ? AppColors.of(context).cheap : AppColors.of(context).pricey;
           final accent = aiGuessed ? baseColor.withValues(alpha: 0.6) : baseColor;
           // Simge ve yazı sığmazsa alt alta geçer (dar sütun / büyük yazı): taşma ya da kesme olmaz.
           // Zemin hafif saydam; tahminde yarısı. (Eskiden withValues(alpha: 1) zemini tam opak yapıyordu: ilanda yazan düz
           // "Var"/"Yok" yeşil/kırmızı kutu olarak çiziliyor, aynı renkteki yazı okunmuyordu.)
-          final chipBg = present ? const Color(0x2034D399) : const Color(0x18F87171);
+          final chipBg = present ? baseColor.withValues(alpha: 0.13) : baseColor.withValues(alpha: 0.09);
           final chip = Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
             decoration: BoxDecoration(
@@ -747,7 +757,7 @@ class _CompareScreenState extends State<CompareScreen> {
         final isBest = r.best.contains(col);
         final isWorst = r.worst.contains(col);
         final isWarn = r.warn.contains(col);
-        final color = isBest ? Colors.greenAccent : (isWarn || isWorst ? const Color(0xFFFF8A80) : null);
+        final color = isBest ? AppColors.of(context).cheap : (isWarn || isWorst ? AppColors.of(context).pricey : null);
         return ConstrainedBox(
           constraints: const BoxConstraints(minHeight: _rowHeight),
           child: Padding(
@@ -756,7 +766,7 @@ class _CompareScreenState extends State<CompareScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
                 decoration: isBest
-                    ? BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6))
+                    ? BoxDecoration(color: AppColors.of(context).cheap.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6))
                     : null,
                 child: _cellText(
                   r.values[col],
@@ -873,7 +883,7 @@ class _CompareScreenState extends State<CompareScreen> {
             alignment: Alignment.centerLeft,
             padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
             color: headerBg,
-            child: Text(r.label, style: const TextStyle(color: _accent, fontSize: 10, fontWeight: FontWeight.bold)),
+            child: Text(r.label, style: TextStyle(color: _accentText, fontSize: 10, fontWeight: FontWeight.bold)),
           ));
           continue;
         }

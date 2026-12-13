@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/data_saver.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// İlan fotoğrafları için disk önbelleği. Akış her yenilemede değiştiği için saklama kısa tutulur:
@@ -155,15 +156,7 @@ class ListingImage extends StatelessWidget {
     return headers;
   }
 
-  Widget _placeholder() => Container(
-        color: const Color(0xFF202631),
-        alignment: Alignment.center,
-        child: const Icon(
-          Icons.directions_car_outlined,
-          size: 38,
-          color: Colors.white38,
-        ),
-      );
+  Widget _placeholder() => const _ImagePlaceholder();
 
   Widget _image(String requestUrl, {int? width, required Widget Function() loading, required Widget Function() failed}) =>
       CachedNetworkImage(
@@ -203,5 +196,22 @@ class ListingImage extends StatelessWidget {
         if (other.isNotEmpty && other != primary) ...imageCandidates(other, small: small).take(1),
     ];
     return _attempt(candidates, 0, previewUrl: !small && light != primary ? light : null);
+  }
+}
+
+/// Fotoğraf yokken ya da yüklenemediğinde gösterilen yer tutucu; temanın
+/// yüzey rengini kullanır (koyu temada grafit, açık temada sıcak gri).
+class _ImagePlaceholder extends StatelessWidget {
+  const _ImagePlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      color: dark ? c.surface2 : Color.alphaBlend(c.border, c.surface2),
+      alignment: Alignment.center,
+      child: Icon(Icons.directions_car_outlined, size: 34, color: c.faint),
+    );
   }
 }

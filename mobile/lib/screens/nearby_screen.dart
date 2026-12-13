@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
@@ -219,12 +220,12 @@ class _NearbyScreenState extends State<NearbyScreen> {
           _summary(),
           if (_nearestKm > _farAwayKm) _farAwayNotice(),
           if (_items.isEmpty && !_loading)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
               child: Text(
                 'Bu filtreyle 10 km içinde ilan bulunamadı.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white60),
+                style: TextStyle(color: AppColors.of(context).muted),
               ),
             ),
           ..._grouped(),
@@ -265,7 +266,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colors.white24),
+                    border: Border.all(color: AppColors.of(context).faint),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -281,15 +282,15 @@ class _NearbyScreenState extends State<NearbyScreen> {
             ],
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Mesafeler ilçe (bilinmiyorsa il) merkezine göre yaklaşıktır.',
-            style: TextStyle(fontSize: 12, color: Colors.white54),
+            style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
           ),
           if (_withoutDistrict > 0) ...[
             const SizedBox(height: 4),
             Text(
               'İlçesi belirtilmeyen ${_money.format(_withoutDistrict)} ilanın mesafesi hesaplanamadığı için listelenmiyor.',
-              style: const TextStyle(fontSize: 12, color: Colors.white54),
+              style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
             ),
           ],
         ],
@@ -305,10 +306,10 @@ class _NearbyScreenState extends State<NearbyScreen> {
       );
     }
     if (!_hasMore && _items.isNotEmpty) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 16),
         child: Center(
-          child: Text('Tüm ilanlar gösterildi', style: TextStyle(fontSize: 12, color: Colors.white38)),
+          child: Text('Tüm ilanlar gösterildi', style: TextStyle(fontSize: 12, color: AppColors.of(context).faint)),
         ),
       );
     }
@@ -360,7 +361,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
               ),
               Text(
                 '${item['approximate'] == true ? '~' : ''}${km.toStringAsFixed(1).replaceAll('.', ',')} km',
-                style: const TextStyle(fontSize: 13, color: Colors.white70, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -404,7 +405,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                     const SizedBox(height: 4),
                     Text(
                       ['${item['year'] ?? ''}', if (mileage > 0) '${_money.format(mileage)} km'].join(' • '),
-                      style: const TextStyle(fontSize: 12, color: Colors.white60),
+                      style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                     ),
                     const SizedBox(height: 4),
                     Text(

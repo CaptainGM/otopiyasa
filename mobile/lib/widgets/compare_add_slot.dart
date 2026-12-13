@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 
 /// Karşılaştırmada tek araç varken yanındaki boş sütun: "Sağ tarafa bir araç daha ekle" (web'deki kutunun mobil karşılığı).
 /// Dokununca Keşfet'e (ilan listesine) götürür. Ölçüleri tablonun geri kalanıyla aynıdır. İçerik sığmazsa küçülür, kesilmez
@@ -62,11 +63,11 @@ class CompareAddSlot extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'En az 2 araç gerekli',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, height: 1.15, color: Colors.white54),
+                  style: TextStyle(fontSize: 11, height: 1.15, color: AppColors.of(context).muted),
                 ),
               ),
             ],

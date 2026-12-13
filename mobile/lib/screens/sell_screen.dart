@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -395,11 +396,11 @@ class _SellScreenState extends State<SellScreen> {
 
             _text(_phone, 'İletişim telefonu', keyboard: TextInputType.phone, required: true),
             _numberField(_minOffer, 'Kabul ettiğin en düşük teklif (₺) — isteğe bağlı'),
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(bottom: 8),
               child: Text(
                 'Bu tutarın altındaki teklifler sana ulaşmaz.',
-                style: TextStyle(fontSize: 12, color: Colors.white54),
+                style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
               ),
             ),
 
@@ -458,9 +459,9 @@ class _SellScreenState extends State<SellScreen> {
               child: Text(_saving ? 'Gönderiliyor…' : blocked ? 'Fiyatı düzelt' : 'İlanı yayınla'),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'İlanın yapay zeka denetiminden geçtikten sonra yayınlanır.',
-              style: TextStyle(fontSize: 12, color: Colors.white54),
+              style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
               textAlign: TextAlign.center,
             ),
           ],

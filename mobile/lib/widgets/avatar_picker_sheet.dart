@@ -154,9 +154,9 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
                   child: const Text('Profil resmini kaldır'),
                 ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 'Müstehcen, şiddet içeren, terör/nefret sembolü ya da siyasi içerikli fotoğraflar otomatik denetlenir ve kabul edilmez.',
-                style: TextStyle(fontSize: 11, color: Colors.white54),
+                style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
               ),
               if (_error != null)
                 Padding(

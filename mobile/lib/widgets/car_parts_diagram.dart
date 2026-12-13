@@ -65,7 +65,7 @@ class CarPartsDiagram extends StatelessWidget {
                       child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onToggle(region.key)),
                     ),
                   ),
-                for (final region in _regions) _label(region, scale: scale, width: width, narrow: narrow, fit: fit),
+                for (final region in _regions) _label(context, region, scale: scale, width: width, narrow: narrow, fit: fit),
               ],
             ),
           ),
@@ -74,8 +74,11 @@ class CarPartsDiagram extends StatelessWidget {
     );
   }
 
-  Widget _label(_Region region, {required double scale, required double width, required bool narrow, required double fit}) {
+  Widget _label(BuildContext context, _Region region, {required double scale, required double width, required bool narrow, required double fit}) {
     final meta = _meta(states[region.key]);
+    // Açık renkli yazılar koyu zemin içindi; aydınlık temada ad koyu, durum sözcüğü koyu tonda yazılır.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final nameColor = Theme.of(context).colorScheme.onSurface;
     final side = region.side;
     final crossAxis = side == _Side.left
         ? CrossAxisAlignment.end
@@ -104,14 +107,14 @@ class CarPartsDiagram extends StatelessWidget {
             Text(
               names[region.key] ?? region.key,
               textAlign: textAlign,
-              style: _nameStyle(narrow, fit),
+              style: _nameStyle(narrow, fit, nameColor),
             ),
             if (!narrow) ...[
               const SizedBox(height: 2),
               Text(
                 meta.upper,
                 textAlign: textAlign,
-                style: _stateStyle(fit, meta.foreground),
+                style: _stateStyle(fit, dark ? meta.foreground : meta.foregroundLight),
               ),
             ],
           ],
@@ -199,6 +202,7 @@ class _StateMeta {
     required this.label,
     required this.upper,
     required this.foreground,
+    required this.foregroundLight,
     required this.background,
     required this.border,
     required this.fill,
@@ -210,6 +214,9 @@ class _StateMeta {
   /// Büyük harfli yazım elle verilir: Dart'ın toUpperCase'i Türkçe "i"yi "I" yapar ("ORIJINAL", "DEĞIŞEN").
   final String upper;
   final Color foreground;
+
+  /// Aydınlık temadaki durum yazısı (açık tonlar beyaz zeminde okunmuyordu).
+  final Color foregroundLight;
   final Color background;
   final Color border;
 
@@ -221,8 +228,8 @@ class _StateMeta {
 /// Tüm durumlar (etiket yazısını en uzun durum sözcüğüne göre ölçmek için).
 final List<_StateMeta> _states = [for (final s in const ['original', 'local', 'painted', 'replaced']) _meta(s)];
 
-TextStyle _nameStyle(bool narrow, double fit) =>
-    TextStyle(fontSize: (narrow ? 9.5 : 11) * fit, fontWeight: FontWeight.w600, height: 1.15, color: const Color(0xFFF1F5F9));
+TextStyle _nameStyle(bool narrow, double fit, [Color color = const Color(0xFFF1F5F9)]) =>
+    TextStyle(fontSize: (narrow ? 9.5 : 11) * fit, fontWeight: FontWeight.w600, height: 1.15, color: color);
 
 TextStyle _stateStyle(double fit, Color color) =>
     TextStyle(fontSize: 9 * fit, fontWeight: FontWeight.w800, letterSpacing: 0.8 * fit, color: color);
@@ -234,6 +241,7 @@ _StateMeta _meta(String? state) {
         label: 'Değişen',
         upper: 'DEĞİŞEN',
         foreground: Color(0xFFFDA4AF),
+        foregroundLight: Color(0xFFD6334F),
         background: Color(0x26F43F5E),
         border: Color(0x4DF43F5E),
         fill: Color.fromRGBO(239, 68, 68, 0.62),
@@ -244,6 +252,7 @@ _StateMeta _meta(String? state) {
         label: 'Lokal boyalı',
         upper: 'LOKAL',
         foreground: Color(0xFF7DD3FC),
+        foregroundLight: Color(0xFF0B78B5),
         background: Color(0x2638BDF8),
         border: Color(0x4D38BDF8),
         fill: Color.fromRGBO(56, 189, 248, 0.42),
@@ -254,6 +263,7 @@ _StateMeta _meta(String? state) {
         label: 'Boyalı',
         upper: 'BOYALI',
         foreground: Color(0xFFFCD34D),
+        foregroundLight: Color(0xFF9A6A0C),
         background: Color(0x26F59E0B),
         border: Color(0x4DF59E0B),
         fill: Color.fromRGBO(234, 178, 74, 0.55),
@@ -264,6 +274,7 @@ _StateMeta _meta(String? state) {
         label: 'Orijinal',
         upper: 'ORİJİNAL',
         foreground: Color(0xFF6EE7B7),
+        foregroundLight: Color(0xFF0F9D63),
         background: Color(0x2610B981),
         border: Color(0x4D10B981),
         fill: Color.fromRGBO(16, 185, 129, 0.28),

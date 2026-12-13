@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import 'package:otopiyasa/models/account.dart';
 import 'package:otopiyasa/models/offer.dart';
 import 'package:otopiyasa/screens/offer_thread_screen.dart';
 import 'package:otopiyasa/screens/sell_screen.dart';
 import 'package:otopiyasa/services/api_service.dart';
+import 'package:otopiyasa/widgets/empty_state.dart';
 
 /// "İlanlarım" — web'deki `/listings` sayfasının mobil karşılığı.
 ///
@@ -117,7 +119,16 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
             }
             final listings = snapshot.data ?? [];
             if (listings.isEmpty) {
-              return _scrollable(const Text('Henüz ilan vermedin.'));
+              return ListView(
+                children: const [
+                  EmptyState(
+                    icon: Icons.sell_outlined,
+                    title: 'Henüz ilan vermedin',
+                    message: 'Aracını ücretsiz ilana koy; fiyatı aynı marka, model ve yıldaki ilanlarla hemen kıyaslanır. '
+                        'Gelen teklifler de burada görünür.',
+                  ),
+                ],
+              );
             }
             return ListView.builder(
               padding: const EdgeInsets.only(bottom: 90),
@@ -182,12 +193,12 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                       Text(
                         '${_money.format(listing.price)} ₺  •  '
                         '${_money.format(listing.mileage)} km  •  ${listing.city}',
-                        style: const TextStyle(fontSize: 12, color: Colors.white54),
+                        style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         '${listing.viewCount} görüntülenme',
-                        style: const TextStyle(fontSize: 11, color: Colors.white38),
+                        style: TextStyle(fontSize: 11, color: AppColors.of(context).faint),
                       ),
                       const SizedBox(height: 6),
                       Wrap(
@@ -221,10 +232,10 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
             Text('Gelen teklifler (${offers.length})',
                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
             if (offers.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 6),
                 child: Text('Bu ilana henüz teklif gelmedi.',
-                    style: TextStyle(fontSize: 12, color: Colors.white54)),
+                    style: TextStyle(fontSize: 12, color: AppColors.of(context).muted)),
               )
             else
               ...offers.map(

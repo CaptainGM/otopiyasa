@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:otopiyasa/services/api_service.dart';
@@ -95,7 +96,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
 
   Color _stateColor(String state) => state == 'online'
       ? _emerald
-      : (state == 'paused' ? _amber : Colors.white54);
+      : (state == 'paused' ? _amber : AppColors.of(context).muted);
 
   String _dayLabel(String dateStr) {
     final now = DateTime.now().toUtc().add(const Duration(hours: 3));
@@ -115,9 +116,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
         height: 72,
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.04),
+          color: AppColors.of(context).surface2,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white12),
+          border: Border.all(color: AppColors.of(context).border),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -136,7 +137,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
               child: Text(
                 label,
                 maxLines: 1,
-                style: const TextStyle(fontSize: 10.5, color: Colors.white54),
+                style: TextStyle(fontSize: 10.5, color: AppColors.of(context).muted),
               ),
             ),
           ],
@@ -227,11 +228,11 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
             }
             final items = snap.data ?? [];
             if (items.isEmpty) {
-              return const Padding(
+              return Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   'Kayıt bulunamadı.',
-                  style: TextStyle(fontSize: 12, color: Colors.white54),
+                  style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                 ),
               );
             }
@@ -251,17 +252,17 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                       '${_n(it['price'])} TL${_reasonOf(kind, it)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: Colors.white54,
+                        color: AppColors.of(context).muted,
                       ),
                     ),
                     trailing: (it['listingUrl']?.toString() ?? '').isEmpty
                         ? null
-                        : const Icon(
+                        : Icon(
                             Icons.open_in_new,
                             size: 16,
-                            color: Colors.white54,
+                            color: AppColors.of(context).muted,
                           ),
                     onTap: () {
                       final url = Uri.tryParse(
@@ -301,7 +302,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
       margin: const EdgeInsets.only(top: 4, bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.03),
+        color: AppColors.of(context).surface2,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -332,9 +333,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                           width: 38,
                           child: Text(
                             '${hour.toString().padLeft(2, '0')}:00',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: Colors.white54,
+                              color: AppColors.of(context).muted,
                             ),
                           ),
                         ),
@@ -353,11 +354,11 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                         SizedBox(
                           width: 104,
                           child: future
-                              ? const Text(
+                              ? Text(
                                   'henüz gelmedi',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.white12,
+                                    color: AppColors.of(context).border,
                                   ),
                                 )
                               : idle
@@ -414,9 +415,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
               },
             ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'c: canlı · a: arşive taşınan · y: yeni eklenen · e: engel · dk: mola\n(arşiv ya da yeni olan satıra dokun → ilanları gör)',
-            style: TextStyle(fontSize: 10, color: Colors.white38),
+            style: TextStyle(fontSize: 10, color: AppColors.of(context).faint),
           ),
         ],
       ),
@@ -502,19 +503,19 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                           if (state != 'offline' && gap != null && gap > 0)
                             'ilanlar arası ~${gap.round()} sn',
                         ].join(' · '),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Colors.white54,
+                          color: AppColors.of(context).muted,
                         ),
                       ),
                       if (lastBeat == null)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(top: 4),
                           child: Text(
                             'Kurmak için proje klasöründe arabam-bekci-kur.bat dosyasına çift tıkla.',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.white38,
+                              color: AppColors.of(context).faint,
                             ),
                           ),
                         ),
@@ -555,9 +556,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                           ),
                         ),
                       ),
-                      const Text(
+                      Text(
                         'Dokun → kontrol edilmemiş ilanların listesi',
-                        style: TextStyle(fontSize: 11, color: Colors.white38),
+                        style: TextStyle(fontSize: 11, color: AppColors.of(context).faint),
                       ),
                       // Model liste sayfalarından gelen gerçek vites/yakıt (analiz kartlarının kapsamı).
                       if (queue['gearVerified'] != null)
@@ -565,7 +566,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             'Vitesi doğrulanmış: ${_n(queue['gearVerified'])} / ${_n(queue['active'])} · bugün listeden ${_n(today['listMatched'])} ilan (${_n(today['listPages'])} sayfa, ${_n(today['listCorrected'])} vites düzeltildi)',
-                            style: const TextStyle(fontSize: 12, color: Colors.white60),
+                            style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                           ),
                         ),
                       const SizedBox(height: 2),
@@ -573,9 +574,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                         estimate != null
                             ? 'Son günlerin hızıyla (saatte ~${_n(estimate['perActiveHour'])} ilan) yaklaşık ${_n(estimate['activeHoursNeeded'])} çalışma saati gerekiyor.'
                             : 'Tahmin için bekçinin biraz çalışması gerekiyor.',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Colors.white54,
+                          color: AppColors.of(context).muted,
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -588,9 +589,9 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                       ),
                       const SizedBox(height: 6),
                       if (days.isEmpty)
-                        const Text(
+                        Text(
                           'Henüz kayıt yok.',
-                          style: TextStyle(fontSize: 12, color: Colors.white54),
+                          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                         )
                       else
                         for (final d in days) ...[
@@ -609,7 +610,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                                         ? Icons.expand_more
                                         : Icons.chevron_right,
                                     size: 18,
-                                    color: Colors.white54,
+                                    color: AppColors.of(context).muted,
                                   ),
                                   const SizedBox(width: 4),
                                   Expanded(
@@ -633,14 +634,14 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                                         ),
                                         TextSpan(
                                           text: ' kontrol · ',
-                                          style: const TextStyle(
-                                            color: Colors.white54,
+                                          style: TextStyle(
+                                            color: AppColors.of(context).muted,
                                           ),
                                         ),
                                         TextSpan(
                                           text: _duration(d['activeSeconds']),
-                                          style: const TextStyle(
-                                            color: Colors.white70,
+                                          style: TextStyle(
+                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
                                           ),
                                         ),
                                         TextSpan(
@@ -682,11 +683,11 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                                 (watcher['recentLogs'] as List<dynamic>).join(
                                   '\n',
                                 ),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 10.5,
                                   fontFamily: 'monospace',
                                   height: 1.35,
-                                  color: Colors.white70,
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -787,9 +788,9 @@ class _UnverifiedListState extends State<_UnverifiedList> {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 2),
-        const Text(
+        Text(
           'Bekçi sırayla kontrol ettikçe buradan düşer.',
-          style: TextStyle(fontSize: 12, color: Colors.white54),
+          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
         ),
         const SizedBox(height: 8),
         for (final it in _items)
@@ -806,14 +807,14 @@ class _UnverifiedListState extends State<_UnverifiedList> {
               '${_nf.format((it['price'] as num?) ?? 0)} TL · ${it['city'] ?? ''} · ${it['statusText'] ?? _lastTry(it['lastVerifyAttemptAt'])}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: Colors.white54),
+              style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
             ),
             trailing: (it['listingUrl']?.toString() ?? '').isEmpty
                 ? null
-                : const Icon(
+                : Icon(
                     Icons.open_in_new,
                     size: 16,
-                    color: Colors.white54,
+                    color: AppColors.of(context).muted,
                   ),
             onTap: () {
               final url = Uri.tryParse(it['listingUrl']?.toString() ?? '');
@@ -841,11 +842,11 @@ class _UnverifiedListState extends State<_UnverifiedList> {
             child: const Text('Daha fazla göster'),
           )
         else if (_items.isEmpty && _error == null)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(12),
             child: Text(
               'Kontrol bekleyen ilan kalmadı.',
-              style: TextStyle(fontSize: 12, color: Colors.white54),
+              style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
             ),
           ),
       ],

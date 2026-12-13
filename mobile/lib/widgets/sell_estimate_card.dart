@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/models/sell_estimate.dart';
 
 /// Satış formundaki piyasa fiyat aralığı. Aralık yalnızca güvenilir olduğunda gösterilir; değilse neden söylenir.
@@ -27,35 +28,35 @@ class SellEstimateCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
+        color: AppColors.of(context).surface2,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'PİYASA FİYAT ARALIĞI',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white54, letterSpacing: 0.6),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.of(context).muted, letterSpacing: 0.6),
           ),
           const SizedBox(height: 8),
-          ..._body(),
+          ..._body(context),
         ],
       ),
     );
   }
 
-  List<Widget> _body() {
+  List<Widget> _body(BuildContext context) {
     if (!ready) {
-      return const [
+      return [
         Text(
           'Marka, model, yıl, kilometre, yakıt, vites ve hasar durumunu seçince benzer ilanlara göre aralık burada görünür.',
-          style: TextStyle(color: Colors.white70),
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ];
     }
     if (loading) {
-      return const [Text('Benzer ilanlar kontrol ediliyor…', style: TextStyle(color: Colors.white70))];
+      return [Text('Benzer ilanlar kontrol ediliyor…', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))];
     }
     if (error != null) {
       return [Text(error!, style: const TextStyle(color: Color(0xFFFCA5A5)))];
@@ -72,25 +73,25 @@ class SellEstimateCard extends StatelessWidget {
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 2),
-        Text('Orta değer: ${formatLira(tier.median)}', style: const TextStyle(color: Colors.white70)),
+        Text('Orta değer: ${formatLira(tier.median)}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         const SizedBox(height: 4),
         Text(
           '${tier.n} benzer ilana göre · ${tier.label}',
-          style: const TextStyle(fontSize: 12, color: Colors.white54),
+          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'Benzer ilanlar yalnızca hasar durumuna göre ayrılır, boya durumu ayrıca ayrılmaz. Bu bir tahmindir, değer garantisi değildir.',
-          style: TextStyle(fontSize: 12, color: Colors.white54),
+          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
         ),
       ]);
     } else {
-      children.add(Text(data.reason, style: const TextStyle(color: Colors.white70)));
+      children.add(Text(data.reason, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)));
       if (damage == 'hasarli') {
         children.add(const SizedBox(height: 4));
-        children.add(const Text(
+        children.add(Text(
           'Hasarlı araçlarda benzer ilan sayısı az olduğu için aralık çoğu zaman çıkmaz.',
-          style: TextStyle(fontSize: 12, color: Colors.white54),
+          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
         ));
       }
     }

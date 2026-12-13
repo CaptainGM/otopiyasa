@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:otopiyasa/models/car.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
+import 'package:otopiyasa/services/shell_tabs.dart';
 import 'package:otopiyasa/widgets/car_card.dart';
+import 'package:otopiyasa/widgets/empty_state.dart';
 import 'package:otopiyasa/widgets/favorite_sheets.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
 
@@ -190,12 +192,15 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                   children: [
                     if (_controller.cars.isEmpty && _controller.unavailable.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Text(
-                          'Henüz favori ilanın yok. Beğendiğin ilanın sayfasındaki kalbe dokun.',
-                          style: TextStyle(color: AppColors.of(context).muted),
-                        ),
+                      EmptyState(
+                        compact: true,
+                        icon: Icons.favorite_border_rounded,
+                        color: AppColors.of(context).pricey,
+                        title: 'Henüz favorin yok',
+                        message: 'Beğendiğin ilanın sayfasındaki kalbe dokun; ilan burada listelenir, fiyatı düşünce haberin olur.',
+                        actionLabel: 'İlanlara göz at',
+                        actionIcon: Icons.explore_outlined,
+                        onAction: () => ShellTabs.request.value = ShellTabs.discover,
                       ),
                     for (final list in _controller.lists) ...[
                       _ListCard(controller: _controller, list: list, onTap: () => _openList(list)),
@@ -217,22 +222,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   Widget _loginPrompt(BuildContext context) {
-    final c = AppColors.of(context);
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const SizedBox(height: 64),
-        Icon(Icons.favorite_border, size: 48, color: c.faint),
-        const SizedBox(height: 12),
-        const Text('Favorilerini görmek için giriş yap', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-        const SizedBox(height: 6),
-        Text(
-          'Beğendiğin ilanları listelere ayır, not ekle, fiyatı düşünce haber al.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: c.muted, height: 1.35),
+        EmptyState(
+          icon: Icons.favorite_border_rounded,
+          color: AppColors.of(context).pricey,
+          title: 'Favorilerini görmek için giriş yap',
+          message: 'Beğendiğin ilanları listelere ayır, not ekle, fiyatı düşünce haber al.',
+          actionLabel: 'Giriş yap / Kayıt ol',
+          actionIcon: Icons.login_rounded,
+          onAction: () => Navigator.of(context).pushNamed('/login'),
         ),
-        const SizedBox(height: 16),
-        Center(child: FilledButton(onPressed: () => Navigator.of(context).pushNamed('/login'), child: const Text('Giriş yap / Kayıt ol'))),
       ],
     );
   }
@@ -249,13 +250,17 @@ class _ListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
+    final count = controller.countOf(list);
     // Önce yayındaki ilanlar; kaldırılan/satılan ilanın fotoğrafı da gösterilir (liste ayrıntısındaki gibi soluk).
     final covers = <({String url, bool removed})>[
       for (final car in controller.carsIn(list))
         if (car.imageUrl.isNotEmpty) (url: car.imageUrl, removed: false),
       for (final item in controller.unavailableIn(list))
         if (item.imageUrl.isNotEmpty) (url: item.imageUrl, removed: true),
-    ].take(3).toList();
+    ];
+    final shown = covers.take(3).toList();
+    // Üçüncü kapakta gösterilmeyen ilan sayısı ("+4").
+    final hidden = count - shown.length;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -267,43 +272,131 @@ class _ListCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  if (list.isDefault) ...[const Icon(Icons.favorite, size: 16, color: Colors.redAccent), const SizedBox(width: 6)],
-                  Expanded(
-                    child: Text(list.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: (list.isDefault ? c.pricey : AppTheme.accentTextFor(Theme.of(context).brightness)).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      list.isDefault ? Icons.favorite_rounded : Icons.bookmark_rounded,
+                      size: 18,
+                      color: list.isDefault ? c.pricey : AppTheme.accentTextFor(Theme.of(context).brightness),
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  Text('${controller.countOf(list)} ilan', style: TextStyle(color: c.muted, fontSize: 12.5)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(list.name, style: AppText.display(size: 16)),
+                        const SizedBox(height: 1),
+                        Text(count == 0 ? 'Boş liste' : '$count ilan', style: TextStyle(color: c.muted, fontSize: 12.5)),
+                      ],
+                    ),
+                  ),
                   Icon(Icons.chevron_right, color: c.faint),
                 ],
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  for (var i = 0; i < 3; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: AspectRatio(
-                          aspectRatio: 4 / 3,
-                          child: i >= covers.length
-                              ? ColoredBox(color: c.border.withValues(alpha: 0.4))
-                              : covers[i].removed
-                                  ? ColorFiltered(
-                                      colorFilter: const ColorFilter.mode(Colors.grey, BlendMode.saturation),
-                                      child: ListingImage(url: covers[i].url, cacheWidth: 200),
-                                    )
-                                  : ListingImage(url: covers[i].url, cacheWidth: 200),
+              if (count > 0) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    for (var i = 0; i < 3; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: AspectRatio(
+                            aspectRatio: 4 / 3,
+                            child: i >= shown.length
+                                ? _EmptySlot(more: i == shown.length && hidden > 0 ? hidden : 0)
+                                : _Cover(
+                                    url: shown[i].url,
+                                    removed: shown[i].removed,
+                                    more: i == 2 && hidden > 0 ? hidden : 0,
+                                  ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
-              ),
+                ),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Liste kartındaki tek kapak; kalkan ilan soluk ve etiketli, son kapakta kalan ilan sayısı.
+class _Cover extends StatelessWidget {
+  const _Cover({required this.url, required this.removed, required this.more});
+
+  final String url;
+  final bool removed;
+  final int more;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = ListingImage(url: url, cacheWidth: 200);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (removed)
+          ColorFiltered(colorFilter: const ColorFilter.mode(Colors.grey, BlendMode.saturation), child: Opacity(opacity: 0.55, child: image))
+        else
+          image,
+        if (removed)
+          Positioned(
+            left: 5,
+            bottom: 5,
+            right: 5,
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(6)),
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('Kalktı', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ),
+          ),
+        if (more > 0)
+          ColoredBox(
+            color: Colors.black.withValues(alpha: 0.5),
+            child: Center(
+              child: Text('+$more', style: AppText.num(size: 18, weight: FontWeight.w700, color: Colors.white)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Kapak olmayan yer: fotoğrafsız kalan ilan varsa sayısını gösterir, yoksa boş kalır (eksik fotoğraf gibi görünmesin).
+class _EmptySlot extends StatelessWidget {
+  const _EmptySlot({required this.more});
+
+  final int more;
+
+  @override
+  Widget build(BuildContext context) {
+    if (more <= 0) return const SizedBox.shrink();
+    final c = AppColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface2,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.border),
+      ),
+      child: Center(child: Text('+$more', style: AppText.num(size: 16, weight: FontWeight.w700, color: c.muted))),
     );
   }
 }
@@ -493,9 +586,9 @@ class FavoriteListScreen extends StatelessWidget {
                   children: [
                     Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 2),
-                    Text('${item.brand} ${item.model} · ${item.year}', style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
+                    Text('${item.brand} ${item.model} · ${item.year}', style: TextStyle(fontSize: 11.5, color: AppColors.of(context).muted)),
                     const SizedBox(height: 2),
-                    const Text('Bu ilan artık yayında değil.', style: TextStyle(fontSize: 11, color: Colors.white38)),
+                    Text('Bu ilan artık yayında değil.', style: TextStyle(fontSize: 11, color: AppColors.of(context).faint)),
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
@@ -569,9 +662,9 @@ class FavoriteListScreen extends StatelessWidget {
                       const SizedBox(height: 14),
                     ],
                     if (gone.isNotEmpty) ...[
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 8, bottom: 4),
-                        child: Text('Artık yayında olmayan ilanlar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white70)),
+                        child: Text('Artık yayında olmayan ilanlar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                       ),
                       for (final item in gone) ...[
                         _unavailableCard(context, item),

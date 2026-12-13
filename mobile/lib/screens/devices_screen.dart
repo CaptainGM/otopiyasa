@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/utils/relative_time.dart';
 
@@ -84,9 +85,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Text(
+              Text(
                 'Hesabına giriş yapılmış cihazlar. Tanımadığın bir cihaz görürsen çıkış yaptırabilirsin.',
-                style: TextStyle(fontSize: 12, color: Colors.white54),
+                style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
               ),
               const SizedBox(height: 12),
               if (sessions.isEmpty) const Text('Aktif cihaz bulunamadı.'),

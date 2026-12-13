@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/screens/analytics_screen.dart';
 import 'package:otopiyasa/screens/compare_screen.dart';
 import 'package:otopiyasa/screens/deger_kaybi_screen.dart';
@@ -195,7 +196,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   if ((card['subtitle']?.toString() ?? '').isNotEmpty)
                     Text(card['subtitle'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                        style: TextStyle(fontSize: 11, color: AppColors.of(context).muted)),
                   Text('${_money.format(price)} ₺',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFFF5B942))),
                 ],

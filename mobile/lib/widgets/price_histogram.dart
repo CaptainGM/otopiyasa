@@ -54,7 +54,7 @@ class _PriceHistogramChartState extends State<PriceHistogramChart> {
         Text('Bu araç piyasada nerede?', style: Theme.of(context).textTheme.titleMedium),
         Text(
           widget.segmentLabel,
-          style: const TextStyle(fontSize: 11.5, color: Colors.white38),
+          style: TextStyle(fontSize: 11.5, color: AppColors.of(context).faint),
         ),
         const SizedBox(height: 12),
         SizedBox(
@@ -124,12 +124,12 @@ class _PriceHistogramChartState extends State<PriceHistogramChart> {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: AppColors.of(context).surface2,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         '${bin.label}: ${bin.count} ilan (%$share)${bin.isCurrent ? ' · Bu araç bu aralıkta' : ''}',
-        style: const TextStyle(fontSize: 12.5, color: Colors.white70),
+        style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
     );
   }

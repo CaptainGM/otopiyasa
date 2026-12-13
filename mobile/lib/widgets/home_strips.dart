@@ -210,6 +210,7 @@ class _DealsStripState extends State<DealsStrip> {
           context,
           eyebrow: 'Piyasanın altında · $total ilan',
           title: 'Haftanın fırsatları',
+          // Sayı zaten üst satırda yazıyor; düğme kısa tutulur ki üst satır düğmeye çarpıp iki satıra bölünmesin.
           action: result.total > result.items.length
               ? TextButton(
                   onPressed: () => Navigator.of(context).push(
@@ -217,7 +218,19 @@ class _DealsStripState extends State<DealsStrip> {
                       builder: (_) => const SearchResultsScreen(params: {'firsat': '1'}, title: 'Haftanın fırsatları'),
                     ),
                   ),
-                  child: Text('Tümünü gör ($total)'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppTheme.accentTextFor(Theme.of(context).brightness),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: Semantics(
+                    label: 'Fırsatların tümünü gör ($total)',
+                    excludeSemantics: true,
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [Text('Tümü'), SizedBox(width: 2), Icon(Icons.arrow_forward_rounded, size: 17)],
+                    ),
+                  ),
                 )
               : null,
           children: [for (final deal in result.items) _miniCard(context, deal.car, badge: deal.label, cheap: true)],
@@ -337,7 +350,11 @@ class _RecentlyViewedStripState extends State<RecentlyViewedStrip> {
       context,
       eyebrow: 'Geçmiş',
       title: 'Son baktıkların',
-      action: TextButton(onPressed: _clear, child: const Text('Geçmişi temizle')),
+      action: TextButton(
+        onPressed: _clear,
+        style: TextButton.styleFrom(foregroundColor: AppColors.of(context).muted, visualDensity: VisualDensity.compact),
+        child: const Text('Geçmişi temizle'),
+      ),
       children: items.map((car) => _miniCard(context, car)).toList(),
     );
   }
@@ -370,8 +387,12 @@ class NearbyPrompt extends StatelessWidget {
                 Container(
                   width: 38,
                   height: 38,
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.border)),
-                  child: const Icon(Icons.my_location, size: 19, color: Color(0xFF3B82F6)),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: c.fair.withValues(alpha: 0.12),
+                    border: Border.all(color: c.fair.withValues(alpha: 0.3)),
+                  ),
+                  child: Icon(Icons.my_location, size: 19, color: c.fair),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

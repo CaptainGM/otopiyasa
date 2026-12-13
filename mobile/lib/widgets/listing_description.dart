@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 
 class ListingDescription extends StatefulWidget {
   const ListingDescription({super.key, required this.value});
@@ -39,7 +40,7 @@ class _ListingDescriptionState extends State<ListingDescription> {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.035),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -55,7 +56,7 @@ class _ListingDescriptionState extends State<ListingDescription> {
             overflow: canExpand && !_expanded
                 ? TextOverflow.ellipsis
                 : TextOverflow.visible,
-            style: const TextStyle(height: 1.55, color: Colors.white70),
+            style: TextStyle(height: 1.55, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
           if (canExpand)
             Align(

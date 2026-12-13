@@ -727,8 +727,8 @@ class _HomeScreenState extends State<HomeScreen> {
           suffixIcon: Icon(
             Icons.arrow_drop_down,
             color: enabled
-                ? (isSelected ? AppTheme.accent : Colors.white70)
-                : Colors.white24,
+                ? (isSelected ? AppTheme.accentTextFor(Theme.of(context).brightness) : Theme.of(context).colorScheme.onSurfaceVariant)
+                : AppColors.of(context).faint,
           ),
         ),
         child: Text(
@@ -737,8 +737,8 @@ class _HomeScreenState extends State<HomeScreen> {
             fontSize: 13,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
             color: enabled
-                ? (isSelected ? Colors.white : Colors.white60)
-                : Colors.white24,
+                ? (isSelected ? Theme.of(context).colorScheme.onSurface : AppColors.of(context).muted)
+                : AppColors.of(context).faint,
           ),
         ),
       ),
@@ -935,7 +935,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ? const CircularProgressIndicator()
                               : Text(
                                   _page >= _totalPages ? 'Tüm ilanlar gösterildi' : 'Kaydırdıkça yeni ilanlar yüklenir',
-                                  style: const TextStyle(color: Colors.white38, fontSize: 12),
+                                  style: TextStyle(color: AppColors.of(context).faint, fontSize: 12),
                                 ),
                         ),
                       );
@@ -1020,7 +1020,7 @@ class _SearchablePickerSheetState extends State<_SearchablePickerSheet> {
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            color: isDark ? AppTheme.bgSoft : AppTheme.cardLight,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             boxShadow: [
               BoxShadow(
@@ -1088,9 +1088,7 @@ class _SearchablePickerSheetState extends State<_SearchablePickerSheet> {
                       vertical: 10,
                     ),
                     filled: true,
-                    fillColor: isDark
-                        ? const Color(0xFF0F172A)
-                        : const Color(0xFFF1F5F9),
+                    fillColor: AppColors.of(context).surface2,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide.none,

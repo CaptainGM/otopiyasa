@@ -15,6 +15,7 @@ import 'package:otopiyasa/data/model_advisories.dart';
 import 'package:otopiyasa/models/car.dart' show ChecklistItem;
 import 'package:otopiyasa/widgets/buyer_checklist.dart';
 import 'package:otopiyasa/widgets/car_parts_diagram.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/widgets/sheet_insets.dart';
 
 /// FİYAT TAHMİNİ — web'deki `/predict` sayfasının mobil karşılığı.
@@ -104,10 +105,10 @@ class _PredictScreenState extends State<PredictScreen> {
 
   /// Şemada işaretlenen parçalar (sunucu biçiminde); hiç yoksa boş.
   List<Map<String, String>> get _markedParts => [
-        for (final e in _panelStates.entries)
-          if (e.value != 'original' && _panelIds[e.key] != null && _stateIds[e.value] != null)
-            {'id': _panelIds[e.key]!, 'state': _stateIds[e.value]!},
-      ];
+    for (final e in _panelStates.entries)
+      if (e.value != 'original' && _panelIds[e.key] != null && _stateIds[e.value] != null)
+        {'id': _panelIds[e.key]!, 'state': _stateIds[e.value]!},
+  ];
 
   void _scheduleVariants() {
     final brand = _brand.text.trim();
@@ -144,10 +145,10 @@ class _PredictScreenState extends State<PredictScreen> {
       final next = cur == 'original'
           ? 'local'
           : cur == 'local'
-              ? 'painted'
-              : cur == 'painted'
-                  ? 'replaced'
-                  : 'original';
+          ? 'painted'
+          : cur == 'painted'
+          ? 'replaced'
+          : 'original';
       _panelStates[key] = next;
 
       // Değişen parça da fiyat modelinde "boya/değişen var" sınıfıdır. "Ağır hasar kaydı" ayrı bir beyandır, parça şemasından
@@ -166,6 +167,7 @@ class _PredictScreenState extends State<PredictScreen> {
 
   Map<String, dynamic>? _result;
   bool _loading = false;
+
   /// Sonuç kartı formun altında kalıyor; tahmin gelince oraya kaydırmak için.
   final _resultKey = GlobalKey();
   String? _error;
@@ -232,9 +234,7 @@ class _PredictScreenState extends State<PredictScreen> {
         }
         final note = analysis['note']?.toString() ?? '';
         final damageNote = analysis['damageNote']?.toString();
-        _photoNote = [note, if (damageNote != null && damageNote.isNotEmpty) 'Hasar: $damageNote']
-            .where((s) => s.isNotEmpty)
-            .join(' ');
+        _photoNote = [note, if (damageNote != null && damageNote.isNotEmpty) 'Hasar: $damageNote'].where((s) => s.isNotEmpty).join(' ');
       });
     } catch (e) {
       setState(() => _photoError = e.toString().replaceFirst('Exception: ', ''));
@@ -287,6 +287,10 @@ class _PredictScreenState extends State<PredictScreen> {
     final lower = (prediction?['lowerBound'] as num?)?.toInt();
     final upper = (prediction?['upperBound'] as num?)?.toInt();
     final matchedModel = prediction?['matchedModel']?.toString();
+    // Renkler temadan: sabit beyaz yazılar aydınlık temada beyaz kart üzerinde görünmüyordu.
+    final c = AppColors.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final accentText = AppTheme.accentTextFor(Theme.of(context).brightness);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Fiyat Tahmini')),
@@ -299,23 +303,20 @@ class _PredictScreenState extends State<PredictScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.photo_camera_outlined, size: 18),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Fotoğrafla otomatik doldur',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                        ),
+                      Icon(Icons.photo_camera_outlined, size: 18, color: accentText),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text('Fotoğrafla otomatik doldur', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Araç fotoğrafı yükle — AI markayı, modeli ve hasar durumunu tanıyıp formu doldursun '
                     '(en fazla 6 fotoğraf, farklı açılar daha isabetli olur).',
-                    style: TextStyle(fontSize: 11.5, color: Colors.white54),
+                    style: TextStyle(fontSize: 12, color: c.muted, height: 1.35),
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
@@ -340,11 +341,11 @@ class _PredictScreenState extends State<PredictScreen> {
                   ],
                   if (_photoNote != null && _photoNote!.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    Text('$_photoNote', style: const TextStyle(fontSize: 12, color: Colors.amberAccent)),
+                    Text('$_photoNote', style: TextStyle(fontSize: 12, color: accentText)),
                   ],
                   if (_photoError != null) ...[
                     const SizedBox(height: 8),
-                    Text(_photoError!, style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+                    Text(_photoError!, style: TextStyle(fontSize: 12, color: cs.error)),
                   ],
                 ],
               ),
@@ -353,24 +354,36 @@ class _PredictScreenState extends State<PredictScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: _brand,
-            decoration: const InputDecoration(labelText: 'Marka'),
+            decoration: const InputDecoration(
+              labelText: 'Marka',
+              hintText: 'Örn. Renault',
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _model,
-            decoration: const InputDecoration(labelText: 'Model'),
+            decoration: const InputDecoration(
+              labelText: 'Model',
+              hintText: 'Örn. Clio',
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _year,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Yıl'),
+            decoration: const InputDecoration(labelText: 'Yıl', hintText: 'Örn. 2019', floatingLabelBehavior: FloatingLabelBehavior.always),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _mileage,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Kilometre'),
+            decoration: const InputDecoration(
+              labelText: 'Kilometre',
+              hintText: 'Örn. 85000',
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -420,10 +433,7 @@ class _PredictScreenState extends State<PredictScreen> {
               items: [
                 const DropdownMenuItem<String?>(value: null, child: Text('Bilmiyorum / seçmeyeceğim')),
                 for (final v in _variants)
-                  DropdownMenuItem<String?>(
-                    value: v['key']?.toString(),
-                    child: Text('${v['label']} (${v['count']} ilan)', softWrap: true),
-                  ),
+                  DropdownMenuItem<String?>(value: v['key']?.toString(), child: Text('${v['label']} (${v['count']} ilan)', softWrap: true)),
               ],
               onChanged: (v) => setState(() => _variant = v),
             ),
@@ -432,15 +442,9 @@ class _PredictScreenState extends State<PredictScreen> {
           const SizedBox(height: 8),
           _buildEkspertizCard(),
           const SizedBox(height: 20),
-          FilledButton(
-            onPressed: _loading ? null : _predict,
-            child: Text(_loading ? 'Hesaplanıyor…' : 'Tahmin et'),
-          ),
+          FilledButton(onPressed: _loading ? null : _predict, child: Text(_loading ? 'Hesaplanıyor…' : 'Tahmin et')),
 
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(_error!, style: const TextStyle(color: Colors.redAccent)),
-          ],
+          if (_error != null) ...[const SizedBox(height: 16), Text(_error!, style: TextStyle(color: cs.error))],
 
           if (price != null) ...[
             const SizedBox(height: 24),
@@ -451,24 +455,24 @@ class _PredictScreenState extends State<PredictScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Tahmini Piyasa Değeri',
-                        style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    Text('Tahmini piyasa değeri', style: TextStyle(color: c.muted, fontSize: 13)),
                     const SizedBox(height: 4),
-                    Text('${_money.format(price)} ₺',
-                        style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Color(0xFF34D399))),
+                    Text(
+                      '${_money.format(price)} ₺',
+                      style: AppText.num(size: 30, weight: FontWeight.w700, color: c.cheap),
+                    ),
                     if (lower != null && upper != null) ...[
                       const SizedBox(height: 6),
                       Text(
-                        'Adil Emsal Aralığı: ${_money.format(lower)} – ${_money.format(upper)} ₺',
-                        style: const TextStyle(fontSize: 13, color: Colors.white70),
+                        'Adil emsal aralığı: ${_money.format(lower)} – ${_money.format(upper)} ₺',
+                        style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
                       ),
                     ],
                     if (matchedModel != null &&
                         matchedModel.isNotEmpty &&
                         matchedModel.toLowerCase() != _model.text.trim().toLowerCase()) ...[
                       const SizedBox(height: 6),
-                      Text('"${_model.text.trim()}" yerine "$matchedModel" eşleştirildi',
-                          style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                      Text('"${_model.text.trim()}" yerine "$matchedModel" eşleştirildi', style: TextStyle(fontSize: 12, color: c.muted)),
                     ],
 
                     const SizedBox(height: 14),
@@ -481,12 +485,12 @@ class _PredictScreenState extends State<PredictScreen> {
                         final acc = prediction?['accuracy'] as Map<String, dynamic>?;
                         final level = acc?['level']?.toString();
                         final Color confidenceColor = level == 'yuksek'
-                            ? const Color(0xFF10B981)
+                            ? c.cheap
                             : level == 'orta'
-                                ? const Color(0xFFF59E0B)
-                                : acc != null
-                                    ? const Color(0xFFF87171)
-                                    : const Color(0xFF38BDF8);
+                            ? accentText
+                            : acc != null
+                            ? c.pricey
+                            : c.fair;
                         final confidenceTitle = acc?['label']?.toString() ?? 'İsabet ölçülemedi';
                         final numFmt = NumberFormat.decimalPattern('tr_TR');
                         String pct(dynamic v) => '%${numFmt.format((v as num?) ?? 0)}';
@@ -496,43 +500,42 @@ class _PredictScreenState extends State<PredictScreen> {
                         final inputText = input == 'paket'
                             ? 'paket ve parça şeması girildiğinde'
                             : input == 'sema'
-                                ? 'parça şeması girildiğinde'
-                                : 'parça şeması ve paket girilmeden';
+                            ? 'parça şeması girildiğinde'
+                            : 'parça şeması ve paket girilmeden';
                         final accFull = prediction?['accuracyFull'] as Map<String, dynamic>?;
-                        final fullHint = acc != null &&
-                                accFull != null &&
-                                ((accFull['within10Pct'] as num?) ?? 0) > ((acc['within10Pct'] as num?) ?? 0)
+                        final fullHint =
+                            acc != null && accFull != null && ((accFull['within10Pct'] as num?) ?? 0) > ((acc['within10Pct'] as num?) ?? 0)
                             ? 'Parça şemasını işaretleyip paketi de seçersen bu kademede ölçülen ±%10 isabet '
-                                '${pct(acc['within10Pct'])} yerine ${pct(accFull['within10Pct'])}.'
+                                  '${pct(acc['within10Pct'])} yerine ${pct(accFull['within10Pct'])}.'
                             : null;
                         final confidenceDesc = acc != null
                             ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
-                                'içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda $inputText tahminin '
-                                'ilan fiyatına uzaklığı:'
+                                  'içinde (emsal). Geçmiş ilanlarla yapılan testte, bu kadar emsali olan araçlarda $inputText tahminin '
+                                  'ilan fiyatına uzaklığı:'
                             : sampleSize > 0
-                                ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
-                                    'içinde (emsal). Bu hesap yöntemi için isabet ölçümü yok; geniş bir aralık bekle.'
-                                : 'Bu model için yayında emsal ilan yok; tahmin marka ya da tüm ilanlar üzerinden kuruldu ve bu durumun '
-                                    'isabeti test edilmedi. Geniş bir aralık bekle.';
+                            ? 'Tahminde aynı model ailesinin en güncel ilanları kullanıldı; bunların $sampleSize tanesi ±3 model yılı '
+                                  'içinde (emsal). Bu hesap yöntemi için isabet ölçümü yok; geniş bir aralık bekle.'
+                            : 'Bu model için yayında emsal ilan yok; tahmin marka ya da tüm ilanlar üzerinden kuruldu ve bu durumun '
+                                  'isabeti test edilmedi. Geniş bir aralık bekle.';
 
                         return Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.04),
+                            color: c.surface2,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                            border: Border.all(color: c.border),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
-                                  const Icon(Icons.analytics_outlined, size: 16, color: Color(0xFF38BDF8)),
+                                  Icon(Icons.analytics_outlined, size: 16, color: c.fair),
                                   const SizedBox(width: 6),
-                                  const Expanded(
+                                  Expanded(
                                     child: Text(
                                       'Tahmin isabeti (ölçülmüş)',
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
+                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: cs.onSurfaceVariant),
                                     ),
                                   ),
                                   Container(
@@ -550,7 +553,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Text(confidenceDesc, style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
+                              Text(confidenceDesc, style: TextStyle(fontSize: 12, color: c.muted, height: 1.35)),
                               if (acc != null) ...[
                                 const SizedBox(height: 8),
                                 Row(
@@ -565,11 +568,11 @@ class _PredictScreenState extends State<PredictScreen> {
                               ],
                               if (fullHint != null) ...[
                                 const SizedBox(height: 8),
-                                Text(fullHint, style: const TextStyle(fontSize: 11, color: Color(0xFFFDE68A), height: 1.35)),
+                                Text(fullHint, style: TextStyle(fontSize: 11.5, color: accentText, height: 1.35)),
                               ],
                               if (outliersRemoved != null && outliersRemoved > 0) ...[
                                 const SizedBox(height: 8),
-                                Text('$outliersRemoved aykırı ilan elendi', style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
+                                Text('$outliersRemoved aykırı ilan elendi', style: TextStyle(fontSize: 11, color: c.faint)),
                               ],
                             ],
                           ),
@@ -581,7 +584,7 @@ class _PredictScreenState extends State<PredictScreen> {
                     // Değerleme raporu (görsel + metin paylaşımı)
                     SizedBox(
                       width: double.infinity,
-                      child: ElevatedButton.icon(
+                      child: FilledButton.icon(
                         onPressed: () {
                           final sampleSize = (prediction?['sampleSize'] as num?)?.toInt() ?? 0;
                           final acc = prediction?['accuracy'] as Map<String, dynamic>?;
@@ -597,14 +600,7 @@ class _PredictScreenState extends State<PredictScreen> {
                           );
                         },
                         icon: const Icon(Icons.description_outlined, size: 20),
-                        label: const Text('Piyasa Değerleme Raporu'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFF59E0B),
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                        ),
+                        label: const Text('Piyasa değerleme raporu'),
                       ),
                     ),
                   ],
@@ -618,6 +614,9 @@ class _PredictScreenState extends State<PredictScreen> {
   }
 
   Widget _buildEkspertizCard() {
+    final c = AppColors.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final accentText = AppTheme.accentTextFor(Theme.of(context).brightness);
     final originalCount = _panelStates.values.where((s) => s == 'original').length;
     final localCount = _panelStates.values.where((s) => s == 'local').length;
     final paintedCount = _panelStates.values.where((s) => s == 'painted').length;
@@ -627,13 +626,13 @@ class _PredictScreenState extends State<PredictScreen> {
     final Color statusColor;
     if (_condition == 'damaged') {
       statusTitle = 'Ağır hasar kaydı';
-      statusColor = const Color(0xFFEF4444);
+      statusColor = c.pricey;
     } else if (_condition == 'painted' || localCount > 0 || paintedCount > 0 || replacedCount > 0) {
       statusTitle = replacedCount > 0 ? 'Boyalı / Değişenli' : 'Boyalı';
-      statusColor = const Color(0xFFF59E0B);
+      statusColor = accentText;
     } else {
       statusTitle = 'Hatasız / Orijinal';
-      statusColor = const Color(0xFF10B981);
+      statusColor = c.cheap;
     }
 
     return Card(
@@ -644,13 +643,10 @@ class _PredictScreenState extends State<PredictScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.car_crash_outlined, size: 20, color: Color(0xFF38BDF8)),
+                Icon(Icons.car_crash_outlined, size: 20, color: c.fair),
                 const SizedBox(width: 8),
                 const Expanded(
-                  child: Text(
-                    'Ekspertiz & Hasar Seçici',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                  ),
+                  child: Text('Ekspertiz ve hasar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -661,53 +657,53 @@ class _PredictScreenState extends State<PredictScreen> {
                   ),
                   child: Text(
                     statusTitle,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Hızlı şablon seçin ya da parça listesinden araca özel boya/değişen durumunu işaretleyin:',
-              style: TextStyle(fontSize: 11.5, color: Colors.white54),
+            Text(
+              'Hızlı şablon seç ya da parça listesinden araca özel boya/değişen durumunu işaretle:',
+              style: TextStyle(fontSize: 12, color: c.muted, height: 1.35),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _presetButton(
-                    title: 'Hatasız',
-                    subtitle: '0 Boya / Değişen',
-                    active: _condition == 'clean',
-                    activeColor: const Color(0xFF10B981),
-                    onTap: () => _setPresetCondition('clean'),
+            // Üç şablon eşit yükseklikte: alt yazısı iki satıra inen düğme diğerlerini kaydırmasın.
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _presetButton(
+                      title: 'Hatasız',
+                      subtitle: '0 Boya / Değişen',
+                      active: _condition == 'clean',
+                      activeColor: c.cheap,
+                      onTap: () => _setPresetCondition('clean'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _presetButton(
-                    title: 'Boyalı / Değişen',
-                    subtitle: 'Boya ya da parça değişimi',
-                    active: _condition == 'painted',
-                    activeColor: const Color(0xFFF59E0B),
-                    onTap: () => _setPresetCondition('painted'),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _presetButton(
+                      title: 'Boyalı / Değişen',
+                      subtitle: 'Boya ya da parça değişimi',
+                      active: _condition == 'painted',
+                      activeColor: accentText,
+                      onTap: () => _setPresetCondition('painted'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _presetButton(
-                    title: 'Ağır hasar',
-                    subtitle: 'Pert / ağır hasar kaydı',
-                    active: _condition == 'damaged',
-                    activeColor: const Color(0xFFEF4444),
-                    onTap: () => _setPresetCondition('damaged'),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _presetButton(
+                      title: 'Ağır hasar',
+                      subtitle: 'Pert / ağır hasar kaydı',
+                      active: _condition == 'damaged',
+                      activeColor: c.pricey,
+                      onTap: () => _setPresetCondition('damaged'),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             if (_condition != 'clean' && localCount + paintedCount + replacedCount == 0) ...[
               const SizedBox(height: 10),
@@ -718,14 +714,14 @@ class _PredictScreenState extends State<PredictScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0x14F59E0B),
+                    color: accentText.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0x33F59E0B)),
+                    border: Border.all(color: accentText.withValues(alpha: 0.25)),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Kaç parçanın değişen, boyalı ya da lokal boyalı olduğunu parça şemasında işaretlersen tahmin daha isabetli '
                     'olur. İşaretlemezsen bu modeldeki boyalı ilanların ortalama adedi varsayılır.',
-                    style: TextStyle(fontSize: 11.5, color: Color(0xFFFDE68A), height: 1.35),
+                    style: TextStyle(fontSize: 12, color: accentText, height: 1.35),
                   ),
                 ),
               ),
@@ -738,22 +734,12 @@ class _PredictScreenState extends State<PredictScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
-                    Icon(
-                      _showPanelDetails ? Icons.expand_less : Icons.tune,
-                      size: 16,
-                      color: Colors.white70,
-                    ),
+                    Icon(_showPanelDetails ? Icons.expand_less : Icons.tune, size: 16, color: cs.onSurfaceVariant),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        _showPanelDetails
-                            ? 'Kaporta parçalarını gizle'
-                            : 'Parça bazlı ekspertiz düzenle (11 Parça)',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF38BDF8),
-                        ),
+                        _showPanelDetails ? 'Kaporta parçalarını gizle' : 'Parça bazlı ekspertiz düzenle (11 Parça)',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.fair),
                       ),
                     ),
                     Flexible(
@@ -761,7 +747,7 @@ class _PredictScreenState extends State<PredictScreen> {
                         '$originalCount Orijinal • $localCount Lokal • $paintedCount Boyalı • $replacedCount Değişen',
                         textAlign: TextAlign.end,
                         softWrap: true,
-                        style: const TextStyle(fontSize: 10.5, color: Colors.white38),
+                        style: TextStyle(fontSize: 11, color: c.faint),
                       ),
                     ),
                   ],
@@ -773,16 +759,16 @@ class _PredictScreenState extends State<PredictScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.03),
+                  color: c.surface2,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                  border: Border.all(color: c.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Dokunarak durumu değiştirin: Orijinal (yeşil) → Lokal boyalı (mavi) → Boyalı (turuncu) → Değişen (kırmızı)',
-                      style: TextStyle(fontSize: 10.5, color: Colors.white54),
+                    Text(
+                      'Dokunarak durumu değiştir: Orijinal (yeşil) → Lokal boyalı (mavi) → Boyalı (sarı) → Değişen (kırmızı)',
+                      style: TextStyle(fontSize: 11, color: c.muted, height: 1.35),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -795,22 +781,19 @@ class _PredictScreenState extends State<PredictScreen> {
                         final Color fg;
                         final String tag;
                         if (status == 'replaced') {
-                          bg = const Color(0x33EF4444);
-                          fg = const Color(0xFFFCA5A5);
+                          fg = c.pricey;
                           tag = 'Değişen';
                         } else if (status == 'painted') {
-                          bg = const Color(0x33F59E0B);
-                          fg = const Color(0xFFFDE68A);
+                          fg = accentText;
                           tag = 'Boyalı';
                         } else if (status == 'local') {
-                          bg = const Color(0x3338BDF8);
-                          fg = const Color(0xFF7DD3FC);
+                          fg = c.fair;
                           tag = 'Lokal';
                         } else {
-                          bg = const Color(0x1A10B981);
-                          fg = const Color(0xFF6EE7B7);
+                          fg = c.cheap;
                           tag = 'Orijinal';
                         }
+                        bg = fg.withValues(alpha: status == 'original' ? 0.10 : 0.16);
 
                         return InkWell(
                           onTap: () => _cyclePanel(entry.key),
@@ -825,15 +808,11 @@ class _PredictScreenState extends State<PredictScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(name, style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                Text(name, style: TextStyle(fontSize: 11.5, color: cs.onSurface)),
                                 const SizedBox(width: 4),
                                 Text(
                                   tag,
-                                  style: TextStyle(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: fg,
-                                  ),
+                                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: fg),
                                 ),
                               ],
                             ),
@@ -842,14 +821,14 @@ class _PredictScreenState extends State<PredictScreen> {
                       }).toList(),
                     ),
                     const SizedBox(height: 14),
-                    const Divider(height: 1, color: Colors.white12),
+                    Divider(height: 1, color: c.border),
                     const SizedBox(height: 12),
                     // Araç şablonu: bölgelerden çıkan oklar parça adlarına gider (web'deki şemayla aynı).
-                    const Center(
+                    Center(
                       child: Text(
                         'Araç şablonu: bölgeye ya da yazıya dokunarak durumu değiştir',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 10.5, color: Colors.white54),
+                        style: TextStyle(fontSize: 11, color: c.muted),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -866,13 +845,9 @@ class _PredictScreenState extends State<PredictScreen> {
 
   /// Tek satıra sığmayan metni kesmeden küçülten satır (açılır kutunun seçili değeri için).
   Widget _fitLine(String text) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(text, maxLines: 1, softWrap: false),
-        ),
-      );
+    alignment: AlignmentDirectional.centerStart,
+    child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(text, maxLines: 1, softWrap: false)),
+  );
 
   Widget _presetButton({
     required String title,
@@ -881,36 +856,34 @@ class _PredictScreenState extends State<PredictScreen> {
     required Color activeColor,
     required VoidCallback onTap,
   }) {
+    final c = AppColors.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
         decoration: BoxDecoration(
-          color: active ? activeColor.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.03),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: active ? activeColor : Colors.white.withValues(alpha: 0.08),
-            width: active ? 1.5 : 1,
-          ),
+          color: active ? activeColor.withValues(alpha: 0.14) : c.surface2,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: active ? activeColor : c.border, width: active ? 1.5 : 1),
         ),
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
               title,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: active ? activeColor : Colors.white70,
+                color: active ? activeColor : Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 2),
             Text(
               subtitle,
-              style: TextStyle(
-                fontSize: 9.5,
-                color: active ? activeColor.withValues(alpha: 0.8) : Colors.white38,
-              ),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10, color: active ? activeColor.withValues(alpha: 0.85) : c.faint),
             ),
           ],
         ),
@@ -919,17 +892,27 @@ class _PredictScreenState extends State<PredictScreen> {
   }
 
   Widget _accuracyStat(String value, String label) {
+    final c = AppColors.of(context);
+    final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.2),
+        color: theme.cardTheme.color ?? theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.border),
       ),
       child: Column(
         children: [
-          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+          Text(
+            value,
+            style: AppText.num(size: 14, weight: FontWeight.w700, color: theme.colorScheme.onSurface),
+          ),
           const SizedBox(height: 2),
-          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, color: Colors.white54)),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 10.5, color: c.muted),
+          ),
         ],
       ),
     );
@@ -955,11 +938,7 @@ class _PredictScreenState extends State<PredictScreen> {
             child: Text(
               value,
               textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
-                color: valueColor ?? Colors.white,
-              ),
+              style: TextStyle(fontSize: 12, fontWeight: isBold ? FontWeight.bold : FontWeight.w600, color: valueColor ?? Colors.white),
             ),
           ),
         ],
@@ -993,29 +972,25 @@ class _PredictScreenState extends State<PredictScreen> {
     final localCount = _panelStates.values.where((s) => s == 'local').length;
     final changedCount = _panelStates.values.where((s) => s == 'replaced').length;
     final partsNote = changedCount + paintedCount + localCount > 0
-        ? ' (${[
-            if (changedCount > 0) '$changedCount değişen',
-            if (paintedCount > 0) '$paintedCount boyalı',
-            if (localCount > 0) '$localCount lokal boyalı',
-          ].join(', ')})'
+        ? ' (${[if (changedCount > 0) '$changedCount değişen', if (paintedCount > 0) '$paintedCount boyalı', if (localCount > 0) '$localCount lokal boyalı'].join(', ')})'
         : '';
     final String conditionSummary;
     final Color conditionColor;
     if (_condition == 'damaged') {
       conditionSummary = 'Ağır hasar kaydı (beyan)$partsNote';
-      conditionColor = const Color(0xFFEF4444);
+      conditionColor = const Color(0xFFFB7185);
     } else if (changedCount > 0) {
       conditionSummary = 'Boyalı / Değişenli$partsNote';
-      conditionColor = const Color(0xFFF59E0B);
+      conditionColor = const Color(0xFFF2B544);
     } else if (paintedCount + localCount > 0) {
       conditionSummary = 'Boyalı$partsNote';
-      conditionColor = const Color(0xFFF59E0B);
+      conditionColor = const Color(0xFFF2B544);
     } else if (_condition == 'painted') {
       conditionSummary = 'Boyalı / değişen var (beyan)';
-      conditionColor = const Color(0xFFF59E0B);
+      conditionColor = const Color(0xFFF2B544);
     } else {
       conditionSummary = 'Hatasız / orijinal (beyan)';
-      conditionColor = const Color(0xFF10B981);
+      conditionColor = const Color(0xFF34D399);
     }
 
     final advisory = findMobileModelAdvisory(brandStr, modelStr);
@@ -1024,10 +999,8 @@ class _PredictScreenState extends State<PredictScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0F172A),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: const Color(0xFF131519),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) {
         return DraggableScrollableSheet(
           initialChildSize: 0.90,
@@ -1041,10 +1014,7 @@ class _PredictScreenState extends State<PredictScreen> {
                 Container(
                   width: 40,
                   height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1053,7 +1023,7 @@ class _PredictScreenState extends State<PredictScreen> {
                     children: [
                       const Row(
                         children: [
-                          Icon(Icons.verified_user_outlined, color: Color(0xFFF59E0B), size: 20),
+                          Icon(Icons.verified_user_outlined, color: Color(0xFFF2B544), size: 20),
                           SizedBox(width: 8),
                           Text(
                             'OtoPiyasa AI Piyasa Raporu',
@@ -1064,13 +1034,13 @@ class _PredictScreenState extends State<PredictScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                          color: const Color(0xFF34D399).withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
+                          border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.4)),
                         ),
                         child: const Text(
                           'ÜCRETSİZ RAPOR',
-                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
                         ),
                       ),
                       IconButton(
@@ -1092,16 +1062,10 @@ class _PredictScreenState extends State<PredictScreen> {
                         child: Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0F172A),
+                            color: const Color(0xFF131519),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.7), width: 1.8),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.5),
-                                blurRadius: 16,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
+                            border: Border.all(color: const Color(0xFFF2B544).withValues(alpha: 0.7), width: 1.8),
+                            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 16, offset: const Offset(0, 6))],
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1113,10 +1077,10 @@ class _PredictScreenState extends State<PredictScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                                      color: const Color(0xFFF2B544).withValues(alpha: 0.15),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.shield, color: Color(0xFFF59E0B), size: 22),
+                                    child: const Icon(Icons.shield, color: Color(0xFFF2B544), size: 22),
                                   ),
                                   const SizedBox(width: 10),
                                   const Expanded(
@@ -1128,7 +1092,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                           style: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.w900,
-                                            color: Color(0xFFF59E0B),
+                                            color: Color(0xFFF2B544),
                                             letterSpacing: 1.1,
                                           ),
                                         ),
@@ -1147,18 +1111,18 @@ class _PredictScreenState extends State<PredictScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                      color: const Color(0xFF34D399).withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
+                                      border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.4)),
                                     ),
                                     child: const Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.check_circle, size: 10, color: Color(0xFF10B981)),
+                                        Icon(Icons.check_circle, size: 10, color: Color(0xFF34D399)),
                                         SizedBox(width: 4),
                                         Text(
                                           'ALGORİTMİK TAHMİN',
-                                          style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                                          style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
                                         ),
                                       ],
                                     ),
@@ -1166,7 +1130,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                 ],
                               ),
                               const SizedBox(height: 12),
-                              Container(height: 1, color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
+                              Container(height: 1, color: const Color(0xFFF2B544).withValues(alpha: 0.3)),
                               const SizedBox(height: 10),
 
                               // Rapor bilgileri
@@ -1176,8 +1140,14 @@ class _PredictScreenState extends State<PredictScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        const Text('RAPOR NO', style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold)),
-                                        Text(reportId, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
+                                        const Text(
+                                          'RAPOR NO',
+                                          style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold),
+                                        ),
+                                        Text(
+                                          reportId,
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -1185,8 +1155,14 @@ class _PredictScreenState extends State<PredictScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.end,
                                       children: [
-                                        const Text('DÜZENLEME TARİHİ', style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold)),
-                                        Text(issueDate, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white70)),
+                                        const Text(
+                                          'DÜZENLEME TARİHİ',
+                                          style: TextStyle(fontSize: 9, color: Colors.white38, fontWeight: FontWeight.bold),
+                                        ),
+                                        Text(
+                                          issueDate,
+                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white70),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -1217,15 +1193,12 @@ class _PredictScreenState extends State<PredictScreen> {
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
-                                    colors: [
-                                      const Color(0xFFF59E0B).withValues(alpha: 0.12),
-                                      const Color(0xFF1E293B),
-                                    ],
+                                    colors: [const Color(0xFFF2B544).withValues(alpha: 0.12), const Color(0xFF1A1D23)],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                   ),
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+                                  border: Border.all(color: const Color(0xFFF2B544).withValues(alpha: 0.4)),
                                 ),
                                 child: Row(
                                   children: [
@@ -1238,18 +1211,14 @@ class _PredictScreenState extends State<PredictScreen> {
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.bold,
-                                              color: Color(0xFFF59E0B),
+                                              color: Color(0xFFF2B544),
                                               letterSpacing: 1.0,
                                             ),
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
                                             '${_money.format(price)} ₺',
-                                            style: const TextStyle(
-                                              fontSize: 24,
-                                              fontWeight: FontWeight.w900,
-                                              color: Colors.white,
-                                            ),
+                                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.white),
                                           ),
                                           if (lower != null && upper != null) ...[
                                             const SizedBox(height: 4),
@@ -1261,7 +1230,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                           const SizedBox(height: 6),
                                           Text(
                                             '$accuracyLabel · $sampleSize emsal ilan',
-                                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
                                           ),
                                         ],
                                       ),
@@ -1275,22 +1244,22 @@ class _PredictScreenState extends State<PredictScreen> {
                                         height: 78,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          border: Border.all(color: const Color(0xFFF59E0B), width: 2),
-                                          color: const Color(0xFF0F172A),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: const Color(0xFFF59E0B).withValues(alpha: 0.25),
-                                              blurRadius: 8,
-                                            ),
-                                          ],
+                                          border: Border.all(color: const Color(0xFFF2B544), width: 2),
+                                          color: const Color(0xFF131519),
+                                          boxShadow: [BoxShadow(color: const Color(0xFFF2B544).withValues(alpha: 0.25), blurRadius: 8)],
                                         ),
                                         child: Column(
                                           mainAxisAlignment: MainAxisAlignment.center,
                                           children: [
-                                            const Icon(Icons.verified, size: 14, color: Color(0xFFF59E0B)),
+                                            const Icon(Icons.verified, size: 14, color: Color(0xFFF2B544)),
                                             const Text(
                                               'OTOPIYASA AI',
-                                              style: TextStyle(fontSize: 7, fontWeight: FontWeight.w900, color: Color(0xFFF59E0B), letterSpacing: 0.5),
+                                              style: TextStyle(
+                                                fontSize: 7,
+                                                fontWeight: FontWeight.w900,
+                                                color: Color(0xFFF2B544),
+                                                letterSpacing: 0.5,
+                                              ),
                                             ),
                                             const Text(
                                               'PİYASA ANALİZİ',
@@ -1298,7 +1267,11 @@ class _PredictScreenState extends State<PredictScreen> {
                                             ),
                                             Text(
                                               'TAHMİNDİR',
-                                              style: TextStyle(fontSize: 5.5, fontWeight: FontWeight.w900, color: Colors.greenAccent.shade400),
+                                              style: TextStyle(
+                                                fontSize: 5.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: Colors.greenAccent.shade400,
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -1347,12 +1320,9 @@ class _PredictScreenState extends State<PredictScreen> {
                                 children: [
                                   const Text(
                                     'Bölüm 2: En Yakın Emsal İlanlar',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF2B544)),
                                   ),
-                                  Text(
-                                    '${comparables.length} Emsal',
-                                    style: const TextStyle(fontSize: 10.5, color: Colors.white54),
-                                  ),
+                                  Text('${comparables.length} Emsal', style: const TextStyle(fontSize: 10.5, color: Colors.white54)),
                                 ],
                               ),
                               const SizedBox(height: 4),
@@ -1396,7 +1366,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                         const SizedBox(width: 8),
                                         Text(
                                           '${_money.format(cPrice)} ₺',
-                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFFBBF24)),
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF2B544)),
                                         ),
                                       ],
                                     ),
@@ -1422,7 +1392,7 @@ class _PredictScreenState extends State<PredictScreen> {
                           children: [
                             const Text(
                               'Bölüm 3: Değer Kaybı & Kontrol Rehberi',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF2B544)),
                             ),
                             const SizedBox(height: 8),
 
@@ -1431,9 +1401,9 @@ class _PredictScreenState extends State<PredictScreen> {
                               Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF59E0B).withValues(alpha: 0.1),
+                                  color: const Color(0xFFF2B544).withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
+                                  border: Border.all(color: const Color(0xFFF2B544).withValues(alpha: 0.3)),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1443,16 +1413,13 @@ class _PredictScreenState extends State<PredictScreen> {
                                         Expanded(
                                           child: Text(
                                             'Satın Alım Tavsiyesi (${advisory.title})',
-                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
+                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFF2B544)),
                                           ),
                                         ),
                                       ],
                                     ),
                                     const SizedBox(height: 4),
-                                    Text(
-                                      advisory.advice,
-                                      style: const TextStyle(fontSize: 10.5, color: Colors.white70, height: 1.3),
-                                    ),
+                                    Text(advisory.advice, style: const TextStyle(fontSize: 10.5, color: Colors.white70, height: 1.3)),
                                     const SizedBox(height: 4),
                                     Text(
                                       'Öncelikli Kontrol: ${advisory.checkItem}',
@@ -1499,7 +1466,7 @@ class _PredictScreenState extends State<PredictScreen> {
                             if (checklist.isNotEmpty) ...[
                               const Text(
                                 'Bu aracı alırken sorulacaklar:',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
                               ),
                               const SizedBox(height: 6),
                               BuyerChecklist(items: checklist, showHeader: false, forceDark: true),
@@ -1513,17 +1480,12 @@ class _PredictScreenState extends State<PredictScreen> {
                       // Paylaşım Butonları
                       ElevatedButton.icon(
                         onPressed: () {
-                          _shareCertificateImage(
-                            reportId: reportId,
-                            brand: brandStr,
-                            model: modelStr,
-                            price: price,
-                          );
+                          _shareCertificateImage(reportId: reportId, brand: brandStr, model: modelStr, price: price);
                         },
                         icon: const Icon(Icons.image_outlined, size: 20),
                         label: const Text('Rapor Görselini Paylaş (PNG)'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFF59E0B),
+                          backgroundColor: const Color(0xFFF2B544),
                           foregroundColor: Colors.black,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -1586,12 +1548,7 @@ class _PredictScreenState extends State<PredictScreen> {
     );
   }
 
-  Future<void> _shareCertificateImage({
-    required String reportId,
-    required String brand,
-    required String model,
-    required int price,
-  }) async {
+  Future<void> _shareCertificateImage({required String reportId, required String brand, required String model, required int price}) async {
     try {
       final boundary = _certificateKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) {
@@ -1610,7 +1567,8 @@ class _PredictScreenState extends State<PredictScreen> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          text: '🚗 OtoPiyasa piyasa değerleme raporu (No: $reportId)\n'
+          text:
+              '🚗 OtoPiyasa piyasa değerleme raporu (No: $reportId)\n'
               '$brand $model — tahmini ${_money.format(price)} ₺\n'
               'Algoritmik tahmindir, ekspertiz yerine geçmez.\n'
               '🔗 Kendi aracını değerle: https://otopiyasa.app/predict',
@@ -1619,9 +1577,7 @@ class _PredictScreenState extends State<PredictScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Paylaşım hatası: $e')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Paylaşım hatası: $e')));
       }
     }
   }
@@ -1635,7 +1591,8 @@ class _PredictScreenState extends State<PredictScreen> {
     required String confidence,
     required String conditionSummary,
   }) {
-    final text = '''
+    final text =
+        '''
 🚗 OtoPiyasa AI Piyasa Değerleme Raporu
 ━━━━━━━━━━━━━━━━━━━━
 📜 Rapor No: $reportId
@@ -1652,10 +1609,7 @@ ${lower != null && upper != null ? "💡 Adil Emsal Aralığı: ${_money.format(
 🔗 Kendi aracını değerle: https://otopiyasa.app/predict''';
 
     SharePlus.instance.share(
-      ShareParams(
-        text: text,
-        subject: '${_brand.text.trim()} ${_model.text.trim()} piyasa değerleme raporu - OtoPiyasa',
-      ),
+      ShareParams(text: text, subject: '${_brand.text.trim()} ${_model.text.trim()} piyasa değerleme raporu - OtoPiyasa'),
     );
   }
 }

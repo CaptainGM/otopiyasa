@@ -24,10 +24,10 @@ Future<void> showDataSaverDialog(BuildContext context) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Açıkken ilan fotoğrafları küçük boyutta iner: listede ~10 KB, galeride ~90 KB '
               '(normalde ~50 KB ve ~270 KB). Fotoğraflar biraz daha az keskin görünür.',
-              style: TextStyle(fontSize: 12.5, color: Colors.white70),
+              style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 8),
             RadioGroup<DataSaverMode>(

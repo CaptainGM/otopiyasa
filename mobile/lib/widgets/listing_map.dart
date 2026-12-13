@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:otopiyasa/models/car.dart';
@@ -33,18 +34,18 @@ class ListingMap extends StatelessWidget {
                   builder: (context, lowData, _) {
                     if (!lowData) return _MapView(point: point, interactive: false);
                     return Container(
-                      color: Colors.white.withValues(alpha: 0.05),
+                      color: AppColors.of(context).surface2,
                       alignment: Alignment.center,
-                      child: const Column(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.map_outlined, size: 30, color: Colors.white54),
+                          Icon(Icons.map_outlined, size: 30, color: AppColors.of(context).muted),
                           SizedBox(height: 6),
                           Text('Haritayı açmak için dokun', style: TextStyle(fontWeight: FontWeight.w700)),
                           SizedBox(height: 2),
                           Text(
                             'Veri tasarrufu açık, harita otomatik yüklenmedi',
-                            style: TextStyle(fontSize: 11, color: Colors.white54),
+                            style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
                           ),
                         ],
                       ),
@@ -94,7 +95,7 @@ class ListingMap extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               point.note,
-              style: const TextStyle(fontSize: 11, color: Colors.white38),
+              style: TextStyle(fontSize: 11, color: AppColors.of(context).faint),
             ),
           ),
       ],

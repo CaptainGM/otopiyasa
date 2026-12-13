@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 
 /// İlanın km başına yakıt maliyeti: ilan, emsal veya tahmini tüketim × ilindeki güncel pompa fiyatı
@@ -45,7 +46,7 @@ class FuelCostCard extends StatelessWidget {
         ? const Color(0xFF34D399)
         : rating == 'high'
         ? const Color(0xFFFB923C)
-        : Colors.white24;
+        : AppColors.of(context).faint;
 
     return Container(
       width: double.infinity,
@@ -67,7 +68,7 @@ class FuelCostCard extends StatelessWidget {
             electric != null
                 ? 'Tahmini elektrik tarifesi'
                 : '${cost['place'] ?? ''} pompa fiyatı · ${cost['priceSource'] ?? ''} · $dateText',
-            style: const TextStyle(fontSize: 11, color: Colors.white54),
+            style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -90,9 +91,9 @@ class FuelCostCard extends StatelessWidget {
                       text: plug != null || electric != null
                           ? ' / km (evde şarjla)'
                           : ' / km',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: Colors.white60,
+                        color: AppColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -105,14 +106,15 @@ class FuelCostCard extends StatelessWidget {
               if (petrol100 != null)
                 Text(
                   'Benzinle 100 km: ${_tl(petrol100, 0)} ₺',
-                  style: const TextStyle(fontSize: 12, color: Colors.white60),
+                  style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                 ),
             ],
           ),
           if (electric != null)
-            ..._electricLines(electric, per100, note)
+            ..._electricLines(context, electric, per100, note)
           else if (plug != null)
             ..._plugInLines(
+              context,
               plug,
               consumption,
               priceFuel,
@@ -127,7 +129,7 @@ class FuelCostCard extends StatelessWidget {
               '$consumptionLabel ${_tl(consumption, 1)} lt/100 km'
               '${cost['consumptionNote'] != null ? ' (${cost['consumptionNote']})' : ''} × $priceFuel ${_tl(pricePerLiter)} ₺/lt'
               '${priceFuel == 'LPG' ? ' (LPG\'de tüketim ~%20 fazla hesaplandı)' : ''}.',
-              style: const TextStyle(fontSize: 11, color: Colors.white54),
+              style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
             ),
             if (ratingText != null && ratingText.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -144,7 +146,7 @@ class FuelCostCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 note,
-                style: const TextStyle(fontSize: 11, color: Colors.white54),
+                style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
               ),
             ],
           ],
@@ -155,6 +157,7 @@ class FuelCostCard extends StatelessWidget {
 
   /// Elektrikli araç: ilanda kWh yok, sınıfına göre tipik değerle tahmin (bkz. src/lib/fuel-cost.ts, electric).
   List<Widget> _electricLines(
+    BuildContext context,
     Map<String, dynamic> electric,
     num per100,
     String? note,
@@ -181,17 +184,18 @@ class FuelCostCard extends StatelessWidget {
       Text(
         '${kwh.toStringAsFixed(0)} kWh/100 km × ${_tl(home, 1)} ₺/kWh (ev) = ${_tl(per100, 0)} ₺. '
         'Halka açık AC şarj ~${_tl(pub, 1)} ₺/kWh alındı.',
-        style: const TextStyle(fontSize: 11, color: Colors.white54),
+        style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
       ),
       if (note != null && note.isNotEmpty) ...[
         const SizedBox(height: 6),
-        Text(note, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+        Text(note, style: TextStyle(fontSize: 11, color: AppColors.of(context).muted)),
       ],
     ];
   }
 
   /// Şarjlı hibrit: benzin + elektrik dökümü ve diğer senaryolar (bkz. src/lib/fuel-cost.ts, plugIn).
   List<Widget> _plugInLines(
+    BuildContext context,
     Map<String, dynamic> plug,
     num consumption,
     String priceFuel,
@@ -233,13 +237,13 @@ class FuelCostCard extends StatelessWidget {
         'Benzin: $consumptionLabel ${_tl(consumption, 1)} lt/100 km${consumptionNote == null ? '' : ' ($consumptionNote)'} × $priceFuel ${_tl(pricePerLiter)} ₺/lt = ${_tl(fuel100, 0)} ₺. '
         'Elektrik: ${kwh.toStringAsFixed(0)} kWh/100 km × ${_tl(home, 1)} ₺/kWh (ev) = ${_tl(electric100, 0)} ₺. '
         'Halka açık AC şarj ~${_tl(pub, 1)} ₺/kWh alındı.',
-        style: const TextStyle(fontSize: 11, color: Colors.white54),
+        style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
       ),
       if (note != null && note.isNotEmpty) ...[
         const SizedBox(height: 6),
         Text(
           '$note Elektrik fiyatları tahminidir (${plug['electricityReviewed'] ?? ''} itibarıyla), pompa fiyatı gibi günlük güncellenmez.',
-          style: const TextStyle(fontSize: 11, color: Colors.white54),
+          style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
         ),
       ],
     ];

@@ -236,7 +236,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: ListTile(
                 leading: const Icon(Icons.admin_panel_settings, color: AppTheme.accent),
                 title: const Text('Yönetim Paneli & 7/24 Bot Takibi', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.accent)),
-                subtitle: const Text('Frankfurt VPS, canlı kalp atışı, ölü ilan temizliği ve onaylar', style: TextStyle(fontSize: 11, color: Colors.white70)),
+                subtitle: Text('Frankfurt VPS, canlı kalp atışı, ölü ilan temizliği ve onaylar', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppTheme.accent),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AdminScreen()),
@@ -260,9 +260,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             decoration: const InputDecoration(labelText: 'Yeni şifre'),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'En az 8 karakter; büyük harf, küçük harf, rakam ve özel karakter içermeli.',
-            style: TextStyle(fontSize: 12, color: Colors.white54),
+            style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
           ),
           const SizedBox(height: 8),
           FilledButton(
@@ -316,13 +316,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('E-posta değiştir', style: TextStyle(fontWeight: FontWeight.bold)),
-        const Text(
+        Text(
           'Telefon doğrulaması olmadığı için önce mevcut, sonra yeni adresine kod göndeririz.',
-          style: TextStyle(fontSize: 12, color: Colors.white54),
+          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
         ),
         const SizedBox(height: 8),
         if (_emailStage == 'idle') ...[
-          Text('Mevcut: $currentEmail', style: const TextStyle(fontSize: 12, color: Colors.white54)),
+          Text('Mevcut: $currentEmail', style: TextStyle(fontSize: 12, color: AppColors.of(context).muted)),
           const SizedBox(height: 8),
           TextField(
             controller: _newEmail,

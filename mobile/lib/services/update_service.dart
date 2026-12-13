@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:otopiyasa/services/api_service.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/widgets/apk_download_dialog.dart';
 
 /// Güncelleme zorunlu mu?
@@ -72,7 +73,6 @@ class UpdateService {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Güncelleme sunucusuna ulaşılamadı.'),
-              backgroundColor: Colors.orange,
             ),
           );
         }
@@ -104,17 +104,11 @@ class UpdateService {
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.check_circle, color: Colors.greenAccent, size: 20),
+                Icon(Icons.check_circle, color: AppColors.of(context).cheap, size: 20),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Uygulamanız güncel! (v$currentVersionName - Derleme $currentVersionCode)',
-                  ),
-                ),
+                Expanded(child: Text('Uygulaman güncel (v$currentVersionName · derleme $currentVersionCode)')),
               ],
             ),
-            backgroundColor: const Color(0xFF1E293B),
-            behavior: SnackBarBehavior.floating,
           ),
         );
       }
@@ -123,7 +117,6 @@ class UpdateService {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Hata oluştu: $e'),
-            backgroundColor: Colors.redAccent,
           ),
         );
       }
@@ -140,64 +133,53 @@ class UpdateService {
     required bool forceUpdate,
   }) {
     _dialogShowing = true;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
       context: context,
       barrierDismissible: !forceUpdate,
       builder: (ctx) {
+        // Uygulamanın kendi dili: grafit yüzey, tek vurgu rengi (amber), Archivo başlık. Eskiden mavi-mor
+        // geçişli simge ve lacivert pencere uygulamanın geri kalanıyla uyuşmuyordu.
+        final c = AppColors.of(ctx);
+        final accentText = AppTheme.accentTextFor(Theme.of(ctx).brightness);
         return PopScope(
           canPop: !forceUpdate,
           child: Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-            elevation: 8,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Başlık ve İkon
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(10),
+                        width: 48,
+                        height: 48,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF2563EB), Color(0xFF7C3AED)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: AppTheme.accent.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppTheme.accent.withValues(alpha: 0.35)),
                         ),
-                        child: const Icon(
-                          Icons.system_update_rounded,
-                          color: Colors.white,
-                          size: 26,
-                        ),
+                        child: Icon(Icons.system_update_rounded, color: accentText, size: 26),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              title,
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF0F172A),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'v$currentVersionName ➔ v$remoteVersion',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                              ),
+                            Text(title, style: AppText.display(size: 18, weight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text('v$currentVersionName', style: AppText.num(size: 13, color: c.muted)),
+                                Icon(Icons.arrow_forward_rounded, size: 14, color: c.muted),
+                                Text('v$remoteVersion', style: AppText.num(size: 13, weight: FontWeight.w700, color: accentText)),
+                              ],
                             ),
                           ],
                         ),
@@ -205,74 +187,46 @@ class UpdateService {
                     ],
                   ),
                   const SizedBox(height: 18),
-
-                  // Yenilikler Başlığı
-                  Text(
-                    'Yenilikler & İyileştirmeler:',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-                    ),
-                  ),
+                  Text('YENİLİKLER', style: AppText.eyebrow(ctx)),
                   const SizedBox(height: 8),
-
-                  // Değişiklik Listesi Kartı
                   Container(
-                    constraints: const BoxConstraints(maxHeight: 180),
-                    padding: const EdgeInsets.all(12),
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                      ),
+                      color: c.surface2,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: c.border),
                     ),
                     child: SingleChildScrollView(
                       child: Text(
-                        changelog.isNotEmpty
-                            ? changelog
-                            : '• Performans ve kararlılık geliştirmeleri yapıldı.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.5,
-                          color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B),
-                        ),
+                        changelog.isNotEmpty ? changelog : '• Performans ve kararlılık geliştirmeleri yapıldı.',
+                        style: const TextStyle(fontSize: 13.5, height: 1.5),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 20),
-
-                  // Butonlar
+                  const SizedBox(height: 18),
                   FilledButton.icon(
                     onPressed: () async {
                       Navigator.of(ctx).pop();
                       _startDownload(context, apkUrl, remoteVersion);
                     },
                     icon: const Icon(Icons.download_rounded, size: 20),
-                    label: const Text(
-                      'Şimdi Güncelle',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      backgroundColor: const Color(0xFF2563EB),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
+                    label: const Text('Şimdi güncelle'),
                   ),
-
-                  if (!forceUpdate) ...[
-                    const SizedBox(height: 8),
+                  if (forceUpdate) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Bu sürüm artık desteklenmiyor; devam etmek için güncellemen gerekiyor.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: c.muted),
+                    ),
+                    const SizedBox(height: 4),
+                  ] else ...[
+                    const SizedBox(height: 4),
                     TextButton(
                       onPressed: () => Navigator.of(ctx).pop(),
-                      child: Text(
-                        'Daha Sonra',
-                        style: TextStyle(
-                          color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                        ),
-                      ),
+                      style: TextButton.styleFrom(foregroundColor: c.muted),
+                      child: const Text('Daha sonra'),
                     ),
                   ],
                 ],
@@ -296,7 +250,6 @@ class UpdateService {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Geçersiz indirme bağlantısı.'),
-            backgroundColor: Colors.redAccent,
           ),
         );
       }
@@ -357,15 +310,12 @@ class UpdateService {
               ],
             ),
             duration: Duration(seconds: 5),
-            backgroundColor: Color(0xFF10B981),
-            behavior: SnackBarBehavior.floating,
           ),
         );
       } else if (!launched && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('İndirme başlatılamadı. Tarayıcıda açmayı deneyin.'),
-            backgroundColor: Colors.orange,
           ),
         );
       }
@@ -374,7 +324,6 @@ class UpdateService {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('İndirme hatası: $e'),
-            backgroundColor: Colors.redAccent,
           ),
         );
       }

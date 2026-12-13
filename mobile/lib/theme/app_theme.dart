@@ -28,12 +28,57 @@ class AppTheme {
   static ThemeData get dark => _build(Brightness.dark, AppColors.dark);
   static ThemeData get light => _build(Brightness.light, AppColors.light);
 
+  /// Vurgu renginin yazı/simge olarak kullanılacak hâli: açık zeminde amber okunmadığından koyulaştırılır.
+  static Color accentTextFor(Brightness brightness) => brightness == Brightness.dark ? accent : const Color(0xFF9A6A0C);
+
   static ThemeData _build(Brightness brightness, AppColors c) {
     final isDark = brightness == Brightness.dark;
     final base = isDark ? ThemeData.dark() : ThemeData.light();
     final textColor = isDark ? text : textLight;
+    final accentText = accentTextFor(brightness);
     final radius = BorderRadius.circular(14);
     final smallRadius = BorderRadius.circular(10);
+    final dialogColor = isDark ? const Color(0xFF16191E) : cardLight;
+
+    // Renk şemasının TÜM rolleri burada. Eskiden ColorScheme.dark().copyWith(primary: …) kullanılıyordu; copyWith
+    // verilmeyen rolleri eski Material varsayılanında bıraktığından FAB'lar mor (primaryContainer = #BB86FC),
+    // seçimli düğmeler camgöbeği (secondaryContainer = #03DAC6), iletişim kutuları ve tarih seçici mor tonluydu
+    // (surfaceTint). Kapsayıcılar markanın amber/grafit tonlarından türetildi.
+    final scheme = ColorScheme(
+      brightness: brightness,
+      primary: accent,
+      onPrimary: accentInk,
+      primaryContainer: isDark ? const Color(0xFF3A2C10) : const Color(0xFFFBE7BC),
+      onPrimaryContainer: isDark ? const Color(0xFFFFDFA3) : const Color(0xFF3D2A05),
+      secondary: isDark ? accent2 : const Color(0xFF157A63),
+      onSecondary: isDark ? const Color(0xFF00382E) : Colors.white,
+      secondaryContainer: isDark ? const Color(0xFF2A2417) : const Color(0xFFF6E7C8),
+      onSecondaryContainer: isDark ? const Color(0xFFF5D9A0) : const Color(0xFF3D2A05),
+      tertiary: c.fair,
+      onTertiary: isDark ? const Color(0xFF00324A) : Colors.white,
+      tertiaryContainer: isDark ? const Color(0xFF12303D) : const Color(0xFFD7EDF8),
+      onTertiaryContainer: isDark ? const Color(0xFFC9ECFF) : const Color(0xFF06344F),
+      error: isDark ? const Color(0xFFF87171) : const Color(0xFFC8281F),
+      onError: isDark ? const Color(0xFF450A0A) : Colors.white,
+      errorContainer: isDark ? const Color(0xFF3B1418) : const Color(0xFFFCE4E4),
+      onErrorContainer: isDark ? const Color(0xFFFECACA) : const Color(0xFF7F1D1D),
+      surface: isDark ? card : cardLight,
+      onSurface: textColor,
+      onSurfaceVariant: isDark ? const Color(0xFFC2C0B8) : const Color(0xFF4F4B42),
+      surfaceContainerLowest: isDark ? bg : cardLight,
+      surfaceContainerLow: isDark ? bgSoft : const Color(0xFFFBFAF6),
+      surfaceContainer: isDark ? const Color(0xFF15181D) : const Color(0xFFF8F6F1),
+      surfaceContainerHigh: dialogColor,
+      surfaceContainerHighest: c.surface2,
+      outline: c.borderStrong,
+      outlineVariant: c.border,
+      shadow: Colors.black,
+      scrim: Colors.black,
+      inverseSurface: isDark ? text : textLight,
+      onInverseSurface: isDark ? textLight : text,
+      inversePrimary: isDark ? const Color(0xFF9A6A0C) : accent,
+      surfaceTint: Colors.transparent,
+    );
 
     final textTheme = base.textTheme
         .apply(bodyColor: textColor, displayColor: textColor)
@@ -49,17 +94,7 @@ class AppTheme {
       brightness: brightness,
       scaffoldBackgroundColor: isDark ? bg : bgLight,
       extensions: [c],
-      colorScheme: (isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
-        primary: accent,
-        onPrimary: accentInk,
-        secondary: isDark ? accent2 : const Color(0xFF157A63),
-        surface: isDark ? card : cardLight,
-        onSurface: textColor,
-        surfaceContainerHighest: c.surface2,
-        outline: c.borderStrong,
-        outlineVariant: c.border,
-        error: isDark ? const Color(0xFFF87171) : const Color(0xFFC8281F),
-      ),
+      colorScheme: scheme,
       textTheme: textTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: isDark ? bg : bgLight,
@@ -156,7 +191,77 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: smallRadius),
       ),
       listTileTheme: ListTileThemeData(iconColor: c.muted),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(color: accent),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: accent, linearTrackColor: c.surface2, circularTrackColor: Colors.transparent),
+      // Ana eylem düğmesi: tek vurgu rengi (mor değil).
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: accent,
+        foregroundColor: accentInk,
+        elevation: 2,
+        focusElevation: 2,
+        hoverElevation: 3,
+        highlightElevation: 3,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        extendedTextStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, letterSpacing: 0),
+      ),
+      // Seçimli düğme grubu (Tekliflerim, giriş): seçili parça hafif amber, camgöbeği değil.
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          foregroundColor: c.muted,
+          selectedBackgroundColor: accent.withValues(alpha: isDark ? 0.16 : 0.22),
+          selectedForegroundColor: isDark ? accent : const Color(0xFF6E4A06),
+          side: BorderSide(color: c.borderStrong),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+          shape: const StadiumBorder(),
+        ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: accentText,
+        unselectedLabelColor: c.muted,
+        indicatorColor: accentText,
+        dividerColor: c.border,
+        labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+        overlayColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.08)),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: dialogColor,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: c.border)),
+        titleTextStyle: TextStyle(fontFamily: display, fontWeight: FontWeight.w700, fontSize: 19, color: textColor, letterSpacing: -0.3),
+        contentTextStyle: TextStyle(fontSize: 14.5, height: 1.45, color: isDark ? const Color(0xFFD6D4CD) : const Color(0xFF3A372F)),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: dialogColor,
+        surfaceTintColor: Colors.transparent,
+        headerForegroundColor: textColor,
+        headerHeadlineStyle: TextStyle(fontFamily: display, fontWeight: FontWeight.w700, fontSize: 26, color: textColor, letterSpacing: -0.4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        dividerColor: c.border,
+        todayForegroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accentInk : accentText),
+        todayBorder: BorderSide(color: accentText),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: isDark ? const Color(0xFF1A1D23) : cardLight,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accentText : c.muted),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accent : Colors.transparent),
+        checkColor: const WidgetStatePropertyAll(accentInk),
+        side: BorderSide(color: c.borderStrong, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? accentInk : (isDark ? const Color(0xFF8F8D86) : Colors.white),
+        ),
+        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accent : c.surface2),
+        trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.transparent : c.borderStrong),
+      ),
     );
   }
 }

@@ -8,6 +8,7 @@ import 'package:otopiyasa/screens/home_screen.dart';
 import 'package:otopiyasa/screens/more_screen.dart';
 import 'package:otopiyasa/screens/predict_screen.dart';
 import 'package:otopiyasa/services/shell_tabs.dart';
+import 'package:otopiyasa/widgets/app_bottom_nav.dart';
 
 /// Uygulamanın iskeleti: alt gezinme çubuğu (Keşfet, Favoriler, Değer Kaybı, Karşılaştır, Tahmin, Analiz, Hesap). Harita Hesap
 /// menüsündedir. Sekmeler ilk açıldıklarında kurulur (analiz gibi ağır sekmeler, kullanıcı hiç açmadan veri indirmesin) ve sonra
@@ -45,7 +46,7 @@ class _MainShellState extends State<MainShell> {
     _select(index);
   }
 
-  static const _tabs = <({IconData icon, IconData selected, String label})>[
+  static const _tabs = <AppNavItem>[
     (icon: Icons.explore_outlined, selected: Icons.explore, label: 'Keşfet'),
     (icon: Icons.favorite_border, selected: Icons.favorite, label: 'Favoriler'),
     (icon: Icons.trending_down_outlined, selected: Icons.trending_down, label: 'Değer Kaybı'),
@@ -100,14 +101,7 @@ class _MainShellState extends State<MainShell> {
               _opened.contains(i) ? KeyedSubtree(key: ValueKey(i == 3 ? 'cmp$_compareVersion' : 'tab$i'), child: _build(i)) : const SizedBox.shrink(),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: _select,
-          destinations: [
-            for (final tab in _tabs)
-              NavigationDestination(icon: Icon(tab.icon), selectedIcon: Icon(tab.selected), label: tab.label),
-          ],
-        ),
+        bottomNavigationBar: AppBottomNav(items: _tabs, selectedIndex: _index, onSelected: _select),
       ),
     );
   }

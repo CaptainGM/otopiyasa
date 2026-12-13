@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
 
 /// Güncelleme APK'sını uygulamanın içinde indirir: ilerleme çubuğu, bitince sistem yükleyicisi, hata olursa yeniden deneme ve
 /// tarayıcıda indirme yedeği. APK'yı Chrome'a bırakmak yerine bu kullanılır: Chrome indirme sonrası güvenlik denetiminde
@@ -161,9 +162,10 @@ class _ApkDownloadDialogState extends State<ApkDownloadDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final onSurface = isDark ? Colors.white : const Color(0xFF0F172A);
-    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    // Güncelleme penceresiyle aynı tema renkleri (lacivert/mavi yerine grafit ve amber).
+    final c = AppColors.of(context);
+    final muted = c.muted;
+    final accentText = AppTheme.accentTextFor(Theme.of(context).brightness);
     final total = _total;
     final progress = total == null ? null : (_received / total).clamp(0.0, 1.0);
 
@@ -180,8 +182,7 @@ class _ApkDownloadDialogState extends State<ApkDownloadDialog> {
     return PopScope(
       canPop: _phase != _Phase.downloading,
       child: Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
           child: Column(
@@ -192,15 +193,12 @@ class _ApkDownloadDialogState extends State<ApkDownloadDialog> {
                 children: [
                   Icon(
                     _phase == _Phase.failed ? Icons.error_outline : Icons.system_update_rounded,
-                    color: _phase == _Phase.failed ? Colors.redAccent : const Color(0xFF2563EB),
+                    color: _phase == _Phase.failed ? c.pricey : accentText,
                     size: 26,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      '$title · v${widget.version}',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: onSurface),
-                    ),
+                    child: Text('$title · v${widget.version}', style: AppText.display(size: 17, weight: FontWeight.w700)),
                   ),
                 ],
               ),
@@ -232,7 +230,7 @@ class _ApkDownloadDialogState extends State<ApkDownloadDialog> {
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.45,
-                    color: _outcome == 'permission' || _outcome == 'error' ? Colors.orangeAccent : muted,
+                    color: _outcome == 'permission' || _outcome == 'error' ? accentText : muted,
                   ),
                 ),
                 const SizedBox(height: 14),

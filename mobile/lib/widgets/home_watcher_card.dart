@@ -341,7 +341,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                             child: LinearProgressIndicator(
                               value: idle ? 0 : checked / maxChecked,
                               minHeight: 8,
-                              backgroundColor: Colors.white10,
+                              backgroundColor: AppColors.of(context).border,
                               color: _emerald.withValues(alpha: 0.75),
                             ),
                           ),
@@ -354,15 +354,15 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                                   'henüz gelmedi',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: AppColors.of(context).border,
+                                    color: AppColors.of(context).faint,
                                   ),
                                 )
                               : idle
-                              ? const Text(
+                              ? Text(
                                   'çalışmadı',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.white30,
+                                    color: AppColors.of(context).faint,
                                   ),
                                 )
                               : Text.rich(
@@ -449,7 +449,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: _error != null && data == null
-                ? Text(_error!, style: const TextStyle(color: Colors.redAccent))
+                ? Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))
                 : data == null
                 ? const Center(
                     child: Padding(
@@ -654,7 +654,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                             ),
                           ),
                           if (_openDate == d['dateStr']) _hoursList(),
-                          const Divider(height: 1, color: Colors.white10),
+                          const Divider(height: 1),
                         ],
                       if ((watcher['recentLogs'] as List<dynamic>? ?? [])
                           .isNotEmpty) ...[
@@ -670,7 +670,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                               width: double.infinity,
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: Colors.black38,
+                                color: AppColors.of(context).surface2,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
@@ -818,7 +818,7 @@ class _UnverifiedListState extends State<_UnverifiedList> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               _error!,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
             ),
           ),
         if (_loading)

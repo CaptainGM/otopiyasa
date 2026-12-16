@@ -301,6 +301,8 @@ class _DetailScreenState extends State<DetailScreen> {
             : added
                 ? 'Karşılaştırmaya eklendi'
                 : 'Karşılaştırmadan çıkarıldı'),
+        // Flutter 3.38'den beri düğmeli bildirim varsayılan olarak hiç kapanmıyor; listenin altını örtüyordu.
+        persist: false,
         action: SnackBarAction(
           label: 'Aç',
           onPressed: () => navigator.push(MaterialPageRoute(builder: (_) => const CompareScreen())),

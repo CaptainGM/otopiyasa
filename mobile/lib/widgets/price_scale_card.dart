@@ -56,7 +56,7 @@ class PriceScaleCard extends StatelessWidget {
               narrow
                   ? 'Emsallerin %${tier.cheaperPct ?? 0} kadarı bu ilandan daha ucuz. Kademe: ${tier.label.toLowerCase()}.'
                   : 'Benzer km, hasar ve donanımda yeterli emsal yok; yalnızca aynı model ailesinin geneli gösteriliyor. Konum yorumu yapılmadı.',
-              style: TextStyle(fontSize: 12, color: narrow ? c.muted : Colors.amber.shade300, height: 1.35),
+              style: TextStyle(fontSize: 12, color: narrow ? c.muted : AppColors.of(context).accentText, height: 1.35),
             ),
             const SizedBox(height: 12),
             _ScaleBar(tier: tier, listingPrice: scale.listingPrice, muted: c.muted),
@@ -74,7 +74,7 @@ class PriceScaleCard extends StatelessWidget {
             Text(
               'İlanda motor hacmi yazmıyor; aynı model, yakıt ve vitesteki emsallerin en yaygın motoru '
               '(${scale.inferredEngine!.toStringAsFixed(1).replaceAll('.', ',')} L) esas alındı.',
-              style: TextStyle(fontSize: 11, color: Colors.amber.shade300, height: 1.35),
+              style: TextStyle(fontSize: 11, color: AppColors.of(context).accentText, height: 1.35),
             ),
           ],
           if (scale.tiers.any((t) => t.missingPackage)) ...[
@@ -151,7 +151,7 @@ class _ScaleBar extends StatelessWidget {
                       width: 14,
                       height: 14,
                       decoration: BoxDecoration(
-                        color: Colors.amber.shade300,
+                        color: AppColors.of(context).accentText,
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.black54, width: 1),
                       ),

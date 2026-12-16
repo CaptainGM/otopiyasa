@@ -58,7 +58,7 @@ class _ResultBody extends StatelessWidget {
 
 ButtonStyle _primaryStyle() => FilledButton.styleFrom(
       backgroundColor: AppTheme.accent,
-      foregroundColor: const Color(0xFF041018),
+      foregroundColor: AppTheme.accentInk,
       minimumSize: const Size.fromHeight(48),
     );
 

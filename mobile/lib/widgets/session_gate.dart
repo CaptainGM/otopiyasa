@@ -60,7 +60,7 @@ class _SessionGateState extends State<SessionGate> {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LoginScreen())),
             style: FilledButton.styleFrom(
               backgroundColor: AppTheme.accent,
-              foregroundColor: const Color(0xFF041018),
+              foregroundColor: AppTheme.accentInk,
               minimumSize: const Size.fromHeight(48),
             ),
             child: const Text('Giriş yap'),

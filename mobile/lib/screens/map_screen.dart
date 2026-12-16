@@ -297,6 +297,7 @@ class _MapScreenState extends State<MapScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(e.toString().replaceFirst('Exception: ', '')),
+            persist: false, // düğmeli bildirim varsayılan olarak kapanmıyor
             action: e is LocationSettingsNeeded
                 ? SnackBarAction(label: 'Ayarları aç', onPressed: () => e.openSettings())
                 : null,

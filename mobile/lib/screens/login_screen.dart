@@ -179,7 +179,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Hesap')),
+      appBar: AppBar(title: Text(_registerMode ? 'Kayıt ol' : 'Giriş yap')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -187,8 +187,8 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 24),
           SegmentedButton<bool>(
             segments: const [
-              ButtonSegment(value: false, label: Text('Giriş Yap')),
-              ButtonSegment(value: true, label: Text('Kayıt Ol')),
+              ButtonSegment(value: false, label: Text('Giriş yap')),
+              ButtonSegment(value: true, label: Text('Kayıt ol')),
             ],
             selected: {_registerMode},
             onSelectionChanged: (s) => setState(() {
@@ -211,7 +211,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Expanded(child: Divider()),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('veya', style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12)),
+                  child: Text('veya', style: TextStyle(color: AppColors.of(context).muted, fontSize: 12)),
                 ),
                 const Expanded(child: Divider()),
               ],
@@ -255,11 +255,11 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
           if (_info != null) ...[
             const SizedBox(height: 12),
-            Text(_info!, style: const TextStyle(color: Colors.greenAccent)),
+            Text(_info!, style: TextStyle(color: AppColors.of(context).cheap)),
           ],
           if (_needsVerification) ...[
             const SizedBox(height: 8),
@@ -275,22 +275,20 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Text(
                 'Şifre en az 8 karakter olmalı; büyük harf, küçük harf, rakam ve '
                 'özel karakter içermeli.',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+                style: TextStyle(color: AppColors.of(context).muted, fontSize: 12),
               ),
             ),
           const SizedBox(height: 20),
           if (_registerMode) ...[
             Container(
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.03),
+                color: AppColors.of(context).surface2,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                border: Border.all(color: AppColors.of(context).border),
               ),
               child: CheckboxListTile(
                 value: _acceptedTerms,
                 onChanged: (val) => setState(() => _acceptedTerms = val ?? false),
-                activeColor: AppTheme.accent,
-                checkColor: const Color(0xFF041018),
                 controlAffinity: ListTileControlAffinity.leading,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 title: GestureDetector(
@@ -304,18 +302,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextSpan(
                           text: 'KVKK Aydınlatma Metni ve Gizlilik Politikası',
                           style: TextStyle(
-                            color: AppTheme.accent,
-                            fontWeight: FontWeight.bold,
+                            color: AppColors.of(context).accentText,
+                            fontWeight: FontWeight.w700,
                             decoration: TextDecoration.underline,
-                            fontSize: 11.5,
+                            decorationColor: AppColors.of(context).accentText,
+                            fontSize: 12.5,
                           ),
                         ),
                         TextSpan(
                           text: "'nı okudum, onaylıyorum.",
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.75),
-                            fontSize: 11.5,
-                          ),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12.5),
                         ),
                       ],
                     ),
@@ -328,13 +324,11 @@ class _LoginScreenState extends State<LoginScreen> {
           FilledButton(
             onPressed: (_loading || (_registerMode && !_acceptedTerms)) ? null : () => _submit(register: _registerMode),
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.accent,
-              foregroundColor: const Color(0xFF041018),
               minimumSize: const Size.fromHeight(48),
             ),
             child: Text(_loading
-                ? 'Bekleyin...'
-                : (_registerMode ? 'Hesap Oluştur' : 'Giriş Yap')),
+                ? 'Bekle…'
+                : (_registerMode ? 'Hesap oluştur' : 'Giriş yap')),
           ),
           const SizedBox(height: 16),
           Text(
@@ -342,7 +336,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ? 'Kayıttan sonra e-postana doğrulama bağlantısı gönderilir; '
                   'giriş yapabilmek için ona tıklaman gerekir.'
                 : 'Şifreni unuttuysan "Şifremi unuttum"a dokun; e-postana kod gönderelim.',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+            style: TextStyle(color: AppColors.of(context).muted, fontSize: 12),
           ),
         ],
       ),

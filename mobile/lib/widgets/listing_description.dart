@@ -38,7 +38,7 @@ class _ListingDescriptionState extends State<ListingDescription> {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.035),
+        color: AppColors.of(context).surface2,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.of(context).border),
       ),

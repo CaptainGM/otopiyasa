@@ -526,7 +526,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _discountOnly,
-                    activeThumbColor: AppTheme.accent,
                     title: const Text('Yalnızca fiyatı düşenler', style: TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text(
                       'Yayındayken fiyatı indirilmiş ilanlar',
@@ -540,7 +539,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _excludeOutliers,
-                    activeThumbColor: AppTheme.accent,
                     title: const Text('Aykırı fiyatları gizle', style: TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text(
                       'Model ailesine göre olağan dışı bulunan fiyatlar',
@@ -554,7 +552,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _noDamage,
-                    activeThumbColor: AppTheme.accent,
                     title: const Text('Hasarsız ilanlar', style: TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text(
                       'Hasar kaydı, boya ya da değişen bilgisi olmayanlar',

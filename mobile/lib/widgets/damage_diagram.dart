@@ -156,13 +156,13 @@ class DamageDiagram extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
+                  color: AppColors.of(context).pricey.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.red.withValues(alpha: 0.25)),
+                  border: Border.all(color: AppColors.of(context).pricey.withValues(alpha: 0.25)),
                 ),
                 child: Text(
                   '${damageRecordLabel(damageFlag, sourceSite.isEmpty ? 'user' : sourceSite)} bildirilmiş. Satın almadan önce ekspertiz yaptırman önerilir.',
-                  style: const TextStyle(fontSize: 11.5, color: Colors.redAccent),
+                  style: TextStyle(fontSize: 11.5, color: AppColors.of(context).pricey),
                 ),
               ),
             ],

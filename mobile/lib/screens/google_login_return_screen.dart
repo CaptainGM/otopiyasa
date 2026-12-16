@@ -78,7 +78,7 @@ class _GoogleLoginReturnScreenState extends State<GoogleLoginReturnScreen> {
                     Text(
                       error,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.redAccent),
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
                     ),
                     const SizedBox(height: 16),
                     FilledButton(onPressed: _leave, child: const Text('Ana sayfaya dön')),

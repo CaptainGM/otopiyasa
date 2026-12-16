@@ -164,8 +164,8 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                       ? Container(
                           width: 88,
                           height: 66,
-                          color: Colors.white10,
-                          child: const Icon(Icons.directions_car),
+                          color: AppColors.of(context).surface2,
+                          child: Icon(Icons.directions_car, color: AppColors.of(context).faint),
                         )
                       : Image.network(
                           listing.imageUrl,
@@ -175,8 +175,8 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                           errorBuilder: (_, _, _) => Container(
                             width: 88,
                             height: 66,
-                            color: Colors.white10,
-                            child: const Icon(Icons.directions_car),
+                            color: AppColors.of(context).surface2,
+                            child: Icon(Icons.directions_car, color: AppColors.of(context).faint),
                           ),
                         ),
                 ),
@@ -210,7 +210,7 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                             Chip(
                               label: Text(listing.listingStatusLabel, style: const TextStyle(fontSize: 11)),
                               visualDensity: VisualDensity.compact,
-                              backgroundColor: Colors.white10,
+                              backgroundColor: AppColors.of(context).surface2,
                             ),
                         ],
                       ),
@@ -223,7 +223,7 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text('Sebep: ${listing.rejectionReason}',
-                    style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
               ),
 
             const Divider(height: 20),

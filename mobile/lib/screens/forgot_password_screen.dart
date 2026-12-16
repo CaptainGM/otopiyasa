@@ -151,7 +151,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             onPressed: _busy ? null : (_codeSent ? _reset : _sendCode),
             style: FilledButton.styleFrom(
               backgroundColor: AppTheme.accent,
-              foregroundColor: const Color(0xFF041018),
+              foregroundColor: AppTheme.accentInk,
               minimumSize: const Size.fromHeight(48),
             ),
             child: Text(_busy ? 'Bekleyin...' : (_codeSent ? 'Şifreyi güncelle' : 'Kod gönder')),

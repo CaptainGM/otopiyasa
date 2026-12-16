@@ -234,7 +234,7 @@ class _OfferThreadScreenState extends State<OfferThreadScreen> {
                       .map(
                         (flag) => Text(
                           riskFlagLabels[flag] ?? flag,
-                          style: const TextStyle(fontSize: 10, color: Colors.redAccent),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.error),
                         ),
                       )
                       .toList(),

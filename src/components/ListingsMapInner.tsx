@@ -144,7 +144,7 @@ function FloatingControls() {
       <button
         type="button"
         onClick={() => map.flyTo([TURKEY_CENTER.lat, TURKEY_CENTER.lng], 6, { duration: 0.8 })}
-        className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#0c121d]/90 px-3.5 py-2 text-xs font-bold text-slate-200 shadow-xl backdrop-blur-md transition hover:border-amber-400/50 hover:bg-[#131d2e] hover:text-amber-300"
+        className="flex items-center gap-2 rounded-xl border border-white/10 bg-[var(--menu-bg)] px-3.5 py-2 text-xs font-bold text-slate-200 shadow-xl backdrop-blur-md transition hover:border-amber-400/50 hover:bg-[#131d2e] hover:text-amber-300"
         title="Haritayı sıfırla"
       >
         <span>🇹🇷</span>

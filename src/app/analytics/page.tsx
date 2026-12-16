@@ -18,7 +18,7 @@ function AnalyticsLoading() {
   return (
     <div className="space-y-8" aria-busy="true" aria-live="polite">
       <div>
-        <h1 className="text-3xl font-extrabold text-white">İkinci El Araç Piyasası Analizi</h1>
+        <h1 className="text-3xl font-extrabold text-[var(--text)]">İkinci El Araç Piyasası Analizi</h1>
         <p className="mt-2 text-sm text-slate-400">Analiz verileri yükleniyor…</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -83,7 +83,7 @@ async function AnalyticsContent() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-extrabold text-white">İkinci El Araç Piyasası Analizi</h1>
+        <h1 className="text-3xl font-extrabold text-[var(--text)]">İkinci El Araç Piyasası Analizi</h1>
         <p className="mt-1 text-sm text-slate-400">
           Türkiye pazarındaki güncel otomobil, SUV ve hafif ticari ilanlarıyla bütçe segmentleri, yakıt, vites, kasa tipleri ve fiyat trendleri (motosiklet, kamyon ve karavan bu göstergelere katılmaz).
           Arşivdeki (kaldırılmış) ilanlar bu analize katılmaz; veriler 6 saatte bir kendiliğinden yenilenir.
@@ -107,19 +107,19 @@ async function AnalyticsContent() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="card p-5 border-l-4 border-blue-500">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Aktif İlan Havuzu</p>
-              <p className="mt-2 text-3xl font-black text-white">{formatNumber(stats.totalCars)}</p>
+              <p className="mt-2 text-3xl font-black text-[var(--text)]">{formatNumber(stats.totalCars)}</p>
               <p className="mt-1 text-[11px] text-emerald-400">✓ Yayındaki otomobil, SUV ve minivan ilanları</p>
             </div>
 
             <div className="card p-5 border-l-4 border-emerald-500">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Piyasa Ortalama Fiyatı</p>
-              <p className="mt-2 text-3xl font-black text-emerald-400">{formatPrice(stats.overallAvgPrice)}</p>
+              <p className="mt-2 text-3xl font-black text-[var(--text)]">{formatPrice(stats.overallAvgPrice)}</p>
               <p className="mt-1 text-[11px] text-slate-400">Aşırı uç fiyatlar filtrelenmiş</p>
             </div>
 
             <div className="card p-5 border-l-4 border-amber-500">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Lider Kasa Tipi</p>
-              <p className="mt-2 text-3xl font-black text-amber-400">
+              <p className="mt-2 text-3xl font-black text-[var(--text)]">
                 {insightsData.bodyTypeStats[0]?.bodyType || "—"}
               </p>
               <p className="mt-1 text-[11px] text-slate-400">
@@ -131,7 +131,7 @@ async function AnalyticsContent() {
 
             <div className="card p-5 border-l-4 border-indigo-500">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">En Yoğun Bütçe</p>
-              <p className="mt-2 text-3xl font-black text-indigo-400">{busiestBracket?.label || "—"}</p>
+              <p className="mt-2 text-3xl font-black text-[var(--text)]">{busiestBracket?.label || "—"}</p>
               <p className="mt-1 text-[11px] text-slate-400">
                 {busiestBracket ? `İlanların ${trPercent(busiestBracket.sharePct)} bu segmentte` : "Yeterli veri yok"}
               </p>

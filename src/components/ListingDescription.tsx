@@ -34,7 +34,7 @@ export function ListingDescription({ value, prepaymentWarning = false }: { value
         {canExpand && !expanded && (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#111419] to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[color-mix(in_srgb,var(--text)_3.5%,var(--bg))] to-transparent"
           />
         )}
       </div>

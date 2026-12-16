@@ -380,7 +380,7 @@ export function ValuationReportModal({
             </button>
             <button
               onClick={() => setIsOpen(false)}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-[var(--text)] transition"
               aria-label="Kapat"
             >
               ✕
@@ -460,7 +460,7 @@ export function ValuationReportModal({
                     Algoritmik Piyasa Değerlendirmesi
                   </span>
                 </div>
-                <h1 className="mt-1 text-lg sm:text-xl font-black text-white">
+                <h1 className="mt-1 text-lg sm:text-xl font-black text-[var(--text)]">
                   ARAÇ PİYASA DEĞERLENDİRME VE FİYAT ANALİZ RAPORU
                 </h1>
                 <p className="text-xs text-slate-400">
@@ -486,7 +486,7 @@ export function ValuationReportModal({
                 Araç Kimlik & Temel Bilgiler
               </h2>
               <div>
-                <h3 className="text-lg font-bold text-white leading-snug">{car.title}</h3>
+                <h3 className="text-lg font-bold text-[var(--text)] leading-snug">{car.title}</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {car.city} {car.address ? `• ${car.address}` : ""}
                 </p>
@@ -792,7 +792,7 @@ export function ValuationReportModal({
                     <span className="text-[11px] text-slate-400 block font-medium">
                       {item.label}
                     </span>
-                    <span className="text-sm font-bold text-white block mt-0.5">
+                    <span className="text-sm font-bold text-[var(--text)] block mt-0.5">
                       {formatPrice(item.val)}
                     </span>
                     <span className="text-[10px] text-slate-500 block mt-0.5">
@@ -854,7 +854,7 @@ export function ValuationReportModal({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">0-100 km/s Hızlanma</span>
-                  <span className="text-base font-bold text-white mt-1 block">
+                  <span className="text-base font-bold text-[var(--text)] mt-1 block">
                     {techSpecs.acceleration ? `${tm("acceleration")}${techSpecs.acceleration} sn` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">
@@ -864,7 +864,7 @@ export function ValuationReportModal({
 
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Azami Hız</span>
-                  <span className="text-base font-bold text-white mt-1 block">
+                  <span className="text-base font-bold text-[var(--text)] mt-1 block">
                     {techSpecs.topSpeed ? `${tm("topSpeed")}${techSpecs.topSpeed} km/s` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Maksimum sürat limiti</span>
@@ -888,7 +888,7 @@ export function ValuationReportModal({
 
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Bagaj Hacmi</span>
-                  <span className="text-base font-bold text-white mt-1 block">
+                  <span className="text-base font-bold text-[var(--text)] mt-1 block">
                     {techSpecs.trunkCapacity ? `${tm("trunkCapacity")}${techSpecs.trunkCapacity} L` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Yükleme kapasitesi</span>
@@ -896,7 +896,7 @@ export function ValuationReportModal({
 
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Yakıt Deposu / Batarya</span>
-                  <span className="text-base font-bold text-white mt-1 block">
+                  <span className="text-base font-bold text-[var(--text)] mt-1 block">
                     {techSpecs.fuelTank ? `${tm("fuelTank")}${techSpecs.fuelTank}` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Menzil kapasitesi</span>
@@ -904,7 +904,7 @@ export function ValuationReportModal({
 
                 <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3">
                   <span className="text-slate-400 block text-[11px]">Boş Ağırlık</span>
-                  <span className="text-base font-bold text-white mt-1 block">
+                  <span className="text-base font-bold text-[var(--text)] mt-1 block">
                     {techSpecs.curbWeight ? `${tm("curbWeight")}${techSpecs.curbWeight} kg` : "—"}
                   </span>
                   <span className="text-[10px] text-slate-500">Net araç kütlesi</span>
@@ -1002,7 +1002,7 @@ export function ValuationReportModal({
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                     OtoPiyasa AI
                   </p>
-                  <p className="text-xs font-bold text-white">
+                  <p className="text-xs font-bold text-[var(--text)]">
                     Piyasa Analiz Modeli
                   </p>
                 </div>

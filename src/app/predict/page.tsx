@@ -6,8 +6,7 @@ export default function PredictPage() {
       <div>
         <h1 className="text-3xl font-bold">Fiyat Tahmini</h1>
         <p className="text-slate-500">
-          Marka, model, yıl ve kilometre gir; veritabanındaki ilanlar üzerinden
-          eğitilen basit bir lineer regresyon modeli piyasa fiyatını tahmin etsin.
+          Marka, model, yıl ve kilometreyi gir; aynı aracın yayındaki ve satılmış ilanlarına bakıp piyasa değerini hesaplayalım.
         </p>
       </div>
       <PricePredictorForm />

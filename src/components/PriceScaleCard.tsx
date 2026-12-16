@@ -51,7 +51,7 @@ export function PriceScaleCard({ scale }: { scale: PriceScale }) {
       {tier ? (
         <div className="space-y-3">
           <p className="text-sm text-slate-300">
-            <strong className="text-base text-white">{formatPrice(tier.median ?? 0)}</strong> emsal medyanı
+            <strong className="text-base text-[var(--text)]">{formatPrice(tier.median ?? 0)}</strong> emsal medyanı
             {narrow ? ` · ${positionText(tier)}` : ""}
           </p>
           {narrow ? (
@@ -74,7 +74,7 @@ export function PriceScaleCard({ scale }: { scale: PriceScale }) {
       {/* Hesaplanamayan donanım kademeleri "0 ilan" diye gösterilmez: 0, "emsal yok" demek olurdu; oysa bilgi eksikti. */}
       <ul className="divide-y divide-white/5 text-sm">
         {scale.tiers.filter((t) => !t.missingPackage && !t.missingInfo).map((t) => (
-          <li key={t.key} className={`flex items-center justify-between gap-3 py-2 ${t.key === scale.chosen ? "text-white" : "text-slate-400"}`}>
+          <li key={t.key} className={`flex items-center justify-between gap-3 py-2 ${t.key === scale.chosen ? "text-[var(--text)]" : "text-slate-400"}`}>
             <span>
               {t.label}
               {t.note && <span className="block text-[11px] text-slate-500">{t.note}</span>}

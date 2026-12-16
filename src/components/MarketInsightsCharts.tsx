@@ -30,11 +30,11 @@ interface MarketInsightsChartsProps {
   data: MarketInsightData;
 }
 
-const darkTooltip = {
-  background: "#10151f",
-  border: "1px solid rgba(255,255,255,0.12)",
+const tooltipBox = {
+  background: "var(--menu-bg)",
+  border: "1px solid var(--border-strong)",
   borderRadius: 12,
-  color: "#e6ebf5",
+  color: "var(--text)",
   padding: "10px 14px",
   boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.5)",
 };
@@ -80,7 +80,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
         <div className="card p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <h3 className="text-lg font-bold text-[var(--text)] flex items-center gap-2">
                 Bütçe Segmentleri Dağılımı
               </h3>
               {under2mPct !== null && (
@@ -97,26 +97,26 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
           <div className="mt-4 h-72">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.priceBrackets} margin={{ top: 12, right: 8, bottom: 4, left: 4 }}>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <CartesianGrid stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fill: "#94a3b8", fontSize: 11 }}
-                  axisLine={{ stroke: "#334155" }}
+                  tick={{ fill: "var(--muted)", fontSize: 11 }}
+                  axisLine={{ stroke: "var(--border-strong)" }}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fill: "#64748b", fontSize: 11 }}
+                  tick={{ fill: "var(--muted)", fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
                   width={38}
                 />
                 <Tooltip
-                  contentStyle={darkTooltip}
+                  contentStyle={tooltipBox}
                   formatter={(value: number, _name, item: any) => [
                     `${formatNumber(value)} araç (%${item.payload.sharePct}) • Ort: ${formatPrice(item.payload.avgPrice)}`,
                     "İlan Adedi",
                   ]}
-                  labelStyle={{ color: "#38bdf8", fontWeight: "bold" }}
+                  labelStyle={{ color: "var(--text)", fontWeight: "bold" }}
                 />
                 <Bar dataKey="count" radius={[6, 6, 0, 0]}>
                   {data.priceBrackets.map((_, idx) => (
@@ -138,7 +138,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
                   <span className="text-[11px] font-medium text-slate-300 truncate">{b.label}</span>
                 </div>
                 <div className="mt-1 flex items-baseline justify-between">
-                  <span className="text-xs font-bold text-white">{formatNumber(b.count)}</span>
+                  <span className="text-xs font-bold text-[var(--text)]">{formatNumber(b.count)}</span>
                   <span className="text-[10px] text-slate-400 font-semibold">%{b.sharePct}</span>
                 </div>
               </div>
@@ -150,7 +150,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
         <div className="card p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <h3 className="text-lg font-bold text-[var(--text)] flex items-center gap-2">
                 En Çok İlana Sahip 10 Marka
               </h3>
               <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 font-semibold border border-emerald-500/20">
@@ -169,28 +169,28 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
                 layout="vertical"
                 margin={{ top: 4, right: 16, bottom: 4, left: 16 }}
               >
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
+                <CartesianGrid stroke="var(--border)" horizontal={false} />
                 <XAxis
                   type="number"
-                  tick={{ fill: "#64748b", fontSize: 11 }}
-                  axisLine={{ stroke: "#334155" }}
+                  tick={{ fill: "var(--muted)", fontSize: 11 }}
+                  axisLine={{ stroke: "var(--border-strong)" }}
                   tickLine={false}
                 />
                 <YAxis
                   dataKey="brand"
                   type="category"
-                  tick={{ fill: "#cbd5e1", fontSize: 12, fontWeight: 500 }}
+                  tick={{ fill: "var(--text)", fontSize: 12, fontWeight: 500 }}
                   axisLine={false}
                   tickLine={false}
-                  width={80}
+                  width={104}
                 />
                 <Tooltip
-                  contentStyle={darkTooltip}
+                  contentStyle={tooltipBox}
                   formatter={(value: number, _name, item: any) => [
                     `${formatNumber(value)} ilan • Ortalama: ${formatPrice(item.payload.avgPrice)}`,
                     "İlan Adedi",
                   ]}
-                  labelStyle={{ color: "#34d399", fontWeight: "bold" }}
+                  labelStyle={{ color: "var(--text)", fontWeight: "bold" }}
                 />
                 <Bar dataKey="count" fill="#10b981" radius={[0, 6, 6, 0]} barSize={16} />
               </BarChart>
@@ -215,7 +215,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
         {/* Yakıt Türü Dağılımı */}
         <div className="card p-5 flex flex-col justify-between">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <h3 className="text-base font-bold text-[var(--text)] flex items-center gap-2">
               Yakıt Türü Dağılımı
             </h3>
             <p className="mt-1 text-xs text-slate-400">
@@ -236,7 +236,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
                     {f.fuel}
                   </span>
                   <span className="text-slate-400">
-                    <strong className="text-white">%{f.sharePct}</strong> ({formatNumber(f.count)})
+                    <strong className="text-[var(--text)]">%{f.sharePct}</strong> ({formatNumber(f.count)})
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
@@ -259,7 +259,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
         {/* Vites Türü Tercihleri */}
         <div className="card p-5 flex flex-col justify-between">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <h3 className="text-base font-bold text-[var(--text)] flex items-center gap-2">
               Vites Türü Tercihleri
             </h3>
             <p className="mt-1 text-xs text-slate-400">
@@ -274,7 +274,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
               return (
                 <div key={t.transmission} className="bg-white/[0.02] p-3 rounded-xl border border-white/5 space-y-2">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm font-bold text-white">{t.transmission}</span>
+                    <span className="text-sm font-bold text-[var(--text)]">{t.transmission}</span>
                     <span className="text-xs px-2 py-0.5 rounded bg-white/5 font-semibold text-slate-300">
                       %{t.sharePct}
                     </span>
@@ -312,7 +312,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
         {/* Kasa Tipi Dağılımı */}
         <div className="card p-5 flex flex-col justify-between">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <h3 className="text-base font-bold text-[var(--text)] flex items-center gap-2">
               Kasa Tipi Dağılımı
             </h3>
             <p className="mt-1 text-xs text-slate-400">
@@ -333,7 +333,7 @@ export function MarketInsightsCharts({ data }: MarketInsightsChartsProps) {
                     {b.bodyType}
                   </span>
                   <span className="text-slate-400">
-                    <strong className="text-white">%{b.sharePct}</strong> ({formatNumber(b.count)})
+                    <strong className="text-[var(--text)]">%{b.sharePct}</strong> ({formatNumber(b.count)})
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">

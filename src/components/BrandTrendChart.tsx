@@ -31,16 +31,16 @@ export function BrandTrendChart({ trends }: { trends: BrandTrends }) {
       <div className="h-80">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={trends.points} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
-            <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+            <CartesianGrid stroke="var(--border)" vertical={false} />
             <XAxis
               dataKey="month"
-              tick={{ fill: "#898781", fontSize: 12 }}
-              axisLine={{ stroke: "#383835" }}
+              tick={{ fill: "var(--muted)", fontSize: 12 }}
+              axisLine={{ stroke: "var(--border-strong)" }}
               tickLine={false}
             />
             <YAxis
               tickFormatter={(value) => `${Math.round(value / 1000)}B`}
-              tick={{ fill: "#898781", fontSize: 12 }}
+              tick={{ fill: "var(--muted)", fontSize: 12 }}
               axisLine={false}
               tickLine={false}
               width={44}
@@ -48,12 +48,12 @@ export function BrandTrendChart({ trends }: { trends: BrandTrends }) {
             <Tooltip
               formatter={(value: number) => formatPrice(value)}
               contentStyle={{
-                background: "#10151f",
-                border: "1px solid rgba(255,255,255,0.12)",
+                background: "var(--menu-bg)",
+                border: "1px solid var(--border-strong)",
                 borderRadius: 10,
-                color: "#e6ebf5",
+                color: "var(--text)",
               }}
-              labelStyle={{ color: "#93a1b8" }}
+              labelStyle={{ color: "var(--muted)" }}
             />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             {trends.brands.map((brand, index) => (

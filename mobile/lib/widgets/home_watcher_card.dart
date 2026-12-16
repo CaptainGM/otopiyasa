@@ -22,8 +22,8 @@ class HomeWatcherCard extends StatefulWidget {
 class _HomeWatcherCardState extends State<HomeWatcherCard> {
   static const _emerald = Color(0xFF10B981);
   static const _rose = Color(0xFFF43F5E);
-  static const _amber = Color(0xFFF5B942);
-  static const _sky = Color(0xFF7DD3FC);
+  Color get _amber => AppColors.of(context).accentText;
+  Color get _sky => AppColors.of(context).fair;
 
   final _api = ApiService();
   final _nf = NumberFormat.decimalPattern('tr_TR');
@@ -244,14 +244,10 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(
                       '${it['brand'] ?? ''} ${it['model'] ?? ''} ${it['year'] ?? ''} — ${it['title'] ?? ''}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12.5),
                     ),
                     subtitle: Text(
                       '${_n(it['price'])} TL${_reasonOf(kind, it)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
                         color: AppColors.of(context).muted,
@@ -390,22 +386,20 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                                       if (((h['inserted'] as num?) ?? 0) > 0)
                                         TextSpan(
                                           text: ' · ${_n(h['inserted'])}y',
-                                          style: const TextStyle(color: _sky),
+                                          style: TextStyle(color: _sky),
                                         ),
                                       if (blocked > 0)
                                         TextSpan(
                                           text: ' · ${blocked}e',
-                                          style: const TextStyle(color: _amber),
+                                          style: TextStyle(color: _amber),
                                         ),
                                       if (paused > 0)
                                         TextSpan(
                                           text: ' · ${paused}dk',
-                                          style: const TextStyle(color: _amber),
+                                          style: TextStyle(color: _amber),
                                         ),
                                     ],
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                         ),
                       ],
@@ -547,7 +541,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                                   style: const TextStyle(fontSize: 12.5),
                                 ),
                               ),
-                              const Icon(
+                              Icon(
                                 Icons.chevron_right,
                                 size: 18,
                                 color: _amber,
@@ -650,7 +644,7 @@ class _HomeWatcherCardState extends State<HomeWatcherCard> {
                                         ),
                                         TextSpan(
                                           text: ' · ${_n(d['inserted'])}y',
-                                          style: const TextStyle(color: _sky),
+                                          style: TextStyle(color: _sky),
                                         ),
                                       ],
                                     ),
@@ -799,14 +793,10 @@ class _UnverifiedListState extends State<_UnverifiedList> {
             contentPadding: EdgeInsets.zero,
             title: Text(
               '${it['brand'] ?? ''} ${it['model'] ?? ''} ${it['year'] ?? ''} — ${it['title'] ?? ''}',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12.5),
             ),
             subtitle: Text(
               '${_nf.format((it['price'] as num?) ?? 0)} TL · ${it['city'] ?? ''} · ${it['statusText'] ?? _lastTry(it['lastVerifyAttemptAt'])}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
             ),
             trailing: (it['listingUrl']?.toString() ?? '').isEmpty

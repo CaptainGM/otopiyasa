@@ -202,21 +202,24 @@ class MarketBoardContent extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Sayı bölünmez: dar ekranda biraz küçülür.
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                fontFamily: AppTheme.mono,
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.4,
-                color: valueColor,
-                fontFeatures: const [FontFeature.tabularFigures()],
+          // Sayı bölünmez: dar ekranda biraz küçülür. Yükseklik sabit: küçülen sayının altındaki yazı yukarı kaymasın.
+          SizedBox(
+            height: MediaQuery.textScalerOf(context).scale(17) * 1.4,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontFamily: AppTheme.mono,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.4,
+                  color: valueColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),

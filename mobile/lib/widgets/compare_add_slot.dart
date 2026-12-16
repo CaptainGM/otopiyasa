@@ -20,10 +20,9 @@ class CompareAddSlot extends StatelessWidget {
   final double headerHeight;
   final VoidCallback onTap;
 
-  static const _accent = Color(0xFFF5B942);
-
   @override
   Widget build(BuildContext context) {
+    final accentText = AppColors.of(context).accentText;
     return SizedBox(
       width: width,
       height: headerHeight,
@@ -47,13 +46,13 @@ class CompareAddSlot extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            Text('+', style: TextStyle(fontSize: 22, height: 1, color: _accent)),
-                            SizedBox(height: 4),
+                          children: [
+                            Text('+', style: TextStyle(fontSize: 22, height: 1, color: accentText)),
+                            const SizedBox(height: 4),
                             Text(
                               'Sağ tarafa bir araç daha ekle',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 11, height: 1.2, fontWeight: FontWeight.w700, color: _accent),
+                              style: TextStyle(fontSize: 11, height: 1.2, fontWeight: FontWeight.w700, color: accentText),
                             ),
                           ],
                         ),

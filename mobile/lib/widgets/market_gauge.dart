@@ -101,11 +101,13 @@ class MarketGauge extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  trUpper(position.label),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.num(size: labelSize, weight: FontWeight.w600, color: color).copyWith(letterSpacing: 0.6),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    trUpper(position.label),
+                    style: AppText.num(size: labelSize, weight: FontWeight.w600, color: color).copyWith(letterSpacing: 0.6),
+                  ),
                 ),
               ),
               Text('$count emsal', style: AppText.num(size: labelSize, color: c.faint)),

@@ -83,9 +83,9 @@ class _PriceHistogramChartState extends State<PriceHistogramChart> {
   Widget _bar(PriceBin bin, {required int maxCount, required bool isSelected}) {
     final ratio = maxCount == 0 ? 0.0 : bin.count / maxCount;
     final height = bin.count == 0 ? 2.0 : (ratio * _barAreaHeight).clamp(_minBarHeight, _barAreaHeight);
-    final color = bin.isCurrent
-        ? AppTheme.accent
-        : Colors.white.withValues(alpha: isSelected ? 0.4 : 0.14);
+    // Diğer çubuklar yazı renginin saydamı: koyu temada açık, aydınlıkta koyu (sabit beyaz aydınlık temada görünmüyordu).
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final color = bin.isCurrent ? AppTheme.accent : onSurface.withValues(alpha: isSelected ? 0.4 : 0.14);
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
@@ -96,7 +96,7 @@ class _PriceHistogramChartState extends State<PriceHistogramChart> {
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(4),
-            border: isSelected ? Border.all(color: Colors.white, width: 1.5) : null,
+            border: isSelected ? Border.all(color: onSurface, width: 1.5) : null,
           ),
         ),
         const SizedBox(height: 6),
@@ -110,7 +110,7 @@ class _PriceHistogramChartState extends State<PriceHistogramChart> {
             style: TextStyle(
               fontSize: 9,
               fontWeight: FontWeight.bold,
-              color: AppTheme.accent,
+              color: AppTheme.accentTextFor(Theme.of(context).brightness),
             ),
           ),
         ),

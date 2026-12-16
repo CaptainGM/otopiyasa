@@ -117,9 +117,9 @@ class _ListPickerSheetState extends State<_ListPickerSheet> {
                     dense: true,
                     leading: Icon(
                       list.id == widget.currentId ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                      color: list.id == widget.currentId ? AppTheme.accent : c.muted,
+                      color: list.id == widget.currentId ? c.accentText : c.muted,
                     ),
-                    title: Text(list.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    title: Text(list.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                     trailing: Text('${list.carIds.length}', style: TextStyle(color: c.muted)),
                     onTap: () => Navigator.pop(context, FavoriteListPick.existing(list.id)),
                   ),
@@ -180,7 +180,7 @@ Future<FavoriteMenuAction?> showFavoriteCarMenu(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-            child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),

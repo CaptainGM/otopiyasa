@@ -108,11 +108,11 @@ Widget _miniCard(BuildContext context, CarListing car, {String? badge, bool chea
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    trUpper('${car.year}  /  ${car.city}'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.eyebrow(context, size: 9),
+                  // "2019 / AFYONKARAHİSAR" gibi uzun il adları kesilmez, küçülür.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(trUpper('${car.year}  /  ${car.city}'), style: AppText.eyebrow(context, size: 9)),
                   ),
                   const SizedBox(height: 3),
                   _miniTitle(context, carHeadline(title: car.title, brand: car.brand, model: car.model), AppText.display(size: 13.5)),

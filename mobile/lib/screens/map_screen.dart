@@ -8,6 +8,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
 import 'package:otopiyasa/services/device_location.dart';
+import 'package:otopiyasa/theme/app_theme.dart';
+import 'package:otopiyasa/widgets/empty_state.dart';
 import 'package:otopiyasa/widgets/sheet_insets.dart';
 
 /// HARİTA — web'deki `/map` sayfasının mobil karşılığı.
@@ -293,13 +295,25 @@ class _MapScreenState extends State<MapScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            action: e is LocationSettingsNeeded
+                ? SnackBarAction(label: 'Ayarları aç', onPressed: () => e.openSettings())
+                : null,
+          ),
         );
       }
     } finally {
       if (mounted) setState(() => _locating = false);
     }
   }
+
+  bool get _dark => Theme.of(context).brightness == Brightness.dark;
+
+  /// Haritanın üstünde duran işaret ve düğmelerin zemini: karolar seçilsin diye hafif saydam.
+  Color get _overlay => _dark ? const Color(0xF00A0F18) : const Color(0xF7FFFFFF);
+
+  Color get _ink => Theme.of(context).colorScheme.onSurface;
 
   void _zoomBy(double delta) {
     HapticFeedback.selectionClick();
@@ -327,7 +341,7 @@ class _MapScreenState extends State<MapScreen> {
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.85),
               shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFF0A0F18), width: 2),
+              border: Border.all(color: _dark ? const Color(0xFF0A0F18) : Colors.white, width: 2),
             ),
           ),
         ),
@@ -346,7 +360,7 @@ class _MapScreenState extends State<MapScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-            color: const Color(0xF00A0F18),
+            color: _overlay,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: color, width: 1.5),
             boxShadow: [
@@ -359,9 +373,9 @@ class _MapScreenState extends State<MapScreen> {
               children: [
                 Text(
                   spot.label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: Colors.white,
+                    color: _ink,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -399,7 +413,7 @@ class _MapScreenState extends State<MapScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
-            color: const Color(0xF00A0F18),
+            color: _overlay,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: color, width: 1.5),
             boxShadow: [
@@ -416,9 +430,9 @@ class _MapScreenState extends State<MapScreen> {
               children: [
                 Text(
                   spot.label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: Colors.white,
+                    color: _ink,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -432,7 +446,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 Text(
                   "${_shortPrice(spot.minPrice)} ₺'den",
-                  style: const TextStyle(fontSize: 9, color: Colors.white54),
+                  style: TextStyle(fontSize: 9, color: AppColors.of(context).muted),
                 ),
               ],
             ),
@@ -442,22 +456,30 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  /// OSM karolarını gri tonlayıp ters çevirir: uygulamanın koyu temasına uyan sade altlık.
-  Widget _darkTile(BuildContext context, Widget tileWidget, TileImage tile) =>
-      ColorFiltered(
-        colorFilter: const ColorFilter.matrix(<double>[
-          -0.17, -0.57, -0.06, 0, 225, //
-          -0.17, -0.57, -0.06, 0, 228,
-          -0.17, -0.57, -0.06, 0, 238,
-          0, 0, 0, 1, 0,
-        ]),
-        child: tileWidget,
-      );
+  /// OSM karolarını gri tonlayıp ters çevirir: koyu temaya uyan sade altlık.
+  static const _darkTiles = ColorFilter.matrix(<double>[
+    -0.17, -0.57, -0.06, 0, 225, //
+    -0.17, -0.57, -0.06, 0, 228,
+    -0.17, -0.57, -0.06, 0, 238,
+    0, 0, 0, 1, 0,
+  ]);
+
+  /// Aydınlık temada karoların rengi kısılıp açılır; yol ve orman renkleri işaretlerle yarışmasın.
+  static const _lightTiles = ColorFilter.matrix(<double>[
+    0.42, 0.36, 0.04, 0, 46, //
+    0.11, 0.67, 0.04, 0, 45,
+    0.11, 0.36, 0.35, 0, 43,
+    0, 0, 0, 1, 0,
+  ]);
+
+  Widget _tile(BuildContext context, Widget tileWidget, TileImage tile) =>
+      ColorFiltered(colorFilter: _dark ? _darkTiles : _lightTiles, child: tileWidget);
 
   Color _densityColor(int count) {
-    if (count >= 500) return const Color(0xFFF59E0B); // Amber / Gold
-    if (count >= 50) return const Color(0xFF10B981); // Emerald
-    return const Color(0xFF6366F1); // Indigo
+    final c = AppColors.of(context);
+    if (count >= 500) return _dark ? const Color(0xFFF59E0B) : c.accentText; // amber
+    if (count >= 50) return _dark ? const Color(0xFF10B981) : c.cheap; // yeşil
+    return _dark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5); // çivit
   }
 
   @override
@@ -472,19 +494,13 @@ class _MapScreenState extends State<MapScreen> {
       return Scaffold(
         appBar: AppBar(title: const Text('İlan Haritası')),
         body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(_error!),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _load,
-                  child: const Text('Tekrar Dene'),
-                ),
-              ],
-            ),
+          child: EmptyState(
+            icon: Icons.map_outlined,
+            title: 'Harita açılamadı',
+            message: _error!,
+            actionLabel: 'Tekrar dene',
+            actionIcon: Icons.refresh,
+            onAction: _load,
           ),
         ),
       );
@@ -542,25 +558,29 @@ class _MapScreenState extends State<MapScreen> {
                   Container(
                     width: 6,
                     height: 6,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF10B981),
+                    decoration: BoxDecoration(
+                      color: AppColors.of(context).cheap,
                       shape: BoxShape.circle,
                     ),
                   ),
                 const SizedBox(width: 6),
                 Text(
                   '${_money.format(total)} aktif ilan • ${_clusters.length} bölge',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Colors.white70,
-                    fontWeight: FontWeight.bold,
+                    color: AppColors.of(context).muted,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (_discountOnly) ...[
                   const SizedBox(width: 8),
-                  const Text(
+                  Text(
                     '• İndirimli',
-                    style: TextStyle(fontSize: 11, color: Color(0xFFF59E0B)),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.of(context).accentText,
+                    ),
                   ),
                 ],
               ],
@@ -590,7 +610,7 @@ class _MapScreenState extends State<MapScreen> {
               TileLayer(
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.otopiyasa.otopiyasa',
-                tileBuilder: _darkTile,
+                tileBuilder: _tile,
               ),
               // Kamera değiştikçe (yakınlaştırma) çakışma ayıklaması yeniden hesaplanır.
               Builder(
@@ -622,12 +642,12 @@ class _MapScreenState extends State<MapScreen> {
                   ],
                 ),
               // OSM karo kullanım koşulu: kaynak belirtilmeli.
-              const SimpleAttributionWidget(
+              SimpleAttributionWidget(
                 source: Text(
                   'OpenStreetMap katkıcıları',
-                  style: TextStyle(fontSize: 10, color: Colors.white70),
+                  style: TextStyle(fontSize: 10, color: _ink),
                 ),
-                backgroundColor: Color(0x99000000),
+                backgroundColor: _overlay.withValues(alpha: 0.75),
               ),
             ],
           ),
@@ -642,8 +662,8 @@ class _MapScreenState extends State<MapScreen> {
                 'Tüm Türkiye',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
               ),
-              backgroundColor: const Color(0xF00E1626),
-              foregroundColor: Colors.white,
+              backgroundColor: _overlay,
+              foregroundColor: _ink,
               elevation: 4,
             ),
           ),
@@ -654,16 +674,13 @@ class _MapScreenState extends State<MapScreen> {
               heroTag: 'my_location',
               tooltip: 'Konumum',
               onPressed: _locateMe,
-              backgroundColor: const Color(0xF00E1626),
-              foregroundColor: Colors.white,
+              backgroundColor: _overlay,
+              foregroundColor: _ink,
               child: _locating
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.my_location, size: 20),
             ),
@@ -678,16 +695,16 @@ class _MapScreenState extends State<MapScreen> {
                   heroTag: 'zoom_in',
                   tooltip: 'Yakınlaştır',
                   onPressed: () => _zoomBy(1),
-                  backgroundColor: const Color(0xF00E1626),
-                  foregroundColor: Colors.white,
+                  backgroundColor: _overlay,
+                  foregroundColor: _ink,
                   child: const Icon(Icons.add, size: 22),
                 ),
                 FloatingActionButton.small(
                   heroTag: 'zoom_out',
                   tooltip: 'Uzaklaştır',
                   onPressed: () => _zoomBy(-1),
-                  backgroundColor: const Color(0xF00E1626),
-                  foregroundColor: Colors.white,
+                  backgroundColor: _overlay,
+                  foregroundColor: _ink,
                   child: const Icon(Icons.remove, size: 22),
                 ),
               ],
@@ -716,15 +733,10 @@ class _MapScreenState extends State<MapScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF111317),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (context) => Padding(
         padding: EdgeInsets.only(
           left: 20,
           right: 20,
-          top: 20,
           bottom: sheetBottomInset(context) + 20,
         ),
         child: StatefulBuilder(
@@ -740,16 +752,13 @@ class _MapScreenState extends State<MapScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Haritayı Filtrele',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                          color: Colors.white,
-                        ),
+                      Text(
+                        'Haritayı filtrele',
+                        style: AppText.display(size: 18, weight: FontWeight.w700),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white54),
+                        tooltip: 'Kapat',
+                        icon: const Icon(Icons.close),
                         onPressed: () => Navigator.pop(context),
                       ),
                     ],
@@ -757,39 +766,32 @@ class _MapScreenState extends State<MapScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
-                      'Fiyatı Düşenler',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
+                      'Fiyatı düşenler',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Sadece indirimli fırsat araçları göster',
-                      style: TextStyle(fontSize: 12, color: Colors.white54),
+                      style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                     ),
                     value: discountOnly,
-                    activeThumbColor: const Color(0xFFF59E0B),
                     onChanged: (v) => setSheetState(() => discountOnly = v),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       'Aykırı fiyatları gizle',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Model ailesine göre olağan dışı bulunan fiyatlar',
-                      style: TextStyle(fontSize: 12, color: Colors.white54),
+                      style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
                     ),
                     value: excludeOutliers,
-                    activeThumbColor: const Color(0xFFF59E0B),
                     onChanged: (v) => setSheetState(() => excludeOutliers = v),
                   ),
-                  const Divider(color: Colors.white10),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
+                  const Divider(),
+                  const SizedBox(height: 18),
                   DropdownButtonFormField<String?>(
                     initialValue: brand,
                     isExpanded: true,
@@ -872,7 +874,7 @@ class _MapScreenState extends State<MapScreen> {
                           controller: minCtrl,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
-                            labelText: 'Min fiyat (₺)',
+                            labelText: 'En az ₺',
                             hintText: '0',
                           ),
                         ),
@@ -883,7 +885,7 @@ class _MapScreenState extends State<MapScreen> {
                           controller: maxCtrl,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
-                            labelText: 'Maks fiyat (₺)',
+                            labelText: 'En çok ₺',
                             hintText: 'Sınırsız',
                           ),
                         ),
@@ -909,10 +911,7 @@ class _MapScreenState extends State<MapScreen> {
                         });
                         _load();
                       },
-                      child: const Text(
-                        'Filtreleri Uygula',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                      child: const Text('Filtreleri uygula'),
                     ),
                   ),
                 ],
@@ -934,11 +933,8 @@ class _MapScreenState extends State<MapScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF111317),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (context) {
+        final c = AppColors.of(context);
         return DraggableScrollableSheet(
           initialChildSize: 0.65,
           minChildSize: 0.35,
@@ -947,74 +943,43 @@ class _MapScreenState extends State<MapScreen> {
           builder: (context, scrollController) {
             return Column(
               children: [
-                // Handle bar
-                Container(
-                  margin: const EdgeInsets.only(top: 10, bottom: 6),
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-
-                // Sheet Header
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            label,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Text(
-                                '$count İlan',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFFF59E0B),
-                                  fontWeight: FontWeight.bold,
-                                ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: AppText.display(size: 18, weight: FontWeight.w700)),
+                            const SizedBox(height: 3),
+                            Text.rich(
+                              TextSpan(
+                                style: TextStyle(fontSize: 13, color: c.muted),
+                                children: [
+                                  TextSpan(text: '${_money.format(count)} ilan'),
+                                  if (minPrice > 0) ...[
+                                    const TextSpan(text: ' • '),
+                                    TextSpan(
+                                      text: '${_money.format(minPrice)} ₺\'den başlıyor',
+                                      style: TextStyle(color: c.cheap, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              if (minPrice > 0) ...[
-                                const Text(
-                                  ' • ',
-                                  style: TextStyle(color: Colors.white38),
-                                ),
-                                Text(
-                                  '${_money.format(minPrice)} ₺\'den',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF10B981),
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white54),
+                        tooltip: 'Kapat',
+                        icon: const Icon(Icons.close),
                         onPressed: () => Navigator.pop(context),
                       ),
                     ],
                   ),
                 ),
-                const Divider(color: Colors.white10),
+                const Divider(),
 
                 // Vehicle List
                 Expanded(
@@ -1028,22 +993,23 @@ class _MapScreenState extends State<MapScreen> {
                         return const Center(child: CircularProgressIndicator());
                       }
                       if (snapshot.hasError) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Text(
-                              'İlanlar yüklenemedi: ${snapshot.error}',
-                              style: const TextStyle(color: Colors.white54),
-                            ),
+                        return SingleChildScrollView(
+                          child: EmptyState(
+                            icon: Icons.cloud_off_outlined,
+                            title: 'İlanlar yüklenemedi',
+                            message: snapshot.error.toString().replaceFirst('Exception: ', ''),
+                            compact: true,
                           ),
                         );
                       }
                       final items = snapshot.data ?? [];
                       if (items.isEmpty) {
-                        return const Center(
-                          child: Text(
-                            'Bu bölgede ilan bulunamadı.',
-                            style: TextStyle(color: Colors.white54),
+                        return const SingleChildScrollView(
+                          child: EmptyState(
+                            icon: Icons.search_off_rounded,
+                            title: 'Bu bölgede ilan yok',
+                            message: 'Seçtiğin filtrelere uyan ilan bulunamadı. Filtreleri gevşetmeyi deneyebilirsin.',
+                            compact: true,
                           ),
                         );
                       }
@@ -1090,11 +1056,9 @@ class _MapScreenState extends State<MapScreen> {
                             child: Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: const Color(
-                                  0xFF1A1D23,
-                                ).withValues(alpha: 0.6),
+                                color: c.surface2,
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: Colors.white10),
+                                border: Border.all(color: c.border),
                               ),
                               child: Row(
                                 children: [
@@ -1104,7 +1068,7 @@ class _MapScreenState extends State<MapScreen> {
                                     child: Container(
                                       width: 100,
                                       height: 75,
-                                      color: Colors.black26,
+                                      color: c.border,
                                       child: imgUrl.isNotEmpty
                                           ? Image.network(
                                               imgUrl,
@@ -1114,17 +1078,17 @@ class _MapScreenState extends State<MapScreen> {
                                                     context,
                                                     error,
                                                     stackTrace,
-                                                  ) => const Center(
+                                                  ) => Center(
                                                     child: Icon(
                                                       Icons.directions_car,
-                                                      color: Colors.white38,
+                                                      color: c.faint,
                                                     ),
                                                   ),
                                             )
-                                          : const Center(
+                                          : Center(
                                               child: Icon(
                                                 Icons.directions_car,
-                                                color: Colors.white38,
+                                                color: c.faint,
                                               ),
                                             ),
                                     ),
@@ -1139,28 +1103,20 @@ class _MapScreenState extends State<MapScreen> {
                                       children: [
                                         Text(
                                           title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13,
-                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5,
                                           ),
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
-                                          '$year • ${_money.format(mileage)} km • $fuel',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.white60,
-                                          ),
-                                        ),
-                                        Text(
-                                          transmission,
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                            color: Colors.white38,
-                                          ),
+                                          [
+                                            if (year.isNotEmpty) year,
+                                            '${_money.format(mileage)} km',
+                                            if (fuel.isNotEmpty && fuel != 'Bilinmiyor') fuel,
+                                            if (transmission.isNotEmpty && transmission != 'Bilinmiyor') transmission,
+                                          ].join(' • '),
+                                          style: TextStyle(fontSize: 12, height: 1.35, color: c.muted),
                                         ),
                                         const SizedBox(height: 6),
                                         Row(
@@ -1175,26 +1131,21 @@ class _MapScreenState extends State<MapScreen> {
                                                     dropAmount > 0)
                                                   Text(
                                                     '↓ ${_money.format(dropAmount)} ₺ indirim',
-                                                    style: const TextStyle(
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: Color(0xFF10B981),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: c.cheap,
                                                     ),
                                                   ),
                                                 Text(
                                                   '${_money.format(price)} ₺',
-                                                  style: const TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: Color(0xFFF59E0B),
-                                                  ),
+                                                  style: AppText.num(size: 15, weight: FontWeight.w700),
                                                 ),
                                               ],
                                             ),
-                                            const Icon(
+                                            Icon(
                                               Icons.chevron_right,
-                                              color: Colors.white38,
+                                              color: c.faint,
                                               size: 18,
                                             ),
                                           ],

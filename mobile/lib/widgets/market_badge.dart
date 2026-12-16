@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:otopiyasa/models/car.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/utils/market_position.dart';
+import 'package:otopiyasa/utils/tr_text.dart';
 import 'package:otopiyasa/widgets/market_gauge.dart';
 
 /// Fiyat analizi — web ilan sayfasındaki kartla aynı ölçü: ilan fiyatı, model yılı, km, hasar ve donanıma göre
@@ -114,7 +115,9 @@ class MarketBadge extends StatelessWidget {
               cell(
                 'Fark',
                 '${diff > 0 ? '+' : ''}${_money.format(diff)}',
-                '${pct > 0 ? '+' : pct < 0 ? '−' : ''}%${pct.abs()} · ${position.label.toLowerCase()}',
+                position.label.startsWith('%')
+                    ? position.label // "%31 ucuz": yüzde zaten içinde, iki kez yazılmaz
+                    : '${pct > 0 ? '+' : pct < 0 ? '−' : ''}%${pct.abs()} · ${trLower(position.label)}',
                 valueColor: color,
               ),
             ],

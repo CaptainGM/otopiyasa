@@ -43,9 +43,10 @@ void main() {
   testWidgets('pano kısa kalır: dört sayı tek satırda (2x2 ızgara değil)', (tester) async {
     await _pump(tester, 320, 1.0);
     expect(tester.takeException(), isNull);
-    final rowY = tester.getTopLeft(find.text('57.906')).dy;
+    // Dar ekranda sığmayan sayı küçülür; üst kenarı değil ortası diğerleriyle aynı hizadadır.
+    final rowY = tester.getCenter(find.text('57.906')).dy;
     for (final value in ['+339', '2.511', '8']) {
-      expect(tester.getTopLeft(find.text(value)).dy, rowY, reason: '$value aynı satırda olmalı');
+      expect(tester.getCenter(find.text(value)).dy, closeTo(rowY, 0.5), reason: '$value aynı satırda olmalı');
     }
   });
 

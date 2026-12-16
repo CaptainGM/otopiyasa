@@ -66,12 +66,12 @@ class _MarketTempoCardState extends State<MarketTempoCard> {
                   Icon(Icons.timeline, size: 15, color: c.muted),
                   const SizedBox(width: 6),
                   Text('PİYASA TEMPOSU', style: AppText.eyebrow(context)),
-                  const Spacer(),
-                  Flexible(
+                  const SizedBox(width: 10),
+                  // Kapsam (ör. "Opel Astra 2015-2019") kesilmez; sığmazsa sağda alt satıra iner.
+                  Expanded(
                     child: Text(
                       tempo['scopeLabel']?.toString() ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
                       style: TextStyle(color: c.muted, fontSize: 12),
                     ),
                   ),
@@ -86,7 +86,7 @@ class _MarketTempoCardState extends State<MarketTempoCard> {
                       'Yayında kalma süresi',
                       '~${days['median']} gün',
                       'çoğu ${days['p25']}–${days['p75']} gün · ${days['sample']} ilan',
-                      const Color(0xFF7DD3FC),
+                      c.fair,
                     ),
                   if (days != null && drop != null) const SizedBox(width: 12),
                   if (drop != null)
@@ -94,7 +94,7 @@ class _MarketTempoCardState extends State<MarketTempoCard> {
                       'Pazarlık payı',
                       '%${pct.format(drop['medianPct'] ?? 0)}',
                       "ilanların %${drop['share']}'inde indirim · ${drop['sample']} ilan",
-                      const Color(0xFFF2B544),
+                      AppTheme.accentTextFor(Theme.of(context).brightness),
                     ),
                 ],
               ),

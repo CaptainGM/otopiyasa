@@ -42,10 +42,11 @@ class FuelCostCard extends StatelessWidget {
     final plug = cost['plugIn'] as Map<String, dynamic>?;
     final electric = cost['electric'] as Map<String, dynamic>?;
 
+    // Ucuz/pahalı tonları temadan: açık yeşil ve turuncu aydınlık temada beyaz zeminde okunmuyordu.
     final accent = rating == 'low'
-        ? const Color(0xFF34D399)
+        ? AppColors.of(context).cheap
         : rating == 'high'
-        ? const Color(0xFFFB923C)
+        ? AppColors.of(context).pricey
         : AppColors.of(context).faint;
 
     return Container(
@@ -81,10 +82,10 @@ class FuelCostCard extends StatelessWidget {
                   children: [
                     TextSpan(
                       text: '${_tl(perKm)} ₺',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w900,
-                        color: Color(0xFFF5B942),
+                        color: AppTheme.accentTextFor(Theme.of(context).brightness),
                       ),
                     ),
                     TextSpan(

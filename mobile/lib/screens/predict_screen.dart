@@ -744,7 +744,13 @@ class _PredictScreenState extends State<PredictScreen> {
                     ),
                     Flexible(
                       child: Text(
-                        '$originalCount Orijinal • $localCount Lokal • $paintedCount Boyalı • $replacedCount Değişen',
+                        // Sıfır olanlar yazılmaz; sayı ile adı, nokta ile önceki sözcük satır sonunda ayrılmaz.
+                        [
+                          if (originalCount > 0) '$originalCount\u00A0orijinal',
+                          if (localCount > 0) '$localCount\u00A0lokal',
+                          if (paintedCount > 0) '$paintedCount\u00A0boyalı',
+                          if (replacedCount > 0) '$replacedCount\u00A0değişen',
+                        ].join('\u00A0• '),
                         textAlign: TextAlign.end,
                         softWrap: true,
                         style: TextStyle(fontSize: 11, color: c.faint),
@@ -999,6 +1005,8 @@ class _PredictScreenState extends State<PredictScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
+      // Tutamaç aşağıda koyu zemine göre çiziliyor; temanınki de açık kalırsa iki tutamaç üst üste biniyordu.
+      showDragHandle: false,
       backgroundColor: const Color(0xFF131519),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) {
@@ -1017,20 +1025,19 @@ class _PredictScreenState extends State<PredictScreen> {
                   decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.verified_user_outlined, color: Color(0xFFF2B544), size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'OtoPiyasa AI Piyasa Raporu',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
-                          ),
-                        ],
+                      const Icon(Icons.verified_user_outlined, color: Color(0xFFF2B544), size: 20),
+                      const SizedBox(width: 8),
+                      // Dar ekranda başlık alt satıra iner; kapatma düğmesi ekran dışına itilmez.
+                      const Expanded(
+                        child: Text(
+                          'OtoPiyasa AI Piyasa Raporu',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
@@ -1039,12 +1046,13 @@ class _PredictScreenState extends State<PredictScreen> {
                           border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.4)),
                         ),
                         child: const Text(
-                          'ÜCRETSİZ RAPOR',
+                          'ÜCRETSİZ',
                           style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white54, size: 20),
+                        tooltip: 'Kapat',
+                        icon: const Icon(Icons.close, color: Colors.white70, size: 20),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -1087,13 +1095,18 @@ class _PredictScreenState extends State<PredictScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          'OTOPIYASA AI',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w900,
-                                            color: Color(0xFFF2B544),
-                                            letterSpacing: 1.1,
+                                        // Dar ekranda ad ortadan bölünmesin, gerekirse küçülsün.
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            'OTOPIYASA AI',
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFFF2B544),
+                                              letterSpacing: 1.1,
+                                            ),
                                           ),
                                         ),
                                         Text(
@@ -1108,6 +1121,7 @@ class _PredictScreenState extends State<PredictScreen> {
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                                     decoration: BoxDecoration(

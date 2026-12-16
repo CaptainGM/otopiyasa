@@ -335,31 +335,14 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      height: 38,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          for (final y in yearly) ...[
-                            ChoiceChip(
-                              label: Text('${y['year']} · ${y['count']}'),
-                              selected: _int(y['year']) == _activeYear,
-                              selectedColor: AppTheme.accent,
-                              labelStyle: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12.5,
-                                color: _int(y['year']) == _activeYear ? AppTheme.accentInk : c.muted,
-                              ),
-                              onSelected: (_) => setState(() => _activeYear = _int(y['year'])),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                        ],
-                      ),
+                    _YearChips(
+                      years: yearly,
+                      active: _activeYear,
+                      onSelected: (year) => setState(() => _activeYear = year),
                     ),
                     if (active != null) ...[
                       const SizedBox(height: 12),
-                      Text('${active['year']} model $_brand $_model', style: AppText.display(size: 15, color: AppTheme.accent)),
+                      Text('${active['year']} model $_brand $_model', style: AppText.display(size: 15, color: c.accentText)),
                       const SizedBox(height: 2),
                       Text(
                         'Ortalama ${_money.format(_int(active['avgPrice']))} · ${_money.format(_int(active['minPrice']))} – ${_money.format(_int(active['maxPrice']))} · ort. ${_number.format(_int(active['avgMileage']))} km',
@@ -372,30 +355,32 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 7),
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(10),
                                   child: SizedBox(
-                                    width: 64,
-                                    height: 48,
+                                    width: 84,
+                                    height: 63,
                                     child: (car['imageUrl']?.toString() ?? '').isEmpty
                                         ? ColoredBox(color: c.border.withValues(alpha: 0.4))
-                                        : ListingImage(url: car['imageUrl'].toString(), cacheWidth: 160),
+                                        : ListingImage(url: car['imageUrl'].toString(), cacheWidth: 240),
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(car['title']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                                      Text(car['title']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, height: 1.3)),
+                                      const SizedBox(height: 3),
                                       Text('${_number.format(_int(car['mileage']))} km${(car['city'] ?? '').toString().isNotEmpty ? ' · ${car['city']}' : ''}', style: TextStyle(color: c.muted, fontSize: 12)),
+                                      const SizedBox(height: 4),
+                                      // Fiyat sağda ayrı sütundayken dar ekranda başlık dokuz satıra iniyordu.
+                                      Text(_money.format(_int(car['price'])), style: AppText.num(size: 15, weight: FontWeight.w700)),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Text(_money.format(_int(car['price'])), style: AppText.num(size: 14, weight: FontWeight.w600, color: AppTheme.accent)),
-                                Icon(Icons.chevron_right, size: 18, color: c.faint),
                               ],
                             ),
                           ),
@@ -455,15 +440,15 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
     return Column(
       children: [
         group('Yaş', [
-          _Kpi(label: 'Yaşın etkisi', value: _pct(e?['annualLossPct'] as num?), note: 'her ek yıl, aynı km ve durumda', color: AppTheme.accent),
-          _Kpi(label: 'Pratikte yıllık', value: _pct(e?['typicalAnnualLossPct'] as num?), note: 'yaş + yılda ~15 bin km', color: AppTheme.accent),
+          _Kpi(label: 'Yaşın etkisi', value: _pct(e?['annualLossPct'] as num?), note: 'her ek yıl, aynı km ve durumda', color: c.accentText),
+          _Kpi(label: 'Pratikte yıllık', value: _pct(e?['typicalAnnualLossPct'] as num?), note: 'yaş + yılda ~15 bin km', color: c.accentText),
         ]),
         group('Kilometre', [
           _Kpi(label: '10 bin km', value: _pct(e?['per10kKmLossPct'] as num?), note: 'aynı yaşta her 10.000 km', color: c.fair),
         ]),
         group('Hasar ve boya', [
-          _Kpi(label: 'Ağır hasarlı', value: _pct(e?['damagePct'] as num?, signed: true), note: 'pert/ağır hasar kaydı, hasarsıza göre', color: _damaged),
-          _Kpi(label: 'Boyalı / değişen', value: _pct(e?['paintPct'] as num?, signed: true), note: 'hasarsıza göre fiyat farkı', color: _painted),
+          _Kpi(label: 'Ağır hasarlı', value: _pct(e?['damagePct'] as num?, signed: true), note: 'pert/ağır hasar kaydı, hasarsıza göre', color: c.pricey),
+          _Kpi(label: 'Boyalı / değişen', value: _pct(e?['paintPct'] as num?, signed: true), note: 'hasarsıza göre fiyat farkı', color: c.accentText),
         ]),
       ],
     );
@@ -503,13 +488,15 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
           topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           leftTitles: AxisTitles(
-            sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, m) => Text(_compact(v), style: AppText.num(size: 10, color: c.muted))),
+            sideTitles: SideTitles(showTitles: true, reservedSize: 40, maxIncluded: false, getTitlesWidget: (v, m) => Text(_compact(v), style: AppText.num(size: 10, color: c.muted))),
           ),
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 24,
               interval: 4,
+              minIncluded: false,
+              maxIncluded: false,
               getTitlesWidget: (v, m) => Padding(padding: const EdgeInsets.only(top: 6), child: Text("'${(v.toInt() % 100).toString().padLeft(2, '0')}", style: AppText.num(size: 10, color: c.muted))),
             ),
           ),
@@ -549,7 +536,7 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
           topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           leftTitles: AxisTitles(
-            sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, m) => Text(_compact(v), style: AppText.num(size: 10, color: c.muted))),
+            sideTitles: SideTitles(showTitles: true, reservedSize: 40, maxIncluded: false, getTitlesWidget: (v, m) => Text(_compact(v), style: AppText.num(size: 10, color: c.muted))),
           ),
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
@@ -569,6 +556,79 @@ class _DegerKaybiScreenState extends State<DegerKaybiScreen> {
             BarChartGroupData(x: i, barRods: [
               BarChartRodData(toY: _int(rows[i]['avgPrice']).toDouble(), color: const Color(0xFF38BDF8), width: 22, borderRadius: const BorderRadius.vertical(top: Radius.circular(6))),
             ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// Model yılı seçimi. Seçili yıl listenin ortasına kaydırılır: en çok ilanı olan yıl çoğu modelde ekranın dışında
+/// kalıyor, kullanıcı hangi yılın açık olduğunu göremiyordu.
+class _YearChips extends StatefulWidget {
+  const _YearChips({required this.years, required this.active, required this.onSelected});
+
+  final List<Map<String, dynamic>> years;
+  final int? active;
+  final ValueChanged<int> onSelected;
+
+  @override
+  State<_YearChips> createState() => _YearChipsState();
+}
+
+class _YearChipsState extends State<_YearChips> {
+  final _activeKey = GlobalKey();
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal(Duration.zero);
+  }
+
+  @override
+  void didUpdateWidget(_YearChips old) {
+    super.didUpdateWidget(old);
+    if (old.active != widget.active || old.years.length != widget.years.length) _reveal(const Duration(milliseconds: 250));
+  }
+
+  void _reveal(Duration duration) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final chip = _activeKey.currentContext?.findRenderObject();
+      if (!mounted || chip == null) return;
+      // Yalnız bu yatay liste kayar; Scrollable.ensureVisible sayfayı da oynatırdı.
+      _scroll.position.ensureVisible(chip, alignment: 0.5, duration: duration, curve: Curves.easeOut);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return SingleChildScrollView(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final y in widget.years) ...[
+            ChoiceChip(
+              key: _int(y['year']) == widget.active ? _activeKey : null,
+              label: Text('${y['year']} · ${y['count']}'),
+              selected: _int(y['year']) == widget.active,
+              selectedColor: AppTheme.accent,
+              labelStyle: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+                color: _int(y['year']) == widget.active ? AppTheme.accentInk : c.muted,
+              ),
+              onSelected: (_) => widget.onSelected(_int(y['year'])),
+            ),
+            const SizedBox(width: 6),
+          ],
         ],
       ),
     );
@@ -716,7 +776,7 @@ class _PickerSheetState extends State<_PickerSheet> {
                     return ListTile(
                       dense: true,
                       title: Text(option, style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
-                      trailing: selected ? const Icon(Icons.check, color: AppTheme.accent) : null,
+                      trailing: selected ? Icon(Icons.check, color: AppColors.of(context).accentText) : null,
                       onTap: () => Navigator.of(context).pop(option),
                     );
                   },

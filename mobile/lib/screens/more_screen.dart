@@ -67,7 +67,7 @@ class MoreScreen extends StatelessWidget {
                       backgroundColor: AppTheme.accent.withValues(alpha: 0.18),
                       child: Text(
                         name.isNotEmpty ? trUpper(name[0]) : '?',
-                        style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700),
+                        style: TextStyle(color: c.accentText, fontWeight: FontWeight.w700),
                       ),
                     ),
                     title: Text(name.isNotEmpty ? name : 'Hesabım', style: AppText.display(size: 16)),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -543,7 +544,7 @@ class _DetailScreenState extends State<DetailScreen> {
         // Rozet fotoğrafın dışında, sol üstte (siyah alanda).
         if (car.quality != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: ListingQualityBadge(quality: car.quality!),
           ),
         _buildImageGallery(car),
@@ -723,6 +724,7 @@ class _DetailScreenState extends State<DetailScreen> {
               ],
               const SizedBox(height: 16),
               ListingDescription(value: car.description),
+              if (car.description.trim().isNotEmpty) const SizedBox(height: 16),
               // Web ilan sayfasıyla aynı: açıklamadaki özet kazandıysa kaynağın (işaretlenmemiş) şeması gösterilmez.
               DamageDiagram(
                 paintChange: car.effectivePaintChange,
@@ -1021,6 +1023,16 @@ class _PriceHistoryChart extends StatelessWidget {
 
   final List<PricePoint> history;
 
+  /// Ham adımı 1, 2, 2,5, 5 × 10^n biçiminde okunur bir adıma yuvarlar (yukarı).
+  static double _niceStep(double raw) {
+    if (raw <= 0) return 1;
+    final magnitude = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    for (final m in const [1.0, 2.0, 2.5, 5.0, 10.0]) {
+      if (m * magnitude >= raw) return m * magnitude;
+    }
+    return 10 * magnitude;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -1033,6 +1045,10 @@ class _PriceHistoryChart extends StatelessWidget {
     final minPrice = prices.reduce((a, b) => a < b ? a : b).toDouble();
     final maxPrice = prices.reduce((a, b) => a > b ? a : b).toDouble();
     final padding = ((maxPrice - minPrice) * 0.15).clamp(1000.0, double.infinity);
+    // Eksen adımı: kısa yazım üç anlamlı basamak gösterdiği için ("1,33 Mn") adım bu çözünürlükten küçük olursa aynı etiket
+    // art arda yazılıyordu ("1,33 Mn", "1,33 Mn", "1,32 Mn"...). Adım hem okunur (1-2-2,5-5) hem de çözünürlükten büyük seçilir.
+    final resolution = math.pow(10, (math.log(maxPrice.abs().clamp(1, double.infinity)) / math.ln10).floor() - 2).toDouble();
+    final axisStep = math.max(_niceStep((maxPrice - minPrice + 2 * padding) / 4), resolution);
     final dateFormat = DateFormat('d MMM', 'tr_TR');
     final shortPrice = NumberFormat.compactCurrency(
       locale: 'tr_TR',
@@ -1042,7 +1058,8 @@ class _PriceHistoryChart extends StatelessWidget {
 
     return Container(
       height: 220,
-      padding: const EdgeInsets.fromLTRB(8, 16, 16, 8),
+      // Sağda son tarih etiketinin yarısı kadar pay: "13 Ara" kart kenarına dayanıyordu.
+      padding: const EdgeInsets.fromLTRB(8, 16, 26, 8),
       decoration: BoxDecoration(
         color: Theme.of(context).cardTheme.color ?? Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
@@ -1054,6 +1071,7 @@ class _PriceHistoryChart extends StatelessWidget {
           maxY: maxPrice + padding,
           gridData: FlGridData(
             drawVerticalLine: false,
+            horizontalInterval: axisStep,
             getDrawingHorizontalLine: (_) => FlLine(
               color: c.border,
               strokeWidth: 1,
@@ -1067,6 +1085,10 @@ class _PriceHistoryChart extends StatelessWidget {
               sideTitles: SideTitles(
                 showTitles: true,
                 reservedSize: 56,
+                interval: axisStep,
+                // Uçlardaki (min/maks) ek etiketler adıma oturmadığı için komşusunun kopyası gibi görünüyordu.
+                minIncluded: false,
+                maxIncluded: false,
                 getTitlesWidget: (value, _) => Text(
                   shortPrice.format(value),
                   style: TextStyle(fontSize: 10, color: c.muted),

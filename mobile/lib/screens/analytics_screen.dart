@@ -162,13 +162,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         label: 'Lider kasa tipi',
         value: body.isNotEmpty ? body.first['bodyType'].toString() : '—',
         note: body.isNotEmpty ? 'Kasa tipi bilinenlerde %${body.first['sharePct']}' : 'Yeterli veri yok',
-        color: AppTheme.accent,
+        color: AppColors.of(context).accentText,
       ),
       _Kpi(
         label: 'En yoğun bütçe',
         value: busiest?['label']?.toString() ?? '—',
         note: busiest != null ? 'İlanların %${busiest['sharePct']}\'i bu aralıkta' : 'Yeterli veri yok',
-        color: const Color(0xFF818CF8),
+        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
       ),
     ];
     return Column(
@@ -300,6 +300,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text('${_number.format(_int(r['count']))} ilan', style: AppText.num(size: 12, color: c.muted)),
                       const SizedBox(width: 10),
                       Text(_money.format(_int(r['avgPrice'])), style: AppText.num(size: 12.5, weight: FontWeight.w600)),
@@ -443,7 +444,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         ),
                         Text(
                           '%${r['sharePct']}',
-                          style: AppText.num(size: 13, weight: FontWeight.w600, color: color),
+                          style: AppText.num(size: 13, weight: FontWeight.w600), // renk çubukta; açık zeminde yazı soluk kalıyordu
                         ),
                         const SizedBox(width: 10),
                         Text(
@@ -508,6 +509,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     sideTitles: SideTitles(
                       showTitles: true,
                       reservedSize: 40,
+                      maxIncluded: false, // tepe değeri son çizgiye çok yakın düşüp üst üste biniyordu
                       getTitlesWidget: (value, meta) =>
                           Text(_compact(value), style: AppText.num(size: 10, color: c.muted)),
                     ),
@@ -517,6 +519,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       showTitles: true,
                       reservedSize: 24,
                       interval: 4,
+                      // İlk ve son yıl ayrıca yazılınca komşu etiketle çakışıyordu ("20062008").
+                      minIncluded: false,
+                      maxIncluded: false,
                       getTitlesWidget: (value, meta) => Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(value.toInt().toString(), style: AppText.num(size: 10, color: c.muted)),
@@ -619,7 +624,7 @@ class _Kpi extends StatelessWidget {
     final c = AppColors.of(context);
     // Renkli sol şerit ayrı çizilir: Flutter'da köşesi yuvarlak kutunun kenarları farklı renkte olamıyor.
     return Container(
-      height: 112,
+      height: MediaQuery.textScalerOf(context).scale(112),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Theme.of(context).cardTheme.color,
@@ -642,8 +647,13 @@ class _Kpi extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(trUpper(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.eyebrow(context, size: 9.5)),
-        const Spacer(),
+        // Dar ekranda "AKTİF İLAN HAV…" diye kesilmesin: sığmazsa küçülür.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(trUpper(label), style: AppText.eyebrow(context, size: 9.5)),
+        ),
+        const SizedBox(height: 10), // sabit: açıklaması tek satır olan kartın sayısı aşağı kaymasın
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -655,8 +665,6 @@ class _Kpi extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           note,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(color: c.muted, fontSize: 11.5, height: 1.25),
         ),
       ],

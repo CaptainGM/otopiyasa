@@ -501,9 +501,9 @@ class FavoriteListScreen extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.edit_note, size: 17, color: AppTheme.accent),
+                    Icon(Icons.edit_note, size: 17, color: c.accentText),
                     const SizedBox(width: 6),
-                    Expanded(child: Text(meta.note, style: const TextStyle(fontSize: 12.5, color: AppTheme.accent, height: 1.3))),
+                    Expanded(child: Text(meta.note, style: TextStyle(fontSize: 12.5, color: c.accentText, height: 1.3))),
                   ],
                 ),
               ),
@@ -523,8 +523,6 @@ class FavoriteListScreen extends StatelessWidget {
                         Expanded(
                           child: Text(
                             (meta ?? const FavoriteMeta()).alertSummary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: c.muted, fontSize: 12),
                           ),
                         ),
@@ -584,7 +582,7 @@ class FavoriteListScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Text(item.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 2),
                     Text('${item.brand} ${item.model} · ${item.year}', style: TextStyle(fontSize: 11.5, color: AppColors.of(context).muted)),
                     const SizedBox(height: 2),

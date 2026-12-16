@@ -11,6 +11,15 @@ const Map<DamageLevel, Color> _levelColor = {
   DamageLevel.unknown: Color(0xFF64748B),
 };
 
+/// Aydınlık temada aynı düzeylerin koyu tonları: açık sarı ve yeşil beyaz kartta okunmuyordu (özet satırı ve rozet).
+const Map<DamageLevel, Color> _levelColorLight = {
+  DamageLevel.original: Color(0xFF0F9D63),
+  DamageLevel.light: Color(0xFF9A6A0C),
+  DamageLevel.moderate: Color(0xFFC2410C),
+  DamageLevel.heavy: Color(0xFFD6334F),
+  DamageLevel.unknown: Color(0xFF64748B),
+};
+
 const Map<String, Color> _partStateColor = {
   'Değişmiş': Color(0xFFEF4444),
   'Boyanmış': Color(0xFFF97316),
@@ -54,7 +63,7 @@ class DamageDiagram extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final report = parseDamageReport(paintChange);
-    final tone = _levelColor[report.level]!;
+    final tone = (Theme.of(context).brightness == Brightness.dark ? _levelColor : _levelColorLight)[report.level]!;
     // Renkler temadan: eskiden sabit beyazdı, açık temada ipuçları ve parça adları beyaz kartta görünmüyordu.
     final colors = AppColors.of(context);
     final onSurface = Theme.of(context).colorScheme.onSurface;
@@ -163,13 +172,13 @@ class DamageDiagram extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF38BDF8).withValues(alpha: 0.1),
+                  color: colors.fair.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.25)),
+                  border: Border.all(color: colors.fair.withValues(alpha: 0.3)),
                 ),
-                child: const Text(
+                child: Text(
                   'Bu ilanın parça şeması kaynaktan okunmamış; parça adları satıcının ilan açıklamasından okundu.',
-                  style: TextStyle(fontSize: 11.5, color: Color(0xFF7DD3FC), height: 1.35),
+                  style: TextStyle(fontSize: 11.5, color: colors.fair, height: 1.35),
                 ),
               ),
             ],

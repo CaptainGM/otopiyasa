@@ -540,9 +540,9 @@ class _RadarFormSheetState extends State<_RadarFormSheet> {
             ]),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: _number(_priceMin, 'Min fiyat (₺)')),
+              Expanded(child: _number(_priceMin, 'En az ₺')),
               const SizedBox(width: 8),
-              Expanded(child: _number(_priceMax, 'Maks fiyat (₺)')),
+              Expanded(child: _number(_priceMax, 'En çok ₺')),
             ]),
             const SizedBox(height: 10),
             Row(children: [
@@ -551,7 +551,7 @@ class _RadarFormSheetState extends State<_RadarFormSheet> {
                   controller: _yearMin,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-                  decoration: const InputDecoration(labelText: 'Min yıl'),
+                  decoration: const InputDecoration(labelText: 'En eski yıl'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -560,13 +560,13 @@ class _RadarFormSheetState extends State<_RadarFormSheet> {
                   controller: _yearMax,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-                  decoration: const InputDecoration(labelText: 'Maks yıl'),
+                  decoration: const InputDecoration(labelText: 'En yeni yıl'),
                 ),
               ),
             ]),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: _number(_mileageMax, 'Maks km')),
+              Expanded(child: _number(_mileageMax, 'En çok km')),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(

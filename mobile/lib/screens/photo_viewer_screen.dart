@@ -48,7 +48,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: true,
-        title: total > 1 ? Text('${_index + 1} / $total', style: const TextStyle(fontWeight: FontWeight.w700)) : null,
+        title: total > 1 ? Text('${_index + 1} / $total', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: Colors.white)) : null,
       ),
       body: PageView.builder(
         controller: _pages,

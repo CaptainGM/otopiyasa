@@ -45,7 +45,7 @@ const _transmissions = ['', 'Manuel', 'Otomatik'];
 // hiç desteklenmediği için tamamen kaldırıldı (var olmayan bir işlevi var
 // gibi göstermek yerine).
 const _sorts = {
-  'mixed': 'Keşfet (Rastgele / Çeşitli)',
+  'mixed': 'Karışık (çeşitli ilanlar)',
   'newest': 'En yeni',
   'views': 'Trend (en çok görüntülenen)',
   'price_asc': 'Fiyat (artan)',
@@ -334,10 +334,10 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.tune, size: 20, color: count > 0 ? AppTheme.accent : null),
+            Icon(Icons.tune, size: 20, color: count > 0 ? c.accentText : null),
             if (count > 0) ...[
               const SizedBox(width: 6),
-              Text('$count', style: AppText.num(size: 13, weight: FontWeight.w600, color: AppTheme.accent)),
+              Text('$count', style: AppText.num(size: 13, weight: FontWeight.w600, color: c.accentText)),
             ],
           ],
         ),
@@ -432,7 +432,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           value: _model,
                           options: ['', ..._models],
                           enabled: _models.isNotEmpty,
-                          emptyLabel: _brand.isEmpty ? 'Marka seçin' : 'Tümü',
+                          emptyLabel: _brand.isEmpty ? 'Önce marka' : 'Tümü',
                           onChanged: (value) => refresh(() => _model = value),
                         ),
                       ),
@@ -441,25 +441,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(child: _numberField(_priceMinController, 'Min fiyat (₺)')),
+                      Expanded(child: _numberField(_priceMinController, 'En az ₺')),
                       const SizedBox(width: 8),
-                      Expanded(child: _numberField(_priceMaxController, 'Maks fiyat (₺)')),
+                      Expanded(child: _numberField(_priceMaxController, 'En çok ₺')),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(child: _numberField(_yearMinController, 'Min yıl (örn: 2018)')),
+                      Expanded(child: _numberField(_yearMinController, 'En eski yıl')),
                       const SizedBox(width: 8),
-                      Expanded(child: _numberField(_yearMaxController, 'Maks yıl (örn: 2024)')),
+                      Expanded(child: _numberField(_yearMaxController, 'En yeni yıl')),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(child: _numberField(_mileageMinController, 'Min km')),
+                      Expanded(child: _numberField(_mileageMinController, 'En az km')),
                       const SizedBox(width: 8),
-                      Expanded(child: _numberField(_mileageMaxController, 'Maks km')),
+                      Expanded(child: _numberField(_mileageMaxController, 'En çok km')),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -487,52 +487,40 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('sort-$_sort'),
-                          initialValue: _sort,
-                          isDense: true,
-                          decoration: const InputDecoration(labelText: 'Sıralama'),
-                          items: _sorts.entries
-                              .map((entry) => DropdownMenuItem(
-                                    value: entry.key,
-                                    child: Text(
-                                      entry.value,
-                                      style: const TextStyle(fontSize: 13),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ))
-                              .toList(),
-                          onChanged: (selected) {
-                            if (selected == null) return;
-                            refresh(() => _sort = selected);
-                            _loadCars(reset: true);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('seller-$_seller'),
-                          initialValue: _seller,
-                          isDense: true,
-                          decoration: const InputDecoration(labelText: 'Satıcı'),
-                          items: const [
-                            DropdownMenuItem(value: '', child: Text('Tümü', style: TextStyle(fontSize: 13))),
-                            DropdownMenuItem(value: 'galeriden', child: Text('Galeriden', style: TextStyle(fontSize: 13))),
-                            DropdownMenuItem(value: 'bireysel', child: Text('Bireysel', style: TextStyle(fontSize: 13))),
-                          ],
-                          onChanged: (selected) {
-                            if (selected == null) return;
-                            refresh(() => _seller = selected);
-                            _loadCars(reset: true);
-                          },
-                        ),
-                      ),
+                  // Sıralama adları uzun ("Trend (en çok görüntülenen)"); yarım satırda yandaki kutunun üstüne taşıyordu.
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('sort-$_sort'),
+                    initialValue: _sort,
+                    isDense: true,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Sıralama'),
+                    items: [
+                      for (final entry in _sorts.entries)
+                        DropdownMenuItem(value: entry.key, child: Text(entry.value, style: const TextStyle(fontSize: 14))),
                     ],
+                    onChanged: (selected) {
+                      if (selected == null) return;
+                      refresh(() => _sort = selected);
+                      _loadCars(reset: true);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('seller-$_seller'),
+                    initialValue: _seller,
+                    isDense: true,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Satıcı'),
+                    items: const [
+                      DropdownMenuItem(value: '', child: Text('Tümü', style: TextStyle(fontSize: 14))),
+                      DropdownMenuItem(value: 'galeriden', child: Text('Galeriden', style: TextStyle(fontSize: 14))),
+                      DropdownMenuItem(value: 'bireysel', child: Text('Bireysel', style: TextStyle(fontSize: 14))),
+                    ],
+                    onChanged: (selected) {
+                      if (selected == null) return;
+                      refresh(() => _seller = selected);
+                      _loadCars(reset: true);
+                    },
                   ),
                   const SizedBox(height: 6),
                   SwitchListTile(
@@ -580,38 +568,39 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _filterCount == 0
-                              ? null
-                              : () {
-                                  refresh(() {
-                                    _brand = '';
-                                    _model = '';
-                                    _fuelType = '';
-                                    _transmission = '';
-                                    _sort = 'mixed';
-                                    _discountOnly = false;
-                                    _excludeOutliers = false;
-                                    _noDamage = false;
-                                    _seller = '';
-                                    _yearMinController.clear();
-                                    _yearMaxController.clear();
-                                    _mileageMinController.clear();
-                                    _mileageMaxController.clear();
-                                    _priceMinController.clear();
-                                    _priceMaxController.clear();
-                                  });
-                                  _loadCars(reset: true);
-                                },
-                          child: const Text('Temizle'),
-                        ),
+                      OutlinedButton(
+                        onPressed: _filterCount == 0
+                            ? null
+                            : () {
+                                refresh(() {
+                                  _brand = '';
+                                  _model = '';
+                                  _fuelType = '';
+                                  _transmission = '';
+                                  _sort = 'mixed';
+                                  _discountOnly = false;
+                                  _excludeOutliers = false;
+                                  _noDamage = false;
+                                  _seller = '';
+                                  _yearMinController.clear();
+                                  _yearMaxController.clear();
+                                  _mileageMinController.clear();
+                                  _mileageMaxController.clear();
+                                  _priceMinController.clear();
+                                  _priceMaxController.clear();
+                                });
+                                _loadCars(reset: true);
+                              },
+                        child: const Text('Temizle'),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton(
                           onPressed: () => Navigator.of(sheetContext).pop(),
-                          child: Text(_loading ? 'Yükleniyor…' : '${NumberFormat.decimalPattern('tr_TR').format(_total)} ilanı göster'),
+                          child: Text(
+                            _loading ? 'Yükleniyor…' : '${NumberFormat.decimalPattern('tr_TR').format(_total)} ilanı göster',
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ),
                     ],
@@ -670,7 +659,6 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Text(
                 label ?? (_hasActiveFilters ? 'Eşleşen ilanlar' : 'Tüm ilanlar'),
                 style: AppText.display(size: 21),
-                overflow: TextOverflow.ellipsis,
               ),
             ),
             const SizedBox(width: 8),
@@ -703,6 +691,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 context: context,
                 useSafeArea: true,
                 isScrollControlled: true,
+                showDragHandle: false, // tutamacı sayfanın kendisi çiziyor
                 backgroundColor: Colors.transparent,
                 builder: (ctx) => _SearchablePickerSheet(
                   title: '$label Seçin',
@@ -722,8 +711,9 @@ class _HomeScreenState extends State<HomeScreen> {
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           enabled: enabled,
+          // Varsayılan 48 px'lik simge alanı dar kutuda yazıyı iki satıra bölüyordu.
+          suffixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 24),
           suffixIcon: Icon(
             Icons.arrow_drop_down,
             color: enabled
@@ -731,14 +721,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 : AppColors.of(context).faint,
           ),
         ),
-        child: Text(
-          displayText,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-            color: enabled
-                ? (isSelected ? Theme.of(context).colorScheme.onSurface : AppColors.of(context).muted)
-                : AppColors.of(context).faint,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            displayText,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: enabled ? Theme.of(context).colorScheme.onSurface : AppColors.of(context).faint,
+            ),
           ),
         ),
       ),
@@ -761,17 +753,30 @@ class _HomeScreenState extends State<HomeScreen> {
       key: key,
       initialValue: value,
       isDense: true,
-      decoration: InputDecoration(
-        labelText: label,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      // isExpanded olmadan yazı kutunun dışına taşıyor ("Mercedes - Benz", uzun model adları).
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label),
+      // Seçili değer dar kutuda satır atlamak yerine küçülür; açılan listede tam boyda kalır.
+      selectedItemBuilder: (context) => [
+        for (final option in safeOptions)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(option.isEmpty ? emptyLabel : option, style: const TextStyle(fontSize: 14)),
+          ),
+      ],
+      disabledHint: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(value.isEmpty ? emptyLabel : value, style: const TextStyle(fontSize: 14)),
       ),
-      items: safeOptions
-          .map((option) => DropdownMenuItem(
-                value: option,
-                child: Text(option.isEmpty ? emptyLabel : option,
-                    style: const TextStyle(fontSize: 13)),
-              ))
-          .toList(),
+      items: [
+        for (final option in safeOptions)
+          DropdownMenuItem(
+            value: option,
+            child: Text(option.isEmpty ? emptyLabel : option, style: const TextStyle(fontSize: 14)),
+          ),
+      ],
       onChanged: enabled
           ? (selected) {
               if (selected == null) return;
@@ -803,24 +808,33 @@ class _HomeScreenState extends State<HomeScreen> {
                 : const SizedBox.shrink(),
           ),
           // Web ana sayfasındaki "Ücretsiz ilan ver" karşılığı. Girişsizse önce giriş, sonra ilan formu.
+          // Dar ekranda (320-359 dp) yalnız "+" kalır; yazıyla birlikte zil de gelince logo okunmayacak kadar küçülüyordu.
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            child: FilledButton.icon(
-              onPressed: _openSell,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                visualDensity: VisualDensity.compact,
-                textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('İlan ver'),
-            ),
+            child: MediaQuery.sizeOf(context).width < 360
+                ? IconButton.filled(
+                    onPressed: _openSell,
+                    style: IconButton.styleFrom(backgroundColor: AppTheme.accent, foregroundColor: AppTheme.accentInk),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.add, size: 20),
+                    tooltip: 'İlan ver',
+                  )
+                : FilledButton.icon(
+                    onPressed: _openSell,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('İlan ver'),
+                  ),
           ),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AssistantScreen()),
             ),
-            icon: const Icon(Icons.auto_awesome_outlined, size: 22, color: AppTheme.accent),
+            icon: Icon(Icons.auto_awesome_outlined, size: 22, color: AppColors.of(context).accentText),
             tooltip: 'Asistana sor',
           ),
           const SizedBox(width: 6),
@@ -846,7 +860,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     controller: _searchController,
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
-                      hintText: 'Marka, model, şehir ara…',
+                      // 320-360 dp'de uzun ipucu "Marka, model, şe…" diye kesiliyordu.
+                      hintText: MediaQuery.sizeOf(context).width < 380 ? 'Marka, model…' : 'Marka, model, şehir ara…',
                       prefixIcon: const Icon(Icons.search, size: 21),
                       suffixIcon: _searchController.text.isEmpty
                           ? null
@@ -1071,8 +1086,8 @@ class _SearchablePickerSheetState extends State<_SearchablePickerSheet> {
                   onChanged: (val) => setState(() => _query = val),
                   decoration: InputDecoration(
                     hintText: widget.isBrand
-                        ? 'Marka ara (örn: Audi, BMW, Fiat)...'
-                        : 'Model ara...',
+                        ? 'Örn. Audi, BMW, Fiat'
+                        : 'Model ara',
                     prefixIcon: const Icon(Icons.search, size: 20),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(

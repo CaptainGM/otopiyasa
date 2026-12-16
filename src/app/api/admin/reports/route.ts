@@ -18,6 +18,7 @@ export async function GET() {
     const reports = await Report.find({ status: "open" })
       .populate({ path: "car", model: Car, select: "title price city imageUrl status" })
       .populate({ path: "reporter", model: User, select: "name email" })
+      .populate({ path: "reportedUser", model: User, select: "name muteCount" })
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();

@@ -1,14 +1,13 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { Car } from "@/models/Car";
 import { escapeRegExp, formatPrice } from "@/lib/utils";
-import { SourceBadge } from "@/components/SourceBadge";
 import { FallbackImage } from "@/components/FallbackImage";
-import { ListingSource } from "@/types";
+import { Icon } from "@/components/Icon";
+import { AdminPageHead, Empty, fmt, LinkPager, Panel, Pill, SOURCE_NAMES, trDate } from "@/components/admin/ui";
 
-export const metadata = { title: "Piyasa Arşivi (Kaldırılan İlanlar) | OtoPiyasa" };
+export const metadata = { title: "Piyasa arşivi | OtoPiyasa" };
 export const dynamic = "force-dynamic";
 
 interface ArchivePageProps {
@@ -91,271 +90,149 @@ export default async function AdminArchivePage({ searchParams }: ArchivePageProp
     Car.countDocuments({ status: { $ne: "removed" } }),
   ]);
 
-  const totalPages = Math.ceil(totalCount / pageSize);
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const filters = { q, brand, city, damage, dateRange };
+  const hrefFor = (page: number) => `/admin/archive?${new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)), page: String(page) })}`;
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <Link href="/admin" className="text-xs text-slate-400 hover:text-white transition">
-              ← Yönetim Paneline Dön
-            </Link>
-          </div>
-          <h1 className="mt-1 text-2xl font-black md:text-3xl">Piyasa Arşivi (Kaldırılan İlanlar)</h1>
-          <p className="mt-0.5 text-sm text-slate-400">
-            Kaynaktan satılmış veya yayından kaldırılmış, ancak fiyat ve detaylı hasar analizleri için saklanan araçlar.
-          </p>
-        </div>
+    <div className="space-y-5 pb-12">
+      <AdminPageHead title="Piyasa arşivi" note="Kaynağında satılan ya da yayından kalkan ilanlar. Sitede görünmezler; fiyat ve hasar hesaplarında kullanıldıkları için silinmezler." />
 
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-4 py-2 text-right">
-            <p className="text-[10px] uppercase font-bold tracking-wider text-slate-500">Arşivlenen Araç</p>
-            <p className="text-xl font-black text-amber-400">{totalCount.toLocaleString("tr-TR")}</p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-4 py-2 text-right">
-            <p className="text-[10px] uppercase font-bold tracking-wider text-slate-500">Aktif Vitrin</p>
-            <p className="text-xl font-black text-emerald-400">{totalActiveCount.toLocaleString("tr-TR")}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Arama ve Filtre Çubuğu */}
-      <form method="GET" className="card p-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div>
-            <label className="text-xs font-semibold text-slate-400">Kelime ile Ara</label>
-            <input
-              type="text"
-              name="q"
-              defaultValue={q}
-              placeholder="Başlık, marka veya model..."
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-400">Marka</label>
-            <input
-              type="text"
-              name="brand"
-              defaultValue={brand}
-              placeholder="Örn: Renault, BMW"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-400">Şehir</label>
-            <input
-              type="text"
-              name="city"
-              defaultValue={city}
-              placeholder="Örn: İstanbul"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-400">Hasar Durumu</label>
-            <select
-              name="damage"
-              defaultValue={damage}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">Tümü</option>
-              <option value="painted">Boyalı / Lokal Boyalı</option>
-              <option value="yes">Ağır Hasarlı Var</option>
-              <option value="no">Hasarsız / Normal</option>
+      <form method="GET" className="card p-4 sm:p-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr_1fr]">
+          <Field label="Ara">
+            <input type="search" name="q" defaultValue={q} placeholder="Başlık, marka, model" className="input !text-sm" />
+          </Field>
+          <Field label="Marka">
+            <input type="text" name="brand" defaultValue={brand} placeholder="Örneğin Renault" className="input !text-sm" />
+          </Field>
+          <Field label="Şehir">
+            <input type="text" name="city" defaultValue={city} placeholder="Örneğin İstanbul" className="input !text-sm" />
+          </Field>
+          <Field label="Hasar">
+            <select name="damage" defaultValue={damage} className="select !text-sm">
+              <option value="">Hepsi</option>
+              <option value="painted">Boyalı</option>
+              <option value="yes">Ağır hasarlı</option>
+              <option value="no">Ağır hasarsız</option>
             </select>
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-400">Kaldırılma Tarihi</label>
-            <select
-              name="dateRange"
-              defaultValue={dateRange}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">Tümü</option>
-              <option value="24h">Son 24 Saat</option>
-              <option value="3d">Son 3 Gün</option>
-              <option value="7d">Son 7 Gün</option>
-              <option value="30d">Son 30 Gün</option>
+          </Field>
+          <Field label="Arşive girdiği dönem">
+            <select name="dateRange" defaultValue={dateRange} className="select !text-sm">
+              <option value="">Hepsi</option>
+              <option value="24h">Son 24 saat</option>
+              <option value="3d">Son 3 gün</option>
+              <option value="7d">Son 7 gün</option>
+              <option value="30d">Son 30 gün</option>
             </select>
-          </div>
+          </Field>
         </div>
-        <div className="mt-3 flex items-center justify-end gap-2">
-          {Boolean(q || brand || city || damage || dateRange) && (
-            <Link
-              href="/admin/archive"
-              className="rounded-lg px-3 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-slate-800 transition"
-            >
-              Filtreleri Temizle
-            </Link>
-          )}
-          <button
-            type="submit"
-            className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 transition"
-          >
-            Filtrele
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="submit" className="btn btn-primary btn-sm">
+            Süz
           </button>
+          {Object.values(filters).some(Boolean) && (
+            <a href="/admin/archive" className="btn btn-secondary btn-sm">
+              Temizle
+            </a>
+          )}
         </div>
       </form>
 
-      {/* Araç Listesi */}
-      {cars.length === 0 ? (
-        <div className="card p-12 text-center text-slate-400">
-          <p className="text-base font-semibold">Arşivde kriterlere uyan araç bulunamadı.</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Tarama esnasında kaldırılan ilanlar otomatik olarak buraya eklenir.
-          </p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400">
-              <tr>
-                <th className="px-4 py-3">Görsel / Araç</th>
-                <th className="px-4 py-3">Marka & Model</th>
-                <th className="px-4 py-3">Yıl / Km</th>
-                <th className="px-4 py-3">Son Fiyat</th>
-                <th className="px-4 py-3">Hasar & Detay</th>
-                <th className="px-4 py-3">Kapanma Tarihi</th>
-                <th className="px-4 py-3 text-right">Kaynak</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {cars.map((car: any) => {
-                const damagePartsCount = car.damageParts?.length || 0;
-                return (
-                  <tr key={car._id.toString()} className="hover:bg-slate-800/30 transition">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-800 border border-slate-700">
-                          {/* Kaynak kaldırılan ilanın fotoğrafını silmiş olabilir: sıradaki fotoğrafa, o da yoksa "Yok"a geçer. */}
-                          <FallbackImage
-                            src={car.imageUrl}
-                            fallbacks={car.images || []}
-                            maxPhotos={3}
-                            alt={car.title}
-                            className="h-full w-full object-cover grayscale-[30%]"
-                            fallback={
-                              <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-500">
-                                Yok
-                              </div>
-                            }
-                          />
-                        </div>
-                        <div className="max-w-[220px]">
-                          <p className="truncate font-semibold text-white text-xs" title={car.title}>
-                            {car.title}
-                          </p>
-                          <p className="text-[11px] text-slate-400">{car.city || "Şehir belirtilmemiş"}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-bold text-slate-200 text-xs">{car.brand}</p>
-                      <p className="text-[11px] text-slate-400">{car.model}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-slate-200 text-xs">{car.year}</p>
-                      <p className="text-[11px] text-slate-400">
-                        {car.mileage ? `${car.mileage.toLocaleString("tr-TR")} km` : "—"}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-black text-amber-400 text-xs">
-                        {car.price ? formatPrice(car.price) : "—"}
-                      </p>
-                      {car.priceHistory?.length > 1 && (
-                        <span className="text-[10px] text-slate-500">
-                          {car.priceHistory.length} fiyat değişimi
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="space-y-1 text-xs">
-                        {car.damageFlag ? (
-                          <span className="inline-block rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">
-                            Ağır Hasarlı
-                          </span>
-                        ) : (
-                          <span className="inline-block rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-                            Normal
-                          </span>
-                        )}
-                        {damagePartsCount > 0 && (
-                          <p className="text-[10px] text-amber-300/80">
-                            {damagePartsCount} parça hasar kaydı
-                          </p>
-                        )}
-                        {car.paintChange && (
-                          <p className="text-[10px] text-slate-400 truncate max-w-[150px]" title={car.paintChange}>
-                            {car.paintChange}
-                          </p>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-xs text-slate-300">
-                        {car.updatedAt ? new Date(car.updatedAt).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" }) : "—"}
-                      </p>
-                      <span className="inline-block rounded bg-slate-800/80 px-1.5 py-0.5 text-[9px] text-slate-400">
-                        Arşivlendi
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex flex-col items-end gap-1">
-                        <SourceBadge source={(car.sourceSite || "arabam") as ListingSource} />
-                        {car.listingUrl && (
-                          <a
-                            href={car.listingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[10px] text-indigo-400 hover:text-indigo-300 hover:underline"
-                          >
-                            Orijinal Link ↗
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Sayfalama */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t border-slate-800 pt-4 text-xs text-slate-400">
-          <p>
-            Toplam <strong className="text-white">{totalCount}</strong> kayıttan{" "}
-            <strong className="text-white">{(currentPage - 1) * pageSize + 1}</strong> -{" "}
-            <strong className="text-white">{Math.min(currentPage * pageSize, totalCount)}</strong> arası gösteriliyor.
-          </p>
-          <div className="flex items-center gap-2">
-            {currentPage > 1 && (
-              <Link
-                href={`/admin/archive?page=${currentPage - 1}${q ? `&q=${encodeURIComponent(q)}` : ""}${brand ? `&brand=${encodeURIComponent(brand)}` : ""}${city ? `&city=${encodeURIComponent(city)}` : ""}${damage ? `&damage=${damage}` : ""}${dateRange ? `&dateRange=${dateRange}` : ""}`}
-                className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800 transition"
-              >
-                ← Önceki
-              </Link>
-            )}
-            <span className="px-2 font-bold text-slate-300">
-              {currentPage} / {totalPages}
-            </span>
-            {currentPage < totalPages && (
-              <Link
-                href={`/admin/archive?page=${currentPage + 1}${q ? `&q=${encodeURIComponent(q)}` : ""}${brand ? `&brand=${encodeURIComponent(brand)}` : ""}${city ? `&city=${encodeURIComponent(city)}` : ""}${damage ? `&damage=${damage}` : ""}${dateRange ? `&dateRange=${dateRange}` : ""}`}
-                className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800 transition"
-              >
-                Sonraki →
-              </Link>
-            )}
+      <Panel icon="archive" title={`${fmt(totalCount)} ilan`} note={`Arşive en son girenler üstte. Şu an yayında ${fmt(totalActiveCount)} ilan var.`} flush>
+        {cars.length === 0 ? (
+          <div className="px-4 pb-5 sm:px-5">
+            <Empty icon="archive" title="Süzgece uyan ilan yok" note="Yayından kalkan ilanlar buraya kendiliğinden gelir." />
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="overflow-x-auto border-t border-[var(--border)]">
+            <table className="admin-table stack">
+              <thead>
+                <tr>
+                  <th>İlan</th>
+                  <th className="n">Kilometre</th>
+                  <th className="n">Son fiyat</th>
+                  <th>Hasar</th>
+                  <th>Kaynak</th>
+                  <th className="n">Arşive girdi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cars.map((car: any) => {
+                  const parts = car.damageParts?.length || 0;
+                  return (
+                    <tr key={car._id.toString()}>
+                      <td className="sm:min-w-[280px]">
+                        <div className="flex items-center gap-3">
+                          <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
+                            {/* Kaynak kaldırılan ilanın fotoğrafını silmiş olabilir: sıradaki fotoğrafa, o da yoksa simgeye geçer. */}
+                            <FallbackImage
+                              src={car.imageUrl}
+                              fallbacks={car.images || []}
+                              maxPhotos={3}
+                              alt=""
+                              className="h-full w-full object-cover grayscale-[30%]"
+                              fallback={
+                                <span className="flex h-full w-full items-center justify-center text-[var(--faint)]">
+                                  <Icon name="image" size={18} />
+                                </span>
+                              }
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <a href={`/cars/${car._id}`} className="font-semibold leading-snug [overflow-wrap:anywhere] hover:text-[var(--accent)]">
+                              {car.title}
+                            </a>
+                            <p className="text-xs text-[var(--muted)]">{[`${car.brand} ${car.model}`, car.year, car.city].filter(Boolean).join(", ")}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="n" data-label="Kilometre">
+                        {car.mileage ? `${fmt(car.mileage)} km` : "—"}
+                      </td>
+                      <td className="n" data-label="Son fiyat">
+                        <span>
+                          {car.price ? formatPrice(car.price) : "—"}
+                          {car.priceHistory?.length > 1 && <span className="block text-xs text-[var(--muted)]">{car.priceHistory.length - 1} kez değişti</span>}
+                        </span>
+                      </td>
+                      <td data-label="Hasar">
+                        <span className="inline-flex flex-col items-start gap-1 max-sm:items-end">
+                          {car.damageFlag && <Pill tone="bad">Ağır hasarlı</Pill>}
+                          <span className="max-w-[26ch] text-[13px] text-[var(--muted)]">{parts > 0 ? `${parts} parça işaretli` : car.paintChange || (car.damageFlag ? "" : "Kayıt yok")}</span>
+                        </span>
+                      </td>
+                      <td data-label="Kaynak">
+                        {car.listingUrl ? (
+                          <a href={car.listingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-[var(--accent)]">
+                            {SOURCE_NAMES[car.sourceSite] ?? car.sourceSite}
+                            <Icon name="external" size={13} />
+                          </a>
+                        ) : (
+                          (SOURCE_NAMES[car.sourceSite] ?? car.sourceSite)
+                        )}
+                      </td>
+                      <td className="n text-[var(--muted)]" data-label="Arşive girdi">
+                        {trDate(car.removedAt ?? car.updatedAt)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <LinkPager page={currentPage} pages={totalPages} hrefFor={hrefFor} />
+      </Panel>
     </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block text-[13px] text-[var(--muted)]">
+      <span className="mb-1.5 block">{label}</span>
+      {children}
+    </label>
   );
 }

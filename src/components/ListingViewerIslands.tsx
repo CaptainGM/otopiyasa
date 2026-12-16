@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useViewer } from "@/components/useViewer";
+import { Pill } from "@/components/admin/ui";
 import { Icon } from "@/components/Icon";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { ReportListingButton } from "@/components/ReportListingButton";
@@ -316,64 +317,42 @@ function AdminPanelBody({
   const rail = layout === "rail";
   const active = state.status === "active";
   const statusLabel = active ? "Yayında" : state.manual ? "Arşivde (yönetici kaldırdı)" : "Arşivde (kaynakta kalktı)";
-  const wide = rail ? "w-full px-3" : "w-full px-5 sm:w-auto";
-  const primary = `${wide} inline-flex items-center justify-center gap-2.5 rounded-xl py-3 text-[15px] font-bold leading-tight text-white shadow-lg transition disabled:opacity-60`;
-  const secondary = `${wide} inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] py-3 text-sm font-semibold leading-tight text-slate-100 transition hover:bg-white/10 disabled:opacity-60`;
-  const confirmButton = rail ? "w-full justify-center px-3" : "px-4";
+  const wide = rail ? "w-full" : "w-full sm:w-auto";
 
   return (
-    <div
-      className={`rounded-2xl border border-rose-500/35 bg-gradient-to-b from-rose-950/60 via-slate-900/95 to-slate-900/90 shadow-xl shadow-black/30 backdrop-blur-md ${
-        rail ? "p-4" : "p-4 sm:p-5"
-      }`}
-    >
+    <div className={`card ${rail ? "p-4" : "p-4 sm:p-5"}`}>
       <div className={rail ? "space-y-4" : "flex flex-col gap-4 md:flex-row md:items-center md:justify-between"}>
-        <div className={rail ? "flex flex-col items-start gap-3" : "flex items-center gap-3.5"}>
-          <div
-            className={`flex shrink-0 items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-500/20 text-rose-200 shadow-inner ${
-              rail ? "h-16 w-16" : "h-14 w-14"
-            }`}
-          >
-            <Icon name="shield" size={rail ? 34 : 30} strokeWidth={1.7} />
-          </div>
+        <div className={rail ? "space-y-3" : "flex items-center gap-3.5"}>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)] text-[var(--accent)]">
+            <Icon name="shield" size={22} strokeWidth={1.7} />
+          </span>
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-rose-300">Yönetici</p>
-            <p className="text-lg font-bold leading-snug text-white">İlan işlemleri</p>
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-300">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${active ? "bg-emerald-400" : "bg-rose-400"}`} />
+            <p className="font-semibold leading-snug text-[var(--text)]">İlan işlemleri</p>
+            <p className="mb-2 mt-0.5 text-xs text-[var(--muted)]">Bu kutuyu yalnızca yönetici görür.</p>
+            <Pill tone={active ? "ok" : "bad"} dot>
               {statusLabel}
-            </p>
+            </Pill>
           </div>
         </div>
 
         {!confirm && (active || state.manual || canVerify) && (
           <div className={rail ? "space-y-2" : "flex flex-col gap-2 sm:flex-row sm:flex-wrap md:justify-end"}>
+            {active && canVerify && (
+              <button type="button" onClick={() => onRun("verify")} disabled={busy !== null} className={`btn btn-secondary ${wide}`}>
+                <Icon name="refresh" size={17} className={busy === "verify" ? "animate-spin" : undefined} />
+                {busy === "verify" ? (waited > 0 ? `Kontrol ediliyor… ${waited} sn` : "Kontrol ediliyor…") : "Kaynakta kontrol et"}
+              </button>
+            )}
             {active && (
-              <button
-                type="button"
-                onClick={() => onAsk("archive")}
-                disabled={busy !== null}
-                className={`${primary} bg-rose-600 shadow-rose-950/50 hover:bg-rose-500`}
-              >
-                <Icon name="archive" size={20} strokeWidth={1.9} />
+              <button type="button" data-tone="bad" onClick={() => onAsk("archive")} disabled={busy !== null} className={`btn btn-tone ${wide}`}>
+                <Icon name="archive" size={17} />
                 İlanı arşive al
               </button>
             )}
             {!active && state.manual && (
-              <button
-                type="button"
-                onClick={() => onAsk("restore")}
-                disabled={busy !== null}
-                className={`${primary} bg-emerald-600 shadow-emerald-950/50 hover:bg-emerald-500`}
-              >
-                <Icon name="arrowLeft" size={20} strokeWidth={1.9} />
+              <button type="button" data-tone="ok" onClick={() => onAsk("restore")} disabled={busy !== null} className={`btn btn-tone ${wide}`}>
+                <Icon name="arrowLeft" size={17} />
                 Arşivden geri al
-              </button>
-            )}
-            {active && canVerify && (
-              <button type="button" onClick={() => onRun("verify")} disabled={busy !== null} className={secondary}>
-                <Icon name="refresh" size={18} className={busy === "verify" ? "animate-spin" : undefined} />
-                {busy === "verify" ? (waited > 0 ? `Kontrol ediliyor… ${waited} sn` : "Kontrol ediliyor…") : "Kaynakta kontrol et"}
               </button>
             )}
           </div>
@@ -381,33 +360,24 @@ function AdminPanelBody({
       </div>
 
       {confirm && (
-        <div className="mt-4 rounded-xl border border-rose-400/40 bg-rose-500/10 p-3.5">
-          <p className="text-sm font-bold text-rose-50">
+        <div
+          data-tone={confirm === "archive" ? "bad" : "ok"}
+          className="mt-4 rounded-xl border border-[color-mix(in_srgb,var(--tone)_34%,transparent)] bg-[color-mix(in_srgb,var(--tone)_7%,transparent)] p-3.5"
+        >
+          <p className="text-sm font-semibold text-[var(--text)]">
             {confirm === "archive" ? "Bu ilan arşive alınsın mı?" : "İlan yeniden yayına alınsın mı?"}
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-rose-100/80">
+          <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted)]">
             {confirm === "archive"
               ? "Keşfet'ten, aramalardan ve radardan kalkar. Sayfası arşiv kaydı olarak açık kalır, buradan geri alınabilir."
               : "İlan Keşfet'te ve aramalarda yeniden görünür."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => onRun(confirm)}
-              disabled={busy !== null}
-              className={`${confirmButton} inline-flex items-center gap-2 rounded-lg py-2 text-sm font-bold text-white transition disabled:opacity-60 ${
-                confirm === "archive" ? "bg-rose-600 hover:bg-rose-500" : "bg-emerald-600 hover:bg-emerald-500"
-              }`}
-            >
-              <Icon name={confirm === "archive" ? "archive" : "check"} size={16} strokeWidth={1.9} />
+            <button type="button" onClick={() => onRun(confirm)} disabled={busy !== null} className={`btn btn-tone btn-sm ${rail ? "w-full" : ""}`}>
+              <Icon name={confirm === "archive" ? "archive" : "check"} size={16} />
               {busy ? "İşleniyor…" : confirm === "archive" ? "Evet, arşive al" : "Evet, yayına al"}
             </button>
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={busy !== null}
-              className={`${confirmButton} inline-flex rounded-lg border border-white/15 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/5 disabled:opacity-60`}
-            >
+            <button type="button" onClick={onCancel} disabled={busy !== null} className={`btn btn-secondary btn-sm ${rail ? "w-full" : ""}`}>
               Vazgeç
             </button>
           </div>

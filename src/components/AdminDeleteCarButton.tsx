@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Icon } from "@/components/Icon";
 
-export function AdminDeleteCarButton({ carId, title }: { carId: string; title: string }) {
+export function AdminDeleteCarButton({ carId, title, onDeleted }: { carId: string; title: string; onDeleted?: () => void }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
@@ -17,6 +18,7 @@ export function AdminDeleteCarButton({ carId, title }: { carId: string; title: s
         window.alert(data.error || "Silme başarısız.");
         return;
       }
+      onDeleted?.();
       router.refresh();
     } finally {
       setLoading(false);
@@ -24,13 +26,9 @@ export function AdminDeleteCarButton({ carId, title }: { carId: string; title: s
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleDelete}
-      disabled={loading}
-      className="rounded-lg border border-red-400/25 bg-red-500/10 px-2.5 py-1 text-xs font-bold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
-    >
-      {loading ? "..." : "Sil"}
+    <button type="button" onClick={handleDelete} disabled={loading} data-tone="bad" className="btn btn-tone btn-sm">
+      <Icon name="trash" size={15} />
+      {loading ? "Siliniyor…" : "Sil"}
     </button>
   );
 }

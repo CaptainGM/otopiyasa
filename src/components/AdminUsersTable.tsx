@@ -1,132 +1,125 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { RemoveAvatarButton } from "@/components/RemoveAvatarButton";
+import { Empty, fmt, Notice, Pager, Panel, Pill, SearchBox, Skeleton, trDate } from "@/components/admin/ui";
 
 interface AdminUserItem {
-  _id: string;
+  id: string;
   name: string;
   email: string;
-  role?: string;
-  favorites?: unknown[];
-  createdAt?: string;
+  role: "admin" | "user";
+  emailVerified: boolean;
+  business: { name: string; status: string } | null;
+  favorites: number;
   avatarType?: string | null;
+  createdAt: string | null;
 }
 
-export function AdminUsersTable({ initialCount }: { initialCount?: number }) {
-  const [users, setUsers] = useState<AdminUserItem[]>([]);
-  const [totalCount, setTotalCount] = useState<number>(initialCount || 0);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+interface UsersPage {
+  users: AdminUserItem[];
+  total: number;
+  pageSize: number;
+}
 
-  async function loadUsers(q = "") {
+const BUSINESS: Record<string, string> = { pending: "Onay bekliyor", approved: "İşletme", rejected: "Başvurusu reddedildi" };
+
+/** Üyeler: arama ve sayfalama sunucuda. */
+export function AdminUsersTable({ initialCount }: { initialCount?: number }) {
+  const [data, setData] = useState<UsersPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [search, setSearch] = useState("");
+  const [applied, setApplied] = useState("");
+  const [page, setPage] = useState(1);
+
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/users?q=${encodeURIComponent(q)}&page=1`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.users) {
-          setUsers(
-            data.users.map((u: any) => ({
-              _id: String(u._id),
-              name: u.name,
-              email: u.email,
-              role: u.role,
-              favorites: u.favorites,
-              createdAt: u.createdAt,
-              avatarType: u.avatarType,
-            }))
-          );
-        }
-        if (typeof data.total === "number") {
-          setTotalCount(data.total);
-        }
-      }
+      const res = await fetch(`/api/admin/users?q=${encodeURIComponent(applied)}&page=${page}`);
+      if (!res.ok) throw new Error();
+      setData(await res.json());
+      setFailed(false);
     } catch {
-      // sessiz yakala
+      setFailed(true);
     } finally {
       setLoading(false);
     }
-  }
-
+  }, [applied, page]);
   useEffect(() => {
-    loadUsers();
-  }, []);
+    void load();
+  }, [load]);
+
+  const total = data?.total ?? initialCount ?? 0;
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
-    <div className="card p-5">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-xl font-semibold">Kullanıcılar ({totalCount})</h2>
-        <div className="relative min-w-[220px]">
-          <input
-            type="text"
-            placeholder="Kullanıcı veya e-posta ara..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") loadUsers(search);
-            }}
-            className="w-full rounded-xl bg-slate-900/90 border border-slate-700/60 px-3.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500/50"
-          />
-          {search && (
-            <button
-              onClick={() => {
-                setSearch("");
-                loadUsers("");
-              }}
-              className="absolute right-2.5 top-1.5 text-xs text-slate-400 hover:text-slate-200"
-            >
-              ✕
-            </button>
-          )}
+    <Panel
+      icon="users"
+      title="Üyeler"
+      note={applied ? `"${applied}" için ${fmt(total)} üye bulundu.` : `${fmt(total)} üye, en yenisi üstte.`}
+      actions={
+        <SearchBox
+          value={search}
+          onChange={setSearch}
+          placeholder="Ad ya da e-posta ara"
+          onSubmit={(value) => {
+            setPage(1);
+            setApplied(value.trim());
+          }}
+        />
+      }
+      flush
+    >
+      {failed && (
+        <div className="px-4 pb-4 sm:px-5">
+          <Notice tone="bad">Üyeler alınamadı.</Notice>
         </div>
-      </div>
-
-      {loading ? (
-        <div className="space-y-3 py-6 animate-pulse">
-          <div className="h-10 rounded bg-white/5" />
-          <div className="h-10 rounded bg-white/5" />
-          <div className="h-10 rounded bg-white/5" />
+      )}
+      {!data ? (
+        !failed && (
+          <div className="px-4 pb-5 sm:px-5">
+            <Skeleton rows={6} />
+          </div>
+        )
+      ) : data.users.length === 0 ? (
+        <div className="px-4 pb-5 sm:px-5">
+          <Empty icon="users" title="Üye bulunamadı" />
         </div>
-      ) : users.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-500">Kullanıcı bulunamadı.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
+        <div className={`overflow-x-auto border-t border-[var(--border)] transition ${loading ? "opacity-50" : ""}`}>
+          <table className="admin-table stack">
             <thead>
-              <tr className="border-b border-white/10 text-left text-xs uppercase tracking-wider text-slate-500">
-                <th className="p-2.5">Ad</th>
-                <th className="p-2.5">E-posta</th>
-                <th className="p-2.5">Rol</th>
-                <th className="p-2.5">Favori</th>
-                <th className="p-2.5">Kayıt</th>
-                <th className="p-2.5">Fotoğraf</th>
+              <tr>
+                <th>Üye</th>
+                <th>Durum</th>
+                <th className="n">Favori</th>
+                <th className="n">Kayıt</th>
+                <th className="n">Profil fotoğrafı</th>
               </tr>
             </thead>
             <tbody>
-              {users.map((user) => (
-                <tr key={user._id} className="border-b border-white/5">
-                  <td className="p-2.5 font-medium">{user.name}</td>
-                  <td className="p-2.5 text-slate-400">{user.email}</td>
-                  <td className="p-2.5">
-                    {user.role === "admin" ? (
-                      <span className="badge badge-accent">admin</span>
-                    ) : (
-                      <span className="badge">kullanıcı</span>
-                    )}
+              {data.users.map((user) => (
+                <tr key={user.id}>
+                  <td className="[overflow-wrap:anywhere]">
+                    <p className="font-semibold">{user.name}</p>
+                    <p className="text-xs text-[var(--muted)]">{user.email}</p>
                   </td>
-                  <td className="p-2.5">{user.favorites?.length || 0}</td>
-                  <td className="p-2.5 text-slate-500">
-                    {user.createdAt
-                      ? new Date(user.createdAt).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" })
-                      : "-"}
+                  <td data-label="Durum">
+                    <span className="flex flex-wrap gap-1.5 max-sm:justify-end">
+                      {user.role === "admin" && <Pill tone="info">Yönetici</Pill>}
+                      {user.business && <Pill tone={user.business.status === "approved" ? "ok" : user.business.status === "pending" ? "warn" : "mute"}>{BUSINESS[user.business.status] ?? "İşletme hesabı"}</Pill>}
+                      {user.emailVerified ? <span className="text-[var(--muted)]">E-postası doğrulanmış</span> : <Pill tone="warn">E-posta doğrulanmamış</Pill>}
+                    </span>
                   </td>
-                  <td className="p-2.5">
-                    {user.avatarType === "photo" ? (
-                      <RemoveAvatarButton userId={user._id} />
-                    ) : (
-                      <span className="text-slate-600">—</span>
-                    )}
+                  <td className="n" data-label="Favori">
+                    {fmt(user.favorites)}
+                  </td>
+                  <td className="n text-[var(--muted)]" data-label="Kayıt">
+                    {trDate(user.createdAt)}
+                  </td>
+                  <td className="n" data-label="Profil fotoğrafı">
+                    {user.avatarType === "photo" ? <RemoveAvatarButton userId={user.id} /> : <span className="nil text-[var(--faint)]">—</span>}
                   </td>
                 </tr>
               ))}
@@ -134,7 +127,7 @@ export function AdminUsersTable({ initialCount }: { initialCount?: number }) {
           </table>
         </div>
       )}
-    </div>
+      {pages > 1 && <Pager page={page} pages={pages} busy={loading} onGo={setPage} />}
+    </Panel>
   );
 }
-

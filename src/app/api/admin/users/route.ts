@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     await connectDB();
     const [users, total, admins] = await Promise.all([
       User.find(filter)
-        .select("name email role emailVerified accountType businessName businessStatus createdAt favorites")
+        .select("name email role emailVerified accountType businessName businessStatus createdAt favorites avatarType")
         .sort({ createdAt: -1 })
         .skip((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
@@ -44,6 +44,7 @@ export async function GET(request: Request) {
             businessStatus?: string;
             createdAt?: Date;
             favorites?: unknown[];
+            avatarType?: string | null;
           }>
         >(),
       User.countDocuments(filter),
@@ -64,6 +65,7 @@ export async function GET(request: Request) {
           emailVerified: !!u.emailVerified,
           business: u.accountType === "business" ? { name: u.businessName || "", status: u.businessStatus || "none" } : null,
           favorites: u.favorites?.length ?? 0,
+          avatarType: u.avatarType ?? null,
           createdAt: u.createdAt ?? null,
         })),
       },

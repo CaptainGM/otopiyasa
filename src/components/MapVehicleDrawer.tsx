@@ -118,7 +118,7 @@ export function MapVehicleDrawer({
 
   return (
     <aside
-      className="fixed inset-y-0 right-0 z-[1000] flex w-full flex-col border-l border-white/10 bg-[#0c121d]/95 shadow-2xl backdrop-blur-xl transition-all duration-300 sm:w-[440px] md:w-[480px] lg:w-[500px]"
+      className="fixed inset-y-0 right-0 z-[1000] flex w-full flex-col border-l border-white/10 bg-[var(--menu-bg)] shadow-2xl backdrop-blur-xl transition-all duration-300 sm:w-[440px] md:w-[480px] lg:w-[500px]"
       aria-label="Bölgedeki İlanlar"
     >
       {/* Header */}
@@ -132,7 +132,7 @@ export function MapVehicleDrawer({
                   <circle cx="12" cy="10" r="2.5" />
                 </svg>
               </span>
-              <h2 className="text-lg font-black tracking-tight text-white">{clusterTitle}</h2>
+              <h2 className="text-lg font-black tracking-tight text-[var(--text)]">{clusterTitle}</h2>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
               <span className="font-semibold text-amber-400">{cluster.count} İlan Bulundu</span>
@@ -148,7 +148,7 @@ export function MapVehicleDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition hover:bg-white/10 hover:text-[var(--text)]"
             title="Kapat"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -171,7 +171,7 @@ export function MapVehicleDrawer({
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="absolute right-2.5 top-2.5 text-xs text-slate-400 hover:text-white"
+                className="absolute right-2.5 top-2.5 text-xs text-slate-400 hover:text-[var(--text)]"
               >
                 ✕
               </button>

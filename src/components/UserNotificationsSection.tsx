@@ -129,7 +129,7 @@ export function UserNotificationsSection() {
           type="button"
           onClick={() => setFilter("all")}
           className={`px-3 py-1 rounded-lg font-medium transition ${
-            filter === "all" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-white"
+            filter === "all" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-[var(--text)]"
           }`}
         >
           Tümü ({items.length})
@@ -138,7 +138,7 @@ export function UserNotificationsSection() {
           type="button"
           onClick={() => setFilter("unread")}
           className={`px-3 py-1 rounded-lg font-medium transition ${
-            filter === "unread" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-white"
+            filter === "unread" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-[var(--text)]"
           }`}
         >
           Okunmamış ({unreadCount})
@@ -192,7 +192,7 @@ export function UserNotificationsSection() {
                     <button
                       type="button"
                       onClick={() => markOneRead(n._id)}
-                      className="text-xs text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-white/5 transition"
+                      className="text-xs text-slate-400 hover:text-[var(--text)] px-2 py-1 rounded hover:bg-white/5 transition"
                       title="Okundu olarak işaretle"
                     >
                       Okundu

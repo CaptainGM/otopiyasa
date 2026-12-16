@@ -11,7 +11,7 @@ import { VEHICLE_CLASSES } from "@/lib/vehicle-scope";
 const ListingsMapInner = dynamic(() => import("@/components/ListingsMapInner"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[calc(100vh-280px)] min-h-[520px] w-full items-center justify-center rounded-2xl border border-white/10 bg-[#0c121d]/70 text-slate-400 backdrop-blur-md">
+    <div className="flex h-[calc(100vh-280px)] min-h-[520px] w-full items-center justify-center rounded-2xl border border-white/10 bg-[var(--card)] text-slate-400 backdrop-blur-md">
       <div className="flex flex-col items-center gap-3">
         <span className="h-8 w-8 animate-spin rounded-full border-3 border-amber-400/40 border-t-amber-400" />
         <span className="text-xs font-semibold text-slate-400">Harita yükleniyor…</span>
@@ -166,14 +166,14 @@ export function ListingsMap() {
   const nearest = me && withDistance.length > 0 ? withDistance[0] : null;
 
   const selectCls =
-    "select rounded-xl border border-white/10 bg-[#0e1626]/80 px-3 py-2 text-xs font-medium text-slate-200 focus:border-amber-400/50 focus:outline-none";
+    "select rounded-xl border border-white/10 bg-[var(--bg-soft)] px-3 py-2 text-xs font-medium text-slate-200 focus:border-amber-400/50 focus:outline-none";
   const inputCls =
-    "input w-28 rounded-xl border border-white/10 bg-[#0e1626]/80 px-3 py-2 text-xs font-medium text-slate-200 focus:border-amber-400/50 focus:outline-none";
+    "input w-28 rounded-xl border border-white/10 bg-[var(--bg-soft)] px-3 py-2 text-xs font-medium text-slate-200 focus:border-amber-400/50 focus:outline-none";
 
   return (
     <div className="space-y-4">
       {/* Modern Filter Header */}
-      <div className="rounded-2xl border border-white/10 bg-[#0a0f18]/80 p-4 shadow-xl backdrop-blur-md space-y-3.5">
+      <div className="rounded-2xl border border-white/10 bg-[var(--card)] p-4 shadow-xl backdrop-blur-md space-y-3.5">
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-xs text-slate-400">
             <span className="block font-bold uppercase tracking-wider text-[10px]">Araç Tipi</span>
@@ -278,7 +278,7 @@ export function ListingsMap() {
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
               discountOnly
                 ? "border border-amber-400/60 bg-amber-400/20 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
-                : "border border-white/10 bg-[#0e1626]/80 text-slate-400 hover:border-amber-400/40 hover:text-amber-200"
+                : "border border-white/10 bg-[var(--bg-soft)] text-slate-400 hover:border-amber-400/40 hover:text-amber-200"
             }`}
           >
             

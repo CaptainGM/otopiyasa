@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { NavLink as Link } from "@/components/NavLink";
 import { Avatar } from "@/components/Avatar";
 import { useViewer } from "@/components/useViewer";
@@ -9,13 +10,35 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { MobileMenu } from "@/components/MobileMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
+type NavItem = { href: string; label: string; title?: string };
+
+const LINKS: NavItem[] = [
+  { href: "/", label: "Keşfet" },
+  { href: "/analytics", label: "Analiz" },
+  { href: "/deger-kaybi", label: "Değer Kaybı" },
+  { href: "/predict", label: "Fiyat Tahmini" },
+  { href: "/compare", label: "Karşılaştır" },
+  { href: "/map", label: "Harita" },
+];
+
+/** Yalnız giriş yapınca görünenler. */
+const MEMBER_LINKS: NavItem[] = [
+  { href: "/favorites", label: "Favoriler" },
+  { href: "/radar", label: "Radar", title: "Kriterine uyan ilan düşünce haber ver" },
+  { href: "/offers", label: "Tekliflerim" },
+  { href: "/listings", label: "İlanlarım" },
+  { href: "/sell", label: "İlan Ver" },
+];
+
+/** Geniş ekranda iki satır: üstte logo, arama ve hesap; altta bölümler. Üyelikle gelen bağlantılar üçüncü satıra taşmaz. */
 export function Navbar() {
+  const pathname = usePathname();
   // Giriş işareti yoksa sunucuya hiç sorulmaz (bkz. useViewer); sayfadaki diğer parçalarla tek istek paylaşılır.
   const { viewer: user, ready } = useViewer();
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[var(--nav-bg)] backdrop-blur-xl">
-      <div className="container flex flex-wrap items-center justify-between gap-3 py-3">
+      <div className="container flex flex-wrap items-center justify-between gap-3 py-3 md:flex-nowrap md:gap-5 md:pb-1.5">
         <Link href="/" className="shrink-0">
           <span className="hidden md:block"><Logo /></span>
           <span className="md:hidden"><Logo compact /></span>
@@ -27,7 +50,7 @@ export function Navbar() {
           <MobileMenu isLoggedIn={!!user} isAdmin={user?.role === "admin"} name={user?.name} ready={ready} />
         </div>
 
-        <form action="/" method="get" className="order-last w-full md:order-none md:w-64 lg:w-80">
+        <form action="/" method="get" className="order-last w-full md:order-none md:max-w-xl md:flex-1">
           <div className="relative">
             <svg
               width="16" height="16" viewBox="0 0 24 24" fill="none"
@@ -47,60 +70,14 @@ export function Navbar() {
           </div>
         </form>
 
-        <nav className="hidden flex-wrap items-center gap-1 text-sm md:flex">
-          <Link href="/" className="nav-link">
-            Keşfet
-          </Link>
-          <Link href="/analytics" className="nav-link">
-            Analiz
-          </Link>
-          <Link href="/deger-kaybi" className="nav-link">
-            Değer Kaybı
-          </Link>
-          <Link href="/predict" className="nav-link">
-            Fiyat Tahmini
-          </Link>
-          <Link href="/compare" className="nav-link">
-            Karşılaştır
-          </Link>
-          <Link href="/map" className="nav-link">
-            Harita
-          </Link>
-          
-          {user && (
-            <>
-              <Link href="/favorites" className="nav-link">
-                Favoriler
-              </Link>
-              <Link href="/radar" className="nav-link" title="Kriterine uyan ilan düşünce haber ver">
-                Radar
-              </Link>
-              <Link href="/offers" className="nav-link">
-                Tekliflerim
-              </Link>
-              <Link href="/listings" className="nav-link">
-                İlanlarım
-              </Link>
-              <Link href="/sell" className="nav-link text-amber-300/90">
-                İlan Ver
-              </Link>
-            </>
-          )}
-
-          <ThemeToggle className="mx-1" />
-          <span className="mx-1 h-5 w-px bg-white/10" aria-hidden />
-
+        <div className="hidden shrink-0 items-center gap-2 text-sm md:flex">
+          <ThemeToggle />
           {user ? (
             <>
-              {user.role === "admin" && (
-                <Link href="/admin" className="nav-link text-amber-300/90">
-                  Yönetim
-                </Link>
-              )}
               <NotificationBell />
               <Link href="/profile" className="user-pill transition hover:brightness-110" title="Profilim">
                 <Avatar name={user.name} avatar={user.avatar} size={22} />
-                {user.name}
+                <span className="max-lg:sr-only">{user.name}</span>
               </Link>
               <LogoutButton />
             </>
@@ -116,8 +93,22 @@ export function Navbar() {
           ) : (
             <div className="h-8 w-24 rounded-full bg-white/5 animate-pulse" />
           )}
-        </nav>
+        </div>
       </div>
+
+      <nav aria-label="Bölümler" className="nav-scroll container hidden gap-1 overflow-x-auto pb-2 text-sm [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden">
+        {[...LINKS, ...(user ? MEMBER_LINKS : []), ...(user?.role === "admin" ? [{ href: "/admin", label: "Yönetim" }] : [])].map((link) => (
+          <Link
+            key={link.href}
+            href={link.href}
+            title={link.title}
+            aria-current={(link.href === "/" ? pathname === "/" : pathname?.startsWith(link.href)) ? "page" : undefined}
+            className="nav-link shrink-0 whitespace-nowrap"
+          >
+            {link.label}
+          </Link>
+        ))}
+      </nav>
     </header>
   );
 }

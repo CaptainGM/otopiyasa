@@ -35,7 +35,7 @@ export function UnavailableFavoriteCard({ item }: { item: UnavailableFavorite })
         {item.imageUrl ? (
           <FallbackImage src={item.imageUrl} alt={item.title} className="h-full w-full object-cover grayscale" />
         ) : null}
-        <span className="absolute left-3 top-3 rounded-lg bg-slate-950/85 px-2.5 py-1 text-xs font-bold text-rose-300">
+        <span className="absolute left-3 top-3 rounded-lg bg-black/75 px-2.5 py-1 text-xs font-bold text-white">
           {label}
         </span>
       </div>

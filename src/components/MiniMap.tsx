@@ -53,7 +53,7 @@ export function MiniMap({ lat, lng, zoom = 12, note, fill = false }: Props) {
           aria-label="Haritayı büyüt"
           className="absolute inset-0 z-[500] flex items-start justify-end bg-transparent p-2 transition hover:bg-black/10"
         >
-          <span className="rounded-lg bg-slate-900/85 px-2.5 py-1 text-xs font-bold text-amber-300 shadow">⤢ Büyüt</span>
+          <span className="rounded-lg bg-black/75 px-2.5 py-1 text-xs font-semibold text-white shadow">Büyüt</span>
         </button>
       </div>
       {note && <p className="mt-1 text-[11px] text-slate-500">{note}</p>}
@@ -75,12 +75,12 @@ export function MiniMap({ lat, lng, zoom = 12, note, fill = false }: Props) {
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Haritayı kapat"
-              className="absolute right-3 top-3 z-[1100] rounded-full bg-slate-900/90 px-3 py-1.5 text-sm font-bold text-white shadow hover:bg-slate-800"
+              className="absolute right-3 top-3 z-[1100] rounded-full bg-black/80 px-3 py-1.5 text-sm font-bold text-white shadow hover:bg-black"
             >
               ✕ Kapat
             </button>
             {note && (
-              <p className="absolute bottom-3 left-3 z-[1100] rounded-md bg-slate-900/85 px-2 py-1 text-[11px] text-slate-300">{note}</p>
+              <p className="absolute bottom-3 left-3 z-[1100] rounded-md bg-black/75 px-2 py-1 text-[11px] text-white">{note}</p>
             )}
           </div>
         </div>

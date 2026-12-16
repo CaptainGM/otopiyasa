@@ -29,23 +29,23 @@ export function ModelCurveChart({ curves }: { curves: ModelCurves }) {
       <div className="h-96">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={curves.points} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>
-            <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+            <CartesianGrid stroke="var(--border)" vertical={false} />
             <XAxis
               dataKey="year"
-              tick={{ fill: "#898781", fontSize: 12 }}
-              axisLine={{ stroke: "#383835" }}
+              tick={{ fill: "var(--muted)", fontSize: 12 }}
+              axisLine={{ stroke: "var(--border-strong)" }}
               tickLine={false}
               label={{
                 value: "Model yılı",
                 position: "insideBottom",
                 offset: -2,
-                fill: "#64748b",
+                fill: "var(--muted)",
                 fontSize: 11,
               }}
             />
             <YAxis
               tickFormatter={(value) => `${Math.round(value / 1000)}B`}
-              tick={{ fill: "#898781", fontSize: 12 }}
+              tick={{ fill: "var(--muted)", fontSize: 12 }}
               axisLine={false}
               tickLine={false}
               width={48}
@@ -53,7 +53,7 @@ export function ModelCurveChart({ curves }: { curves: ModelCurves }) {
                 value: "Ortalama fiyat (₺)",
                 angle: -90,
                 position: "insideLeft",
-                fill: "#64748b",
+                fill: "var(--muted)",
                 fontSize: 11,
               }}
             />
@@ -61,12 +61,12 @@ export function ModelCurveChart({ curves }: { curves: ModelCurves }) {
               formatter={(value: number) => formatPrice(value)}
               labelFormatter={(year) => `${year} model`}
               contentStyle={{
-                background: "#10151f",
-                border: "1px solid rgba(255,255,255,0.12)",
+                background: "var(--menu-bg)",
+                border: "1px solid var(--border-strong)",
                 borderRadius: 10,
-                color: "#e6ebf5",
+                color: "var(--text)",
               }}
-              labelStyle={{ color: "#93a1b8" }}
+              labelStyle={{ color: "var(--muted)" }}
             />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             {curves.segments.map((segment, index) => (

@@ -281,7 +281,7 @@ export function ChatWidget() {
             <div className="flex items-center gap-2">
               <button
                 onClick={clearChat}
-                className="text-xs text-slate-400 hover:text-white"
+                className="text-xs text-slate-400 hover:text-[var(--text)]"
                 aria-label="Sohbeti temizle"
                 title="Sohbeti temizle (yeni sohbet)"
               >
@@ -289,7 +289,7 @@ export function ChatWidget() {
               </button>
               <button
                 onClick={() => setMaximized((v) => !v)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-[var(--text)]"
                 aria-label={maximized ? "Küçült" : "Büyüt"}
                 title={maximized ? "Küçült" : "Büyüt"}
               >
@@ -297,7 +297,7 @@ export function ChatWidget() {
               </button>
               <button
                 onClick={() => setOpen(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-[var(--text)]"
                 aria-label="Kapat"
               >
                 <Icon name="close" size={16} />

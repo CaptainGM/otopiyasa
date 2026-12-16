@@ -26,11 +26,11 @@ const BAR_COLOR = "#3987e5";
 const LOW_SAMPLE_LIMIT = 5;
 const LOW_SAMPLE_COLOR = "#33507a";
 
-const darkTooltip = {
-  background: "#10151f",
-  border: "1px solid rgba(255,255,255,0.12)",
+const tooltipBox = {
+  background: "var(--menu-bg)",
+  border: "1px solid var(--border-strong)",
   borderRadius: 10,
-  color: "#e6ebf5",
+  color: "var(--text)",
 };
 
 interface BrandTooltipProps {
@@ -44,10 +44,10 @@ function BrandTooltip({ active, payload }: BrandTooltipProps) {
 
   return (
     <div
-      className="rounded-xl border border-white/10 bg-[#10151f] p-3 text-sm shadow-xl"
+      className="rounded-xl border border-white/10 bg-[var(--menu-bg)] p-3 text-sm shadow-xl"
       style={{ minWidth: 210 }}
     >
-      <p className="font-bold text-white">{summary.brand}</p>
+      <p className="font-bold text-[var(--text)]">{summary.brand}</p>
       <p className="mt-0.5 text-amber-300">
         Ortalama {formatPrice(summary.avgPrice)}
         <span className="text-slate-500"> • {summary.count} ilan</span>
@@ -118,11 +118,11 @@ export function PriceCharts({ brandSummaries, byYear }: PriceChartsProps) {
                 data={brandSummaries}
                 margin={{ top: 4, right: 4, bottom: 4, left: 4 }}
               >
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <CartesianGrid stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="brand"
-                  tick={{ fill: "#93a1b8", fontSize: 11 }}
-                  axisLine={{ stroke: "#383835" }}
+                  tick={{ fill: "var(--muted)", fontSize: 11 }}
+                  axisLine={{ stroke: "var(--border-strong)" }}
                   tickLine={false}
                   interval={0}
                   angle={-35}
@@ -131,7 +131,7 @@ export function PriceCharts({ brandSummaries, byYear }: PriceChartsProps) {
                 />
                 <YAxis
                   tickFormatter={formatAxisPrice}
-                  tick={{ fill: "#898781", fontSize: 11 }}
+                  tick={{ fill: "var(--muted)", fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
                   width={56}
@@ -165,16 +165,16 @@ export function PriceCharts({ brandSummaries, byYear }: PriceChartsProps) {
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={byYear} margin={{ top: 4, right: 8, bottom: 4, left: 4 }}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <CartesianGrid stroke="var(--border)" vertical={false} />
               <XAxis
                 dataKey="year"
-                tick={{ fill: "#898781", fontSize: 12 }}
-                axisLine={{ stroke: "#383835" }}
+                tick={{ fill: "var(--muted)", fontSize: 12 }}
+                axisLine={{ stroke: "var(--border-strong)" }}
                 tickLine={false}
               />
               <YAxis
                 tickFormatter={formatAxisPrice}
-                tick={{ fill: "#898781", fontSize: 11 }}
+                tick={{ fill: "var(--muted)", fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
                 width={56}
@@ -185,8 +185,8 @@ export function PriceCharts({ brandSummaries, byYear }: PriceChartsProps) {
                   "Ortalama",
                 ]}
                 labelFormatter={(year) => `${year} model`}
-                contentStyle={darkTooltip}
-                labelStyle={{ color: "#93a1b8" }}
+                contentStyle={tooltipBox}
+                labelStyle={{ color: "var(--muted)" }}
               />
               <Line
                 type="monotone"

@@ -37,8 +37,8 @@ export function AvatarEditor({ name, avatar }: { name: string; avatar: AvatarDes
         >
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-slate-950 p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-white">Profil resmini düzenle</h2>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Kapat" className="rounded-lg px-2 py-1 text-slate-400 hover:bg-white/10 hover:text-white">
+              <h2 className="text-lg font-bold text-[var(--text)]">Profil resmini düzenle</h2>
+              <button type="button" onClick={() => setOpen(false)} aria-label="Kapat" className="rounded-lg px-2 py-1 text-slate-400 hover:bg-white/10 hover:text-[var(--text)]">
                 ✕
               </button>
             </div>

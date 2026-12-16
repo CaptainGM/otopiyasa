@@ -39,9 +39,9 @@ function CustomTooltip({
   const diffFromFirst = firstPrice !== undefined ? currentVal - firstPrice : 0;
 
   return (
-    <div className="rounded-xl border border-white/15 bg-[#0f1117]/95 px-4 py-3 shadow-2xl backdrop-blur-md">
+    <div className="rounded-xl border border-white/15 bg-[var(--menu-bg)] px-4 py-3 shadow-2xl backdrop-blur-md">
       <p className="text-[11px] font-semibold text-slate-400">{label}</p>
-      <p className="text-base font-black text-white mt-0.5">{formatPrice(currentVal)}</p>
+      <p className="text-base font-black text-[var(--text)] mt-0.5">{formatPrice(currentVal)}</p>
       {diffFromFirst !== 0 && (
         <p
           className={`text-[11px] font-semibold mt-1 flex items-center gap-1 ${
@@ -95,7 +95,7 @@ export function CarPriceHistoryChart({ data }: CarPriceHistoryChartProps) {
           İlan Fiyat Takibi Aktif
         </div>
         <div>
-          <p className="text-3xl font-black tracking-tight text-white">{formatPrice(last)}</p>
+          <p className="text-3xl font-black tracking-tight text-[var(--text)]">{formatPrice(last)}</p>
           <p className="text-xs text-slate-500 mt-1">{data[0].date} tarihinde yayına girdi.</p>
         </div>
         <p className="text-xs text-slate-400 leading-relaxed border-t border-white/5 pt-3">
@@ -117,7 +117,7 @@ export function CarPriceHistoryChart({ data }: CarPriceHistoryChartProps) {
 
         <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Güncel Fiyat</p>
-          <p className="text-base font-bold text-white mt-0.5">{formatPrice(last)}</p>
+          <p className="text-base font-bold text-[var(--text)] mt-0.5">{formatPrice(last)}</p>
           <p className="text-[10px] text-slate-500">{data[data.length - 1].date}</p>
         </div>
 
@@ -160,17 +160,17 @@ export function CarPriceHistoryChart({ data }: CarPriceHistoryChartProps) {
                 <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.0} />
               </linearGradient>
             </defs>
-            <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+            <CartesianGrid stroke="var(--border)" vertical={false} />
             <XAxis
               dataKey="date"
-              tick={{ fill: "#94a3b8", fontSize: 11 }}
+              tick={{ fill: "var(--muted)", fontSize: 11 }}
               axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
               tickLine={false}
             />
             <YAxis
               domain={yDomain}
               tickFormatter={formatAxisPrice}
-              tick={{ fill: "#94a3b8", fontSize: 11 }}
+              tick={{ fill: "var(--muted)", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               width={65}
@@ -182,7 +182,7 @@ export function CarPriceHistoryChart({ data }: CarPriceHistoryChartProps) {
               stroke={strokeColor}
               strokeWidth={2.8}
               fill={`url(#${gradientId})`}
-              dot={{ fill: strokeColor, stroke: "#0f1117", strokeWidth: 2, r: 4.5 }}
+              dot={{ fill: strokeColor, stroke: "var(--card)", strokeWidth: 2, r: 4.5 }}
               activeDot={{ r: 7, stroke: "#ffffff", strokeWidth: 2 }}
             />
           </AreaChart>

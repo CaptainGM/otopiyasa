@@ -63,8 +63,8 @@ export function PriceHistogram({ prices, currentPrice, segmentLabel, brand }: Pr
           <BarChart data={data} margin={{ top: 22, right: 4, bottom: 4, left: 4 }}>
             <XAxis
               dataKey="label"
-              tick={{ fill: "#93a1b8", fontSize: 10 }}
-              axisLine={{ stroke: "#383835" }}
+              tick={{ fill: "var(--muted)", fontSize: 10 }}
+              axisLine={{ stroke: "var(--border-strong)" }}
               tickLine={false}
               interval={0}
               angle={-24}
@@ -73,7 +73,7 @@ export function PriceHistogram({ prices, currentPrice, segmentLabel, brand }: Pr
             />
             <YAxis
               allowDecimals={false}
-              tick={{ fill: "#93a1b8", fontSize: 11 }}
+              tick={{ fill: "var(--muted)", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               width={34}
@@ -81,7 +81,7 @@ export function PriceHistogram({ prices, currentPrice, segmentLabel, brand }: Pr
                 value: "İlan sayısı",
                 angle: -90,
                 position: "insideLeft",
-                fill: "#64748b",
+                fill: "var(--muted)",
                 fontSize: 11,
               }}
             />
@@ -89,12 +89,12 @@ export function PriceHistogram({ prices, currentPrice, segmentLabel, brand }: Pr
               cursor={{ fill: "rgba(255,255,255,0.04)" }}
               formatter={(value: number) => [`${value} ilan`, "Bu aralıkta"]}
               contentStyle={{
-                background: "#10151f",
-                border: "1px solid rgba(255,255,255,0.12)",
+                background: "var(--menu-bg)",
+                border: "1px solid var(--border-strong)",
                 borderRadius: 10,
-                color: "#e6ebf5",
+                color: "var(--text)",
               }}
-              labelStyle={{ color: "#93a1b8" }}
+              labelStyle={{ color: "var(--muted)" }}
             />
             <Bar
               dataKey="count"

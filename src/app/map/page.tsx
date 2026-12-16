@@ -23,7 +23,7 @@ export default async function MapPage() {
             
             <span>İnteraktif Bölgesel Vitrin</span>
           </div>
-          <h1 className="text-3xl font-black text-white">İlan Haritası</h1>
+          <h1 className="text-3xl font-black text-[var(--text)]">İlan Haritası</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-400">
             Türkiye genelindeki satılık araçları harita üzerinde keşfedin. İl kümelerine tıklayarak ilçelere yakınlaşabilir, dilediğiniz bölgedeki araçları sağdaki vitrin çekmecesinde filtreleyip listeleyebilirsiniz.
           </p>
@@ -31,7 +31,7 @@ export default async function MapPage() {
         <div className="flex overflow-hidden rounded-xl border border-white/10 bg-white/5 p-1 text-xs font-bold shadow-lg">
           <Link
             href="/"
-            className="rounded-lg px-4 py-1.5 text-slate-400 transition hover:text-white"
+            className="rounded-lg px-4 py-1.5 text-slate-400 transition hover:text-[var(--text)]"
           >
             Liste Görünümü
           </Link>

@@ -7,6 +7,7 @@
  * Bileşenler burada; sayfalar renk yazmak yerine bu değişkenleri ve sınıfları kullanır.
  */
 :root {
+  color-scheme: dark;
   --font-sans: var(--font-inter), "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-display: var(--font-archivo), var(--font-inter), "Segoe UI", sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -225,6 +226,204 @@
   font-weight: 600;
   line-height: 1.35;
   color: var(--tone);
+}
+
+/* --- Yönetim paneli --- */
+.btn.btn-sm {
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.8rem;
+  border-radius: 9px;
+}
+
+.btn.btn-sm:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Duruma göre renkli, çerçeveli düğme (onayla / reddet / durdur); renk data-tone'dan */
+.btn.btn-tone {
+  border-color: color-mix(in srgb, var(--tone) 34%, transparent);
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+  color: var(--tone);
+}
+
+.btn.btn-tone:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+}
+
+/* Tek seçimli sekme dizisi (button); .segmented'ın eylem rengi almış hâli. Sığmazsa alt satıra geçer. */
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-soft);
+}
+
+.seg > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 9px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seg > button:hover:not([aria-pressed="true"]) {
+  color: var(--text);
+}
+
+.seg > button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--card));
+  color: var(--text);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.seg > button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  color: var(--text);
+}
+
+.admin-table th {
+  padding: 0.6rem 0.85rem;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.admin-table th small {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.68rem;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.admin-table td {
+  padding: 0.65rem 0.85rem;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.admin-table .n {
+  text-align: right;
+}
+
+.admin-table td.n {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-table tbody tr {
+  transition: background 0.12s ease;
+}
+
+.admin-table tbody tr:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+.admin-table tr[data-click] {
+  cursor: pointer;
+}
+
+.admin-table .total td {
+  border-top-color: var(--border-strong);
+  font-weight: 700;
+}
+
+/* Çok sütunlu tablo: dar aralık, sayılar tek satırda kalır. */
+.admin-table.tight {
+  font-size: 0.78rem;
+}
+
+.admin-table.tight :is(th, td) {
+  padding-left: 0.55rem;
+  padding-right: 0.55rem;
+}
+
+/* İlk ve son hücre kartın iç boşluğuyla hizalı. */
+.admin-table :is(th, td):first-child {
+  padding-left: 1.25rem;
+}
+
+.admin-table :is(th, td):last-child {
+  padding-right: 1.25rem;
+}
+
+/* Telefonda tablo satırı karta döner: her hücre "başlık — değer" olarak alt alta; yana kaydırma gerekmez. */
+@media (max-width: 639px) {
+  .admin-table.stack thead {
+    display: none;
+  }
+
+  .admin-table.stack,
+  .admin-table.stack tbody,
+  .admin-table.stack tr {
+    display: block;
+  }
+
+  .admin-table.stack tr {
+    padding: 0.8rem 1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .admin-table.stack td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.18rem 0 !important;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .admin-table.stack td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-family: var(--font-sans);
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  /* Değeri olmayan (tire) hücre telefonda yer kaplamaz. */
+  .admin-table.stack td[data-label]:has(> .nil) {
+    display: none;
+  }
+
+  .admin-table.stack td:not([data-label]) {
+    display: block;
+    text-align: left;
+    margin-bottom: 0.3rem;
+  }
+
+  .admin-table.stack td:not([data-label]):last-child:not(:first-child) {
+    margin-top: 0.6rem;
+  }
+
+  .admin-table.stack td:not([data-label])::before {
+    content: none;
+  }
 }
 
 /* --- Butonlar: birincil (tek ana eylem), ikincil (çerçeveli), sade (yalnızca metin) --- */
@@ -1044,6 +1243,26 @@
   color: var(--text);
 }
 
+.nav-link[aria-current="page"] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
+}
+
+@media (max-width: 1279px) {
+  .nav-link {
+    padding-inline: 0.55rem;
+  }
+}
+
+/* Sığmayan bölüm satırı yana kayar; sağ kenar solarak devamı olduğunu belli eder. */
+@media (max-width: 1023px) {
+  .nav-scroll {
+    padding-right: 2.5rem;
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+}
+
 .user-pill {
   display: inline-flex;
   align-items: center;
@@ -1069,6 +1288,7 @@
    harita/lightbox gibi kasıtlı hep-koyu kalan yüzeyler dokunulmadı.
    ===================================================================== */
 [data-theme="light"] {
+  color-scheme: light;
   --bg: #f3f1eb;
   --bg-soft: #ebe8e0;
   --card: #ffffff;
@@ -1199,6 +1419,19 @@ select option {
 [data-theme="light"] [class~="text-red-300"] { color: #c8281f; }
 [data-theme="light"] [class~="text-red-400"],
 [data-theme="light"] [class~="hover:text-red-400"]:hover { color: #b3261e; }
+/* Aynı renklerin saydam hâlleri (text-amber-200/70 gibi) ve öteki açık tonlar: hepsi beyaz zeminde en az 4,5:1 okunur. */
+[data-theme="light"] :is([class*="text-amber-100/"], [class*="text-amber-200/"], [class*="text-amber-300/"]) { color: #8a5a09; }
+[data-theme="light"] :is([class*="text-emerald-300/"], [class*="text-emerald-400/"]) { color: #0c8a55; }
+[data-theme="light"] :is([class~="text-rose-50"], [class~="text-rose-100"], [class~="text-rose-200"], [class~="text-rose-300"], [class~="text-rose-400"], [class*="text-rose-100/"], [class*="text-rose-200/"], [class*="text-rose-300/"], [class*="text-rose-400/"]) { color: #b4233f; }
+[data-theme="light"] :is([class~="text-sky-50"], [class~="text-sky-100"], [class~="text-sky-200"], [class~="text-sky-300"], [class~="text-sky-400"], [class*="text-sky-100/"], [class*="text-sky-200/"], [class*="text-sky-300/"], [class*="text-sky-400/"]) { color: #0b6a9c; }
+[data-theme="light"] :is([class~="text-blue-50"], [class~="text-blue-100"], [class~="text-blue-200"], [class~="text-blue-300"], [class~="text-blue-400"], [class*="text-blue-100/"], [class*="text-blue-200/"], [class*="text-blue-300/"], [class*="text-blue-400/"]) { color: #2553b8; }
+[data-theme="light"] :is([class~="text-cyan-50"], [class~="text-cyan-100"], [class~="text-cyan-200"], [class~="text-cyan-300"], [class~="text-cyan-400"], [class*="text-cyan-100/"], [class*="text-cyan-200/"], [class*="text-cyan-300/"], [class*="text-cyan-400/"]) { color: #0c6f82; }
+[data-theme="light"] :is([class~="text-teal-50"], [class~="text-teal-100"], [class~="text-teal-200"], [class~="text-teal-300"], [class~="text-teal-400"], [class*="text-teal-100/"], [class*="text-teal-200/"], [class*="text-teal-300/"], [class*="text-teal-400/"]) { color: #0d7268; }
+[data-theme="light"] :is([class~="text-indigo-50"], [class~="text-indigo-100"], [class~="text-indigo-200"], [class~="text-indigo-300"], [class~="text-indigo-400"], [class*="text-indigo-100/"], [class*="text-indigo-200/"], [class*="text-indigo-300/"], [class*="text-indigo-400/"]) { color: #4540b8; }
+[data-theme="light"] :is([class~="text-violet-50"], [class~="text-violet-100"], [class~="text-violet-200"], [class~="text-violet-300"], [class~="text-violet-400"], [class*="text-violet-100/"], [class*="text-violet-200/"], [class*="text-violet-300/"], [class*="text-violet-400/"]) { color: #6a3cc0; }
+[data-theme="light"] :is([class~="text-purple-50"], [class~="text-purple-100"], [class~="text-purple-200"], [class~="text-purple-300"], [class~="text-purple-400"], [class*="text-purple-100/"], [class*="text-purple-200/"], [class*="text-purple-300/"], [class*="text-purple-400/"]) { color: #7d35b5; }
+[data-theme="light"] :is([class~="text-orange-50"], [class~="text-orange-100"], [class~="text-orange-200"], [class~="text-orange-300"], [class~="text-orange-400"], [class*="text-orange-100/"], [class*="text-orange-200/"], [class*="text-orange-300/"], [class*="text-orange-400/"]) { color: #a8480c; }
+[data-theme="light"] :is([class~="text-yellow-50"], [class~="text-yellow-100"], [class~="text-yellow-200"], [class~="text-yellow-300"], [class~="text-yellow-400"], [class*="text-yellow-100/"], [class*="text-yellow-200/"], [class*="text-yellow-300/"], [class*="text-yellow-400/"]) { color: #80600a; }
 
 /* "Beyaz üstüne %opaklık" ile çizilen hairline border / hover yüzeyleri:
    dolgusuz koyu zeminde görünür, beyaz zeminde neredeyse tamamen kaybolur. */
@@ -1221,6 +1454,18 @@ select option {
 [data-theme="light"] [class~="divide-white/5"] > :not([hidden]) ~ :not([hidden]) {
   border-color: rgba(20, 15, 5, 0.06);
 }
+
+/* Koyu kutular (slate-800/900/950): yazıları yukarıda koyulaştığı için zeminleri de açılır; yoksa koyu üstüne koyu kalıyordu. */
+[data-theme="light"] [class~="bg-slate-900"] { background-color: var(--card); }
+[data-theme="light"] [class~="bg-slate-950"] { background-color: var(--surface-2); }
+[data-theme="light"] :is([class^="bg-slate-950/"], [class*=" bg-slate-950/"], [class^="bg-slate-900/"], [class*=" bg-slate-900/"]) {
+  background-color: color-mix(in srgb, var(--text) 4%, transparent);
+}
+[data-theme="light"] :is([class~="bg-slate-800"], [class*=" bg-slate-800/"], [class*=" bg-slate-700/"], [class~="hover:bg-slate-800"]:hover, [class*="hover:bg-slate-900/"]:hover, [class*="hover:bg-slate-700/"]:hover) {
+  background-color: color-mix(in srgb, var(--text) 8%, transparent);
+}
+[data-theme="light"] :is([class*="border-slate-800"], [class*="border-slate-700"], [class*="border-slate-600"]) { border-color: var(--border-strong); }
+[data-theme="light"] [class*="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) { border-color: var(--border); }
 
 /* ==========================================================================
    Yazdırma (Print & PDF) Stilleri — Resmi Ekspertiz & Değerleme Raporu

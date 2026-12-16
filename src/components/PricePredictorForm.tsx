@@ -633,7 +633,7 @@ export function PricePredictorForm() {
             );
           })()}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-slate-900 to-slate-900 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
             <div>
               <h4 className="text-sm font-bold text-amber-200">
                 Piyasa Değerleme Raporu

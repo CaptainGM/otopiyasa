@@ -38,7 +38,7 @@ export function ListingQualityBadge({ quality }: { quality: ListingCompleteness 
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-label={`${quality.score} puan, nedenini görmek için dokun`}
-        className={`num flex h-14 w-14 items-center justify-center rounded-full border-2 bg-black/60 text-xl font-bold ${tone}`}
+        className={`num flex h-14 w-14 items-center justify-center rounded-full border-2 bg-[var(--card)] text-xl font-bold ${tone}`}
       >
         {quality.score}
       </button>

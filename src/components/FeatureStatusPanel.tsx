@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icon } from "@/components/Icon";
+import { Notice, Panel, Pill, Skeleton } from "@/components/admin/ui";
 import { useVisibleInterval } from "@/components/useVisibleInterval";
-import { useWideScreen } from "@/components/useWideScreen";
 import { formatRelativeTr } from "@/lib/utils";
 
 interface Probe {
@@ -26,40 +27,11 @@ interface StatusData {
 
 const GROUP_ORDER = ["Veri toplama", "Bildirimler", "Site özellikleri", "Hesap", "Denetim"];
 
-function Mark({ ok, checking = false }: { ok: boolean; checking?: boolean }) {
-  if (checking) {
-    return (
-      <span
-        className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-black bg-amber-500/20 text-amber-300 animate-pulse"
-        aria-label="denetleniyor"
-        title="Kontrol devam ediyor…"
-      >
-        ⋯
-      </span>
-    );
-  }
-  return (
-    <span
-      className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
-        ok ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"
-      }`}
-      aria-label={ok ? "çalışıyor" : "çalışmıyor"}
-    >
-      {ok ? "✓" : "✕"}
-    </span>
-  );
-}
-
-/** Yönetim paneli sağ sütunu: site özelliklerinin canlı durumu (yeşil tik / kırmızı çarpı). Web'e özel. */
-export function FeatureStatusPanel({ fixedOpen = false }: { fixedOpen?: boolean } = {}) {
+/** Yönetim paneli: site özelliklerinin canlı durumu. Sorunlu olanlar en üstte açık durur, çalışanlar gruplar hâlinde altta. */
+export function FeatureStatusPanel() {
   const [data, setData] = useState<StatusData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  // Geniş ekranda sağ kenar boşluğunda hep açık; dar ekranda başlığa tıklayınca açılır (sayfayı aşağı itmesin).
-  // fixedOpen: sekmenin içinde her zaman açık (Genel sekmesi).
-  const screenWide = useWideScreen();
-  const wide = fixedOpen || screenWide;
-  const [expanded, setExpanded] = useState(false);
 
   async function load(force = false) {
     setLoading(true);
@@ -81,68 +53,53 @@ export function FeatureStatusPanel({ fixedOpen = false }: { fixedOpen?: boolean 
   // Her yenileme birkaç sorgu çalıştırır; Vercel işlemci kotası için sekme görünürken ve seyrek yenilenir.
   useVisibleInterval(() => load(), 120_000);
 
-  const failing = data?.summary.failing ?? 0;
-  const open = wide || expanded;
+  const failing = data?.results.filter((r) => !r.ok) ?? [];
 
   return (
-    <section className="rounded-2xl border border-white/10 bg-slate-950/70 p-4 shadow-xl sm:p-5">
-      <div className="flex items-start justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => !wide && setExpanded((v) => !v)}
-          className={`text-left ${wide ? "cursor-default" : ""}`}
-          aria-expanded={open}
-        >
-          <h2 className="text-lg font-black tracking-tight text-white">
-            Site özellikleri
-            {!wide && <span className="ml-2 text-xs font-semibold text-slate-500">{expanded ? "▲" : "▼"}</span>}
-          </h2>
-          <p className="text-[11px] text-slate-500">{data ? `Son kontrol: ${formatRelativeTr(data.checkedAt) || "az önce"}` : "Kontrol ediliyor…"}</p>
+    <Panel
+      icon="pulse"
+      title="Site özellikleri"
+      note={data ? `Son kontrol ${formatRelativeTr(data.checkedAt) || "az önce"}` : "Kontrol ediliyor…"}
+      actions={
+        <button type="button" onClick={() => load(true)} disabled={loading} className="btn btn-secondary btn-sm">
+          <Icon name="refresh" size={15} className={loading ? "animate-spin" : ""} />
+          {loading ? "Bakılıyor" : "Denetle"}
         </button>
-        <button
-          type="button"
-          onClick={() => load(true)}
-          disabled={loading}
-          className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold text-slate-300 transition hover:bg-white/10 disabled:opacity-50"
-        >
-          {loading ? "Kontrol ediliyor…" : "Şimdi kontrol et"}
-        </button>
-      </div>
-
+      }
+    >
+      {error && !data && <Notice tone="bad">Durum alınamadı: {error}</Notice>}
+      {!data && !error && <Skeleton rows={5} height={28} />}
       {data && (
-        <p
-          className={`mt-3 rounded-lg px-3 py-2 text-xs font-bold ${
-            data.summary.allOk ? "bg-emerald-500/10 text-emerald-300" : "bg-rose-500/10 text-rose-300"
-          }`}
-        >
-          {data.summary.allOk ? "Tüm özellikler çalışıyor" : `${failing} özellikte sorun var`}
-        </p>
-      )}
-      {error && !data && <p className="mt-3 text-sm text-rose-300">Durum alınamadı: {error}</p>}
-
-      <div className={`mt-3 space-y-4 ${open ? "" : "hidden"}`}>
-        {data &&
-          GROUP_ORDER.map((group) => {
+        <div className="space-y-4">
+          {failing.length === 0 ? (
+            <Pill tone="ok" dot>
+              {data.summary.total} özelliğin hepsi çalışıyor
+            </Pill>
+          ) : (
+            <Notice tone="bad">
+              <b className="font-semibold">{failing.length} özellikte sorun var.</b> {failing.map((r) => r.label).join(", ")}.
+            </Notice>
+          )}
+          {GROUP_ORDER.map((group) => {
             const rows = data.results.filter((r) => r.group === group);
             if (rows.length === 0) return null;
             return (
               <div key={group}>
-                <h3 className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">{group}</h3>
-                <ul className="space-y-2">
+                <h3 className="mb-1.5 text-xs font-medium text-[var(--faint)]">{group}</h3>
+                <ul className="space-y-2.5">
                   {rows.map((r) => {
-                    const isRetrying = loading && !r.ok;
+                    const retrying = loading && !r.ok;
                     return (
-                      <li key={r.key} className="flex gap-2.5">
-                        <Mark ok={r.ok} checking={isRetrying} />
+                      <li key={r.key} data-tone={retrying ? "warn" : r.ok ? "ok" : "bad"} className="flex gap-2.5">
+                        <span className="mt-0.5 text-[var(--tone)]">
+                          <Icon name={r.ok ? "check" : retrying ? "refresh" : "close"} size={16} strokeWidth={2.2} title={r.ok ? "çalışıyor" : "çalışmıyor"} />
+                        </span>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold leading-tight text-white">
-                            {r.label}
-                            {r.ai && <span className="ml-1.5 rounded bg-violet-500/15 px-1 py-0.5 align-middle text-[9px] font-bold text-violet-300">YZ</span>}
+                          <p className="text-[13px] font-semibold leading-snug text-[var(--text)]">{r.label}</p>
+                          <p className={`text-xs leading-snug ${r.ok ? "text-[var(--muted)]" : "text-[var(--tone)]"}`}>
+                            {retrying ? "Yeniden deneniyor…" : r.detail}
+                            {r.ai && ` · yapay zekâ, ${formatRelativeTr(r.checkedAt) || "az önce"} denendi`}
                           </p>
-                          <p className={`text-[11px] leading-snug ${isRetrying ? "text-amber-300/90 font-medium" : r.ok ? "text-slate-500" : "text-rose-300/90"}`}>
-                            {isRetrying ? "Kontrol devam ediyor (yeniden deneniyor)…" : r.detail}
-                          </p>
-                          {r.ai && <p className="text-[10px] text-slate-600">yapay zekâ kotası için 30 dk&apos;da bir denenir · {formatRelativeTr(r.checkedAt)}</p>}
                         </div>
                       </li>
                     );
@@ -151,7 +108,8 @@ export function FeatureStatusPanel({ fixedOpen = false }: { fixedOpen?: boolean 
               </div>
             );
           })}
-      </div>
-    </section>
+        </div>
+      )}
+    </Panel>
   );
 }

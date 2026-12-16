@@ -388,27 +388,27 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
 
       {/* Arşivdeki / Satılan İlan Uyarısı & Orijinal Link Doğrulama */}
       {isInactive && (
-        <div className="rounded-2xl border border-rose-500/30 bg-gradient-to-r from-rose-950/40 via-slate-900/80 to-rose-950/40 p-4 sm:p-5 shadow-xl backdrop-blur-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div
+          data-tone="bad"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[color-mix(in_srgb,var(--tone)_32%,transparent)] bg-[color-mix(in_srgb,var(--tone)_7%,var(--card))] p-4 sm:flex-row sm:items-center sm:p-5"
+        >
           <div className="flex items-start gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--tone)_16%,transparent)] text-[var(--tone)]">
               <Icon name="clock" size={20} />
-            </div>
+            </span>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-white">
-                  Piyasa Arşivi: Bu İlan Satılmış veya Yayından Kaldırılmıştır
-                </h2>
-                <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[11px] font-bold text-rose-300 border border-rose-500/30">
-                  Arşiv Kaydı
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-[var(--text)] sm:text-lg">Bu ilan satılmış ya da yayından kaldırılmış</h2>
+                <span className="tone-pill whitespace-nowrap">Arşiv kaydı</span>
               </div>
-              <p className="mt-1 text-xs text-slate-300 leading-relaxed max-w-2xl">
-                Bu araç orijinal sitede (<strong className="text-rose-200 capitalize">{carDoc.sourceSite}</strong>) yayından kalkmıştır. Fiyat geçmişi, ekspertiz hasar durumu ve teknik özellikleri piyasa analitiği referansı amacıyla görüntülenmektedir.
+              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-[var(--muted)]">
+                Araç kaynak sitede (<strong className="capitalize text-[var(--text)]">{carDoc.sourceSite}</strong>) artık yok. Fiyat geçmişi,
+                hasar durumu ve teknik özellikleri piyasa verisi olarak burada kalır.
               </p>
               {carDoc.removedAt && (
-                <p className="mt-1 text-[11px] text-rose-200/80">
+                <p className="mt-1 text-xs text-[var(--muted)]">
                   Arşive taşındı: {new Date(carDoc.removedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
-                  {publicRemovedReason(carDoc.removedReason) ? ` — ${publicRemovedReason(carDoc.removedReason)}` : ""}
+                  {publicRemovedReason(carDoc.removedReason) ? `, ${publicRemovedReason(carDoc.removedReason)}` : ""}
                 </p>
               )}
             </div>
@@ -418,7 +418,7 @@ export async function CarDetailBody({ carDoc }: { carDoc: any }) {
               href={carDoc.listingUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="shrink-0 inline-flex items-center gap-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/30 px-4 py-2.5 text-xs font-bold transition shadow-sm"
+              className="btn btn-secondary w-full shrink-0 sm:w-auto"
               title="İlanın orijinal sitede gerçekten kapandığını doğrulamak için aç"
             >
               <Icon name="external" size={14} />

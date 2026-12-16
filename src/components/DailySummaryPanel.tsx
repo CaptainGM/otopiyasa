@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityChart } from "@/components/admin/ActivityChart";
+import { Delta as DeltaText, fmt, Nil, Notice, openRow, Panel, Seg, Skeleton, SOURCE_NAMES } from "@/components/admin/ui";
 import { useVisibleInterval } from "@/components/useVisibleInterval";
 
 interface Delta {
@@ -35,17 +37,6 @@ interface RangeData {
   days: SummaryDay[];
   hasData: boolean;
 }
-
-const SOURCE_LABELS: Record<string, string> = {
-  arabam: "Arabam",
-  otokoc: "Otokoç",
-  dod: "DOD",
-  otoplus: "Otoplus",
-  otomerkezi: "Otomerkezi",
-  carvak: "Carvak",
-  vavacars: "VavaCars",
-  ikinciyeni: "İkinciyeni",
-};
 
 const TR_DAY = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric" });
 const TR_WEEKDAY = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", weekday: "long" });
@@ -86,20 +77,9 @@ function fromInputDate(value: string): string {
   return match ? `${match[3]}.${match[2]}.${match[1]}` : "";
 }
 
-const fmt = (n: number) => n.toLocaleString("tr-TR");
 const isEmpty = (d: Delta) => d.added === 0 && d.removed === 0 && d.updated === 0;
-
-/** + yeşil, − kırmızı, ~ sarı; sıfır olanlar gösterilmez, hepsi sıfırsa tire. */
-function DeltaCell({ delta, bold = false }: { delta: Delta; bold?: boolean }) {
-  if (isEmpty(delta)) return <span className="text-slate-600">—</span>;
-  return (
-    <span className={`inline-flex items-center justify-end gap-2 whitespace-nowrap tabular-nums ${bold ? "font-black" : "font-semibold"}`}>
-      {delta.added > 0 && <span className="text-emerald-400">+{fmt(delta.added)}</span>}
-      {delta.removed > 0 && <span className="text-rose-400">−{fmt(delta.removed)}</span>}
-      {delta.updated > 0 && <span className="text-yellow-300">~{fmt(delta.updated)}</span>}
-    </span>
-  );
-}
+const sum = (items: Delta[]): Delta =>
+  items.reduce((acc, d) => ({ added: acc.added + d.added, removed: acc.removed + d.removed, updated: acc.updated + d.updated }), { added: 0, removed: 0, updated: 0 });
 
 /** Bekçinin çalışma süresi: 3 sa 20 dk */
 function formatActiveTime(seconds: number): string {
@@ -111,14 +91,15 @@ function formatActiveTime(seconds: number): string {
 }
 
 const COLUMNS: Array<{ key: "watcher" | "daemon" | "manual" | "total"; title: string; hint: string }> = [
-  { key: "watcher", title: "Bekçi", hint: "evdeki bilgisayar, yalnız Arabam" },
-  { key: "daemon", title: "Otonom", hint: "7/24 sunucu motoru" },
-  { key: "manual", title: "Manuel", hint: "scrape.bat ve panelden elle" },
-  { key: "total", title: "Toplam", hint: "veritabanındaki gerçek değişim" },
+  { key: "watcher", title: "Bekçi", hint: "ev bilgisayarı" },
+  { key: "daemon", title: "Otonom", hint: "sunucu motoru" },
+  { key: "manual", title: "Elle", hint: "betik ve panel" },
+  { key: "total", title: "Toplam", hint: "gerçek değişim" },
 ];
 
 type Filter = { kind: "day"; date: string } | { kind: "range" };
 
+/** Günlük özet: 14 günlük grafik, seçilen günün sayıları ve kaynak bazında kimin ne yaptığı. */
 export function DailySummaryPanel() {
   const today = useMemo(turkeyToday, []);
   const yesterday = useMemo(() => turkeyDaysAgo(1), []);
@@ -127,19 +108,22 @@ export function DailySummaryPanel() {
   const [range, setRange] = useState<RangeData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const loadRange = useCallback(async () => {
     try {
-      const query = filter.kind === "range" ? "?range=14" : `?date=${encodeURIComponent(filter.date)}`;
-      const res = await fetch(`/api/admin/daily-summary${query}&_t=${Date.now()}`, { cache: "no-store" });
+      const res = await fetch(`/api/admin/daily-summary?range=14&_t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = await res.json();
-      if (filter.kind === "range") {
-        setRange(payload as RangeData);
-        setDay(null);
-      } else {
-        setDay(payload as DailySummaryData);
-        setRange(null);
-      }
+      setRange((await res.json()) as RangeData);
+    } catch {
+      // Grafik gelmezse günün tablosu yine açılır.
+    }
+  }, []);
+
+  const loadDay = useCallback(async () => {
+    if (filter.kind === "range") return;
+    try {
+      const res = await fetch(`/api/admin/daily-summary?date=${encodeURIComponent(filter.date)}&_t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setDay((await res.json()) as DailySummaryData);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Günlük özet alınamadı");
@@ -147,62 +131,43 @@ export function DailySummaryPanel() {
   }, [filter]);
 
   useEffect(() => {
-    load();
-  }, [load]);
-  useVisibleInterval(load, 25000);
+    void loadRange();
+  }, [loadRange]);
+  useEffect(() => {
+    void loadDay();
+  }, [loadDay]);
+  useVisibleInterval(loadDay, 25_000);
+  // 14 günlük dizi günün tablosundan çok daha ağır: seyrek yenilenir.
+  useVisibleInterval(loadRange, 180_000);
 
   const activeDate = filter.kind === "day" ? filter.date : null;
-  const unattributed = day?.unattributedManual;
-
-  // Gün gün tablonun toplamı: aralıktaki tüm günlerin toplamı (tek satırda özet).
-  const rangeTotals = useMemo(() => {
-    if (!range) return null;
-    return range.days.reduce(
-      (acc, d) => ({
-        checked: acc.checked + d.watcherChecked,
-        archived: acc.archived + d.watcherArchived,
-        seconds: acc.seconds + d.watcherActiveSeconds,
-        total: {
-          added: acc.total.added + d.totals.total.added,
-          removed: acc.total.removed + d.totals.total.removed,
-          updated: acc.total.updated + d.totals.total.updated,
-        },
-      }),
-      { checked: 0, archived: 0, seconds: 0, total: { added: 0, removed: 0, updated: 0 } }
-    );
-  }, [range]);
-
-  const chipClass = (active: boolean) =>
-    `cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold transition ${
-      active
-        ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
-        : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
-    }`;
+  const shown = day && day.date === activeDate ? day : null;
+  const rangeDay = range?.days.find((d) => d.date === activeDate);
+  const totals = filter.kind === "range" ? (range ? sum(range.days.map((d) => d.totals.total)) : null) : (shown?.totals.total ?? null);
+  const checked = filter.kind === "range" ? range?.days.reduce((n, d) => n + d.watcherChecked, 0) : rangeDay?.watcherChecked;
+  const seconds = filter.kind === "range" ? range?.days.reduce((n, d) => n + d.watcherActiveSeconds, 0) : rangeDay?.watcherActiveSeconds;
+  const unattributed = shown?.unattributedManual;
 
   return (
-    <section className="rounded-2xl border border-white/10 bg-slate-950/70 p-4 shadow-xl sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-black tracking-tight text-white">
-          Günlük özet {day ? `(${day.date})` : range ? "(son 14 gün)" : ""}
-        </h2>
-        <p className="text-[11px] text-slate-500">
-          {filter.kind === "range" ? "Gün gün ne değişti, kim yaptı" : "O gün her kaynakta ne değişti, kim yaptı"}
-        </p>
-      </div>
-
-      {/* Gün filtresi: bugün / dün / seçilen gün / tümü (son 14 gün, gün gün) */}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setFilter({ kind: "day", date: today })} className={chipClass(activeDate === today)}>
-          Bugün
-        </button>
-        <button type="button" onClick={() => setFilter({ kind: "day", date: yesterday })} className={chipClass(activeDate === yesterday)}>
-          Dün
-        </button>
-
-        <label className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1">
-          <span className="text-xs font-bold text-slate-400">Gün seç</span>
+    <Panel
+      icon="pulse"
+      title="Günlük özet"
+      note={filter.kind === "range" ? "Son 14 gün, gün gün. Bir güne dokununca o günün ayrıntısı açılır." : `${dayLabel(filter.date)}: hangi kaynakta ne değişti, kim yaptı.`}
+      actions={
+        <>
+          <Seg
+            label="Gün"
+            value={filter.kind === "range" ? "range" : filter.date === today ? "today" : filter.date === yesterday ? "yesterday" : null}
+            onChange={(value) => setFilter(value === "range" ? { kind: "range" } : { kind: "day", date: value === "today" ? today : yesterday })}
+            options={[
+              { value: "today", label: "Bugün" },
+              { value: "yesterday", label: "Dün" },
+              { value: "range", label: "14 gün" },
+            ]}
+          />
           <input
             type="date"
+            aria-label="Gün seç"
             value={activeDate ? toInputDate(activeDate) : ""}
             max={toInputDate(today)}
             onChange={(event) => {
@@ -210,172 +175,177 @@ export function DailySummaryPanel() {
               // Boş seçim (kullanıcı temizledi) görünümü değiştirmez.
               if (picked) setFilter({ kind: "day", date: picked });
             }}
-            className="cursor-pointer rounded border border-white/10 bg-slate-900 px-2 py-0.5 text-xs text-slate-200 outline-none focus:border-emerald-400/50"
+            className="input !w-auto !rounded-[10px] !px-3 !py-1.5 !text-[13px]"
           />
-        </label>
+        </>
+      }
+      flush
+    >
+      <div className="px-4 sm:px-5">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-[var(--border)] py-4 sm:grid-cols-4">
+          <Figure label="Yeni eklenen" tone="ok" value={totals && `+${fmt(totals.added)}`} />
+          <Figure label="Arşive giden" tone="bad" value={totals && `−${fmt(totals.removed)}`} />
+          <Figure label="Güncellenen" tone="warn" value={totals && fmt(totals.updated)} />
+          <Figure label="Bekçi kontrolü" tone="info" value={checked === undefined ? null : fmt(checked)} note={seconds ? `${formatActiveTime(seconds)} çalıştı` : undefined} />
+        </dl>
 
-        <button type="button" onClick={() => setFilter({ kind: "range" })} className={chipClass(filter.kind === "range")}>
-          Tümü (son 14 gün)
-        </button>
-
-        {activeDate && activeDate !== today && activeDate !== yesterday && (
-          <span className="text-xs font-semibold text-slate-400">Seçili gün: {activeDate}</span>
+        {range?.hasData && (
+          <ActivityChart
+            days={[...range.days].reverse().map((d) => ({ date: d.date, added: d.totals.total.added, removed: d.totals.total.removed, updated: d.totals.total.updated, checked: d.watcherChecked }))}
+            selected={activeDate}
+            today={today}
+            onSelect={(date) => setFilter({ kind: "day", date })}
+          />
         )}
       </div>
 
-      {/* Açıklama: tablodaki işaretler */}
-      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
-        <span className="inline-flex items-center gap-1.5 text-slate-300">
-          <b className="text-base leading-none text-emerald-400">+</b> yeni eklenen ilan
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-slate-300">
-          <b className="text-base leading-none text-rose-400">−</b> arşive alınan / kaynaktan kalkan ilan
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-slate-300">
-          <b className="text-base leading-none text-yellow-300">~</b> güncellenen ilan (fiyat / bilgi değişti)
-        </span>
-      </div>
+      {error && !shown && filter.kind === "day" && (
+        <div className="px-4 pb-4 sm:px-5">
+          <Notice tone="bad">Günlük özet alınamadı: {error}</Notice>
+        </div>
+      )}
+      {!error && ((filter.kind === "day" && !shown) || (filter.kind === "range" && !range)) && (
+        <div className="px-4 pb-5 sm:px-5">
+          <Skeleton rows={4} height={34} />
+        </div>
+      )}
 
-      {error && !day && !range && <p className="mt-4 text-sm text-rose-300">Günlük özet alınamadı: {error}</p>}
-      {!day && !range && !error && <p className="mt-4 text-sm text-slate-500">Yükleniyor…</p>}
-
-      {/* GÜN GÜN: son 14 günün her biri ayrı satır */}
-      {range && (
-        <div className="mt-3 overflow-x-auto rounded-xl border border-white/5 bg-slate-900/80">
-          <table className="w-full min-w-[720px] text-sm">
+      {filter.kind === "range" && range && (
+        <div className="overflow-x-auto border-t border-[var(--border)]">
+          <table className="admin-table tight stack">
             <thead>
-              <tr className="text-right text-[11px] uppercase tracking-wider text-slate-400">
-                <th className="px-3.5 py-2.5 text-left font-bold">Gün</th>
-                <th className="px-3.5 py-2.5 font-bold">
-                  <div>Bekçi</div>
-                  <div className="mt-0.5 text-[10px] font-normal normal-case tracking-normal text-slate-500">kontrol / süre</div>
+              <tr>
+                <th>Gün</th>
+                <th className="n">
+                  Bekçi <small>kontrol ve süre</small>
                 </th>
-                <th className="px-3.5 py-2.5 font-bold">Otonom</th>
-                <th className="px-3.5 py-2.5 font-bold">Manuel</th>
-                <th className="px-3.5 py-2.5 bg-white/[0.03] font-bold">
-                  <div>Toplam</div>
-                  <div className="mt-0.5 text-[10px] font-normal normal-case tracking-normal text-slate-500">gerçek değişim</div>
+                <th className="n">
+                  Otonom <small>sunucu motoru</small>
+                </th>
+                <th className="n">
+                  Elle <small>betik ve panel</small>
+                </th>
+                <th className="n">
+                  Toplam <small>gerçek değişim</small>
                 </th>
               </tr>
             </thead>
             <tbody>
               {range.days.map((d) => (
-                <tr
-                  key={d.date}
-                  onClick={() => setFilter({ kind: "day", date: d.date })}
-                  className="cursor-pointer border-t border-white/5 text-right transition hover:bg-white/[0.04]"
-                  title="O günün ayrıntısını aç"
-                >
-                  <td className="px-3.5 py-2 text-left font-semibold text-white">
+                <tr key={d.date} {...openRow(() => setFilter({ kind: "day", date: d.date }))} title="O günün ayrıntısını aç">
+                  <td className="font-semibold">
                     {dayLabel(d.date)}
-                    {d.date === today && <span className="ml-2 text-[10px] font-bold text-emerald-300">bugün</span>}
+                    {d.date === today && <span className="ml-2 text-xs font-semibold text-[var(--accent)]">bugün</span>}
                   </td>
-                  <td className="px-3.5 py-2 text-slate-300 tabular-nums">
+                  <td className="n" data-label="Bekçi kontrolü">
                     {d.watcherChecked === 0 ? (
-                      <span className="text-slate-600">—</span>
+                      <Nil />
                     ) : (
-                      <>
-                        <b className="text-white">{fmt(d.watcherChecked)}</b>
-                        <span className="ml-1.5 text-[11px] text-slate-500">{formatActiveTime(d.watcherActiveSeconds)}</span>
-                      </>
+                      <span>
+                        {fmt(d.watcherChecked)} <span className="text-[var(--muted)]">· {formatActiveTime(d.watcherActiveSeconds)}</span>
+                      </span>
                     )}
                   </td>
-                  <td className="px-3.5 py-2">
-                    <DeltaCell delta={d.totals.daemon} />
+                  <td className="n" data-label="Otonom">
+                    <DeltaText {...d.totals.daemon} />
                   </td>
-                  <td className="px-3.5 py-2">
-                    <DeltaCell delta={d.totals.manual} />
+                  <td className="n" data-label="Elle">
+                    <DeltaText {...d.totals.manual} />
                   </td>
-                  <td className="px-3.5 py-2 bg-white/[0.03]">
-                    <DeltaCell delta={d.totals.total} bold />
+                  <td className="n font-semibold" data-label="Toplam">
+                    <DeltaText {...d.totals.total} />
                   </td>
                 </tr>
               ))}
-              {rangeTotals && (
-                <tr className="border-t border-white/10 bg-white/[0.03] text-right">
-                  <td className="px-3.5 py-2.5 text-left font-black text-white">Tümü ({range.days.length} gün)</td>
-                  <td className="px-3.5 py-2.5 tabular-nums text-slate-200">
-                    <b>{fmt(rangeTotals.checked)}</b>
-                    <span className="ml-1.5 text-[11px] text-slate-500">{formatActiveTime(rangeTotals.seconds)}</span>
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <DeltaCell delta={range.days.reduce((acc, d) => ({ ...acc, added: acc.added + d.totals.daemon.added, removed: acc.removed + d.totals.daemon.removed, updated: acc.updated + d.totals.daemon.updated }), { added: 0, removed: 0, updated: 0 })} bold />
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <DeltaCell delta={range.days.reduce((acc, d) => ({ ...acc, added: acc.added + d.totals.manual.added, removed: acc.removed + d.totals.manual.removed, updated: acc.updated + d.totals.manual.updated }), { added: 0, removed: 0, updated: 0 })} bold />
-                  </td>
-                  <td className="px-3.5 py-2.5 bg-white/[0.03]">
-                    <DeltaCell delta={rangeTotals.total} bold />
-                  </td>
-                </tr>
-              )}
+              <tr className="total">
+                <td>Tümü ({range.days.length} gün)</td>
+                <td className="n" data-label="Bekçi kontrolü">
+                  {fmt(checked ?? 0)}
+                </td>
+                <td className="n" data-label="Otonom">
+                  <DeltaText {...sum(range.days.map((d) => d.totals.daemon))} />
+                </td>
+                <td className="n" data-label="Elle">
+                  <DeltaText {...sum(range.days.map((d) => d.totals.manual))} />
+                </td>
+                <td className="n" data-label="Toplam">
+                  <DeltaText {...(totals ?? { added: 0, removed: 0, updated: 0 })} />
+                </td>
+              </tr>
             </tbody>
           </table>
-          <p className="border-t border-white/5 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500">
-            Gün gün tablo: bir satıra tıklayınca o günün kaynak bazlı ayrıntısı açılır. + ve − veritabanında o gün gerçekten oluşan ve
-            arşive alınan kayıtlardır. ~ güncellenen için gerçek sayaç yoktur, sütunların toplamıdır.
-            {!range.hasData && " Seçilen aralıkta kayıt bulunamadı."}
-          </p>
         </div>
       )}
 
-      {/* TEK GÜN: kaynak bazlı ayrıntı */}
-      {day && (
-        <div className="mt-3 overflow-x-auto rounded-xl border border-white/5 bg-slate-900/80">
-          <table className="w-full min-w-[640px] text-sm">
+      {shown && (
+        <div className="overflow-x-auto border-t border-[var(--border)]">
+          <table className="admin-table tight stack">
             <thead>
-              <tr className="text-right text-[11px] uppercase tracking-wider text-slate-400">
-                <th className="px-3.5 py-2.5 text-left font-bold">Kaynak</th>
-                <th className="px-3.5 py-2.5 font-bold">
-                  <div>Aktif</div>
-                  <div className="mt-0.5 text-[10px] font-normal normal-case tracking-normal text-slate-500">
-                    {activeDate === today ? "şu an" : "gün sonu"}
-                  </div>
+              <tr>
+                <th>Kaynak</th>
+                <th className="n">
+                  Aktif <small>{activeDate === today ? "şu an" : "gün sonu"}</small>
                 </th>
                 {COLUMNS.map((col) => (
-                  <th key={col.key} className="px-3.5 py-2.5 font-bold">
-                    <div>{col.title}</div>
-                    <div className="mt-0.5 text-[10px] font-normal normal-case tracking-normal text-slate-500">{col.hint}</div>
+                  <th key={col.key} className="n">
+                    {col.title} <small>{col.hint}</small>
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {day.rows.map((row) => (
-                <tr key={row.source} className="border-t border-white/5 text-right">
-                  <td className="px-3.5 py-2 text-left font-semibold text-white">{SOURCE_LABELS[row.source] || row.source}</td>
-                  <td className="px-3.5 py-2 text-slate-300 tabular-nums">{fmt(row.active)}</td>
+              {shown.rows.map((row) => (
+                <tr key={row.source}>
+                  <td className="font-semibold">{SOURCE_NAMES[row.source] || row.source}</td>
+                  <td className="n" data-label="Aktif">
+                    {fmt(row.active)}
+                  </td>
                   {COLUMNS.map((col) => (
-                    <td key={col.key} className={`px-3.5 py-2 ${col.key === "total" ? "bg-white/[0.03]" : ""}`}>
-                      <DeltaCell delta={row[col.key]} />
+                    <td key={col.key} className="n" data-label={col.title}>
+                      <DeltaText {...row[col.key]} />
                     </td>
                   ))}
                 </tr>
               ))}
-              <tr className="border-t border-white/10 bg-white/[0.03] text-right">
-                <td className="px-3.5 py-2.5 text-left font-black text-white">Tümü</td>
-                <td className="px-3.5 py-2.5 font-bold text-slate-200 tabular-nums">{fmt(day.rows.reduce((n, r) => n + r.active, 0))}</td>
+              <tr className="total">
+                <td>Tümü</td>
+                <td className="n" data-label="Aktif">
+                  {fmt(shown.rows.reduce((n, r) => n + r.active, 0))}
+                </td>
                 {COLUMNS.map((col) => (
-                  <td key={col.key} className="px-3.5 py-2.5">
-                    <DeltaCell delta={day.totals[col.key]} bold />
+                  <td key={col.key} className="n" data-label={col.title}>
+                    <DeltaText {...shown.totals[col.key]} />
                   </td>
                 ))}
               </tr>
             </tbody>
           </table>
-          <p className="border-t border-white/5 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500">
-            Toplam sütunundaki + ve −, veritabanında {activeDate === today ? "bugün" : "o gün"} gerçekten oluşan ve arşive alınan kayıtlardır; ilk üç
-            sütunun toplamından fazlaysa fark, kayıt tutmayan betiklerden (turbo, keşif betiği) gelir. ~ güncellenen için gerçek sayaç yoktur,
-            sütunların toplamıdır.
-            {unattributed && !isEmpty(unattributed) && (
-              <>
-                {" "}
-                Kaynağı ayrılamayan manuel tarama kayıtları: <DeltaCell delta={unattributed} />
-              </>
-            )}
-          </p>
         </div>
       )}
-    </section>
+
+      <p className="border-t border-[var(--border)] px-4 py-3 text-xs leading-relaxed text-[var(--muted)] sm:px-5">
+        <span className="text-[var(--cheap)]">+</span> yeni, <span className="text-[var(--pricey)]">−</span> arşive giden, <span className="text-[var(--warn)]">~</span>{" "}
+        güncellenen ilan. Toplamdaki + ve −, veritabanında o gün gerçekten oluşan ve arşive alınan kayıtlardır; ~ için gerçek sayaç yoktur, sütunların toplamıdır.
+        {unattributed && !isEmpty(unattributed) && (
+          <>
+            {" "}
+            Kaynağı ayrılamayan elle tarama: <DeltaText {...unattributed} />
+          </>
+        )}
+      </p>
+    </Panel>
+  );
+}
+
+function Figure({ label, value, note, tone }: { label: string; value: string | null | false; note?: string; tone: string }) {
+  return (
+    <div data-tone={tone}>
+      <dt className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
+        <span aria-hidden className="h-2 w-2 rounded-full bg-[var(--tone)]" />
+        {label}
+      </dt>
+      <dd className="num mt-1 text-2xl font-semibold leading-tight text-[var(--text)]">{value || <span className="text-[var(--faint)]">—</span>}</dd>
+      {note && <dd className="mt-0.5 text-xs text-[var(--muted)]">{note}</dd>}
+    </div>
   );
 }

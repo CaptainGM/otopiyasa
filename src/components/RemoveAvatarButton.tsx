@@ -17,10 +17,10 @@ export function RemoveAvatarButton({ userId }: { userId: string }) {
     }
   }
 
-  if (state === "done") return <span className="text-xs text-emerald-300">Kaldırıldı</span>;
+  if (state === "done") return <span className="text-[13px] text-[var(--cheap)]">Kaldırıldı</span>;
   return (
-    <button type="button" onClick={remove} disabled={state === "busy"} className="rounded-md border border-rose-400/30 px-2 py-0.5 text-xs text-rose-300 hover:bg-rose-500/10">
-      {state === "busy" ? "..." : state === "error" ? "Hata, tekrar dene" : "Fotoğrafı kaldır"}
+    <button type="button" onClick={remove} disabled={state === "busy"} data-tone="bad" className="btn btn-tone btn-sm">
+      {state === "busy" ? "Kaldırılıyor…" : state === "error" ? "Hata, tekrar dene" : "Fotoğrafı kaldır"}
     </button>
   );
 }

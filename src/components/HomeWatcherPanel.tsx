@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { formatRelativeTr, getTurkeyDateStr, getTurkeyYesterdayStr } from "@/lib/utils";
-import { formatActiveTime, type DaySummary, type HourSlot, type WatcherStatus } from "@/lib/home-watcher-status";
+import { Icon } from "@/components/Icon";
+import { CarRow } from "@/components/admin/CarRow";
+import { Modal } from "@/components/admin/Modal";
+import { Delta, Empty, Figures, fmt, LogBox, Nil, Notice, openRow, Panel, Pill, plain, Seg, Skeleton, type Tone } from "@/components/admin/ui";
 import { useVisibleInterval } from "@/components/useVisibleInterval";
+import { formatActiveTime, type DaySummary, type HourSlot, type WatcherStatus } from "@/lib/home-watcher-status";
+import { formatPrice, formatRelativeTr, getTurkeyDateStr, getTurkeyYesterdayStr } from "@/lib/utils";
 
 interface WatcherItem {
   _id: string;
@@ -32,46 +36,27 @@ interface WatcherData {
   };
 }
 
-const STATE_STYLE: Record<WatcherStatus["state"], string> = {
-  online: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-  paused: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  offline: "border-slate-500/40 bg-slate-500/10 text-slate-300",
-};
-
-const nf = (n: number) => n.toLocaleString("tr-TR");
+const STATE_TONE: Record<WatcherStatus["state"], Tone> = { online: "ok", paused: "warn", offline: "mute" };
 
 function dayLabel(dateStr: string) {
-  if (dateStr === getTurkeyDateStr()) return `${dateStr} (bugün)`;
-  if (dateStr === getTurkeyYesterdayStr()) return `${dateStr} (dün)`;
+  if (dateStr === getTurkeyDateStr()) return "Bugün";
+  if (dateStr === getTurkeyYesterdayStr()) return "Dün";
   return dateStr;
 }
 
-function Tile({ label, value, tone = "" }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-      <p className="text-[11px] uppercase tracking-widest text-slate-500">{label}</p>
-      <p className={`mt-1 text-xl font-black ${tone}`}>{value}</p>
-    </div>
-  );
-}
-
 /**
- * Evdeki bilgisayarda arka planda çalışan Arabam bekçisinin canlı durumu, günlük özeti ve (güne tıklayınca)
- * saat saat dökümü. Bekçi her dakika sinyal verir; sinyal 3 dakikadan eskiyse "Kapalı" görünür.
+ * Evdeki bilgisayarda arka planda çalışan bekçinin canlı durumu, kuyruğu ve gün gün işi (güne dokununca saat saat).
+ * Bekçi her dakika sinyal verir; sinyal 3 dakikadan eskiyse "Kapalı" görünür.
  */
 export function HomeWatcherPanel() {
   const [data, setData] = useState<WatcherData | null>(null);
   const [error, setError] = useState("");
-  const [daysCount, setDaysCount] = useState<number>(14);
+  const [daysCount, setDaysCount] = useState("14");
   const [openDate, setOpenDate] = useState<string | null>(null);
-  const [hours, setHours] = useState<HourSlot[] | null>(null);
-  const [showLog, setShowLog] = useState(false);
-  const [detailKey, setDetailKey] = useState<string | null>(null);
-  const [detailItems, setDetailItems] = useState<WatcherItem[] | null>(null);
 
-  const load = useCallback(async (days = daysCount) => {
+  const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/home-watcher?days=${days}`, { cache: "no-store" });
+      const res = await fetch(`/api/admin/home-watcher?days=${daysCount}`, { cache: "no-store" });
       if (!res.ok) throw new Error();
       setData(await res.json());
       setError("");
@@ -85,301 +70,289 @@ export function HomeWatcherPanel() {
   }, [load]);
   useVisibleInterval(load, 30_000);
 
-  useEffect(() => {
-    if (!openDate) return;
-    let active = true;
-    setHours(null);
-    setDetailKey(null);
-    fetch(`/api/admin/home-watcher?date=${encodeURIComponent(openDate)}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => active && setHours(d.hours))
-      .catch(() => active && setHours([]));
-    return () => {
-      active = false;
-    };
-  }, [openDate]);
+  if (!data) {
+    return (
+      <Panel icon="home" title="Bekçi">
+        {error ? <Notice tone="bad">{error}</Notice> : <Skeleton rows={4} height={56} />}
+      </Panel>
+    );
+  }
 
-  // Açık günün saat tablosu da yenilenir; yoksa sayfa açıldığı andaki görüntüde kalır ("henüz gelmedi" olan saatler dolmaz).
-  const refreshHours = useCallback(() => {
-    if (!openDate) return;
-    fetch(`/api/admin/home-watcher?date=${encodeURIComponent(openDate)}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => setHours(d.hours))
-      .catch(() => {});
-  }, [openDate]);
-  useVisibleInterval(refreshHours, 30_000);
-
-  useEffect(() => {
-    if (!detailKey) return;
-    const [date, hourStr, kind] = detailKey.split("|");
-    let active = true;
-    setDetailItems(null);
-    fetch(`/api/admin/home-watcher?date=${encodeURIComponent(date)}&hour=${hourStr}&kind=${kind}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => active && setDetailItems(d.items))
-      .catch(() => active && setDetailItems([]));
-    return () => {
-      active = false;
-    };
-  }, [detailKey]);
-
-  const toggleDetail = (date: string, hour: number, kind: "archived" | "inserted") => {
-    const key = `${date}|${hour}|${kind}`;
-    setDetailKey((cur) => (cur === key ? null : key));
-  };
-
-  const w = data?.watcher;
-  // Bugün için içinde bulunulan saatten sonrası "çalışmadı" değil "henüz gelmedi".
-  const nowHourTr = Number(new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", hour12: false }).format(new Date())) % 24;
-  const maxHour = hours ? Math.max(1, ...hours.map((h) => h.checked)) : 1;
+  const { watcher: w, today, queue } = data;
+  const share = (part: number) => (queue.active ? Math.min(100, (part / queue.active) * 100) : 0);
 
   return (
-    <section className="card space-y-5 p-5" aria-label="Arabam bekçisi">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">🏠 Arabam Bekçisi (ev bilgisayarı)</h2>
-          <p className="text-sm text-slate-500">
-            Bilgisayar açıkken Arabam ilanlarını ~10 saniyede bir kendi sayfasından kontrol eder; bilgisayar kapalıyken durur.
-          </p>
-        </div>
-        {w && (
-          <span className={`rounded-full border px-3 py-1 text-sm font-semibold ${STATE_STYLE[w.state]}`}>
-            {w.state === "online" ? "● " : w.state === "paused" ? "⏸ " : "○ "}
-            {w.label}
+    <>
+      <Panel
+        icon="home"
+        title={
+          <span className="flex flex-wrap items-center gap-2.5">
+            Bekçi
+            <Pill tone={STATE_TONE[w.state]} live={w.state === "online"} dot>
+              {plain(w.label)}
+            </Pill>
           </span>
+        }
+        note={plain(w.phase || "") || "Bilgisayar açıkken Arabam ilanlarını kendi sayfasından tek tek doğrular; bilgisayar kapalıyken durur."}
+        actions={
+          <p className="text-[13px] sm:text-right leading-relaxed text-[var(--muted)]">
+            {w.lastHeartbeat ? `Son sinyal ${formatRelativeTr(w.lastHeartbeat) || "az önce"}` : "Henüz sinyal gelmedi"}
+            {w.state !== "offline" && w.gapSeconds ? `, ilan arası ~${Math.round(w.gapSeconds)} sn` : ""}
+            {w.host && <span className="block text-xs text-[var(--faint)]">{w.host}</span>}
+          </p>
+        }
+      >
+        {error && (
+          <div className="mb-4">
+            <Notice tone="warn">{error} Ekrandaki son alınan durum.</Notice>
+          </div>
         )}
-      </div>
-
-      {error && <p className="text-sm text-rose-300">{error}</p>}
-      {!data && !error && <p className="text-sm text-slate-500">Yükleniyor…</p>}
-
-      {data && w && (
-        <>
-          <div className="text-sm text-slate-400">
-            {w.phase && <p className="text-slate-200">{w.phase}</p>}
-            <p>
-              {w.host ? `${w.host} · ` : ""}
-              {w.lastHeartbeat ? `son sinyal ${formatRelativeTr(w.lastHeartbeat)}` : "henüz hiç sinyal gelmedi"}
-              {w.state !== "offline" && w.gapSeconds ? ` · ilanlar arası ~${Math.round(w.gapSeconds)} sn` : ""}
-            </p>
-            {!w.lastHeartbeat && <p className="mt-1 text-slate-500">Bekçiyi kurmak için proje klasöründe arabam-bekci-kur.bat dosyasına çift tıkla.</p>}
+        {!w.lastHeartbeat && (
+          <div className="mb-4">
+            <Notice tone="info">Bekçiyi kurmak için proje klasöründeki arabam-bekci-kur.bat dosyasına çift tıkla.</Notice>
           </div>
+        )}
+        <Figures
+          items={[
+            { label: "Bugün kontrol", tone: "info", value: fmt(today.checked), note: `${formatActiveTime(today.activeSeconds)} çalıştı` },
+            { label: "Yayında çıkan", tone: "ok", value: fmt(today.alive) },
+            { label: "Arşive giden", tone: "bad", value: `−${fmt(today.archived)}` },
+            { label: "Yeni eklenen", tone: "ok", value: `+${fmt(today.inserted ?? 0)}` },
+            { label: "Listeden doğrulanan", tone: "mute", value: fmt(today.listMatched ?? 0), note: `${fmt(today.listPages ?? 0)} liste sayfası` },
+            { label: "Vites düzeltmesi", tone: "mute", value: fmt(today.listCorrected ?? 0) },
+            { label: "Engel", tone: "warn", value: fmt(today.blocked) },
+            { label: "Belirsiz", tone: "warn", value: fmt(today.uncertain) },
+          ]}
+        />
+      </Panel>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-            <Tile label="Bugün kontrol" value={nf(data.today.checked)} />
-            <Tile label="Canlı çıkan" value={nf(data.today.alive)} tone="text-emerald-300" />
-            <Tile label="Arşive taşınan" value={nf(data.today.archived)} tone="text-rose-300" />
-            <Tile label="Yeni eklenen" value={nf(data.today.inserted ?? 0)} tone="text-sky-300" />
-            <Tile label="Listeden doğrulanan" value={nf(data.today.listMatched ?? 0)} tone="text-violet-300" />
-            <Tile label="Engel / belirsiz" value={`${nf(data.today.blocked)} / ${nf(data.today.uncertain)}`} tone="text-amber-300" />
-            <Tile label="Bugün çalışma süresi" value={formatActiveTime(data.today.activeSeconds)} />
+      <Panel
+        icon="layers"
+        title="Kuyruk"
+        note={
+          queue.estimate
+            ? `Son günlerin hızıyla (saatte ~${fmt(queue.estimate.perActiveHour)} ilan) hiç doğrulanmamışların bitmesi yaklaşık ${fmt(queue.estimate.activeHoursNeeded)} saat çalışma ister.`
+            : "Süre tahmini için bekçinin biraz çalışması gerekiyor."
+        }
+        actions={
+          <a href="/admin/unverified" className="btn btn-secondary btn-sm">
+            Kontrol edilmemişler
+            <Icon name="arrowRight" size={15} />
+          </a>
+        }
+      >
+        <div className="grid gap-x-8 gap-y-5 sm:grid-cols-3">
+          <Progress label="Kaynağında doğrulanmış" value={queue.active - queue.neverVerified} total={queue.active} percent={share(queue.active - queue.neverVerified)} />
+          <Progress label="Son 24 saatte doğrulanan" value={queue.verifiedLast24h} total={queue.active} percent={share(queue.verifiedLast24h)} />
+          {queue.gearVerified !== undefined && <Progress label="Vitesi kaynaktan doğrulanmış" value={queue.gearVerified} total={queue.active} percent={share(queue.gearVerified)} />}
+        </div>
+      </Panel>
+
+      <Panel
+        icon="calendar"
+        title="Gün gün"
+        note="Bir güne dokununca o günün saatleri açılır."
+        actions={
+          <Seg
+            label="Geçmiş"
+            value={daysCount}
+            onChange={setDaysCount}
+            options={["14", "30", "60", "90"].map((value) => ({ value, label: `${value} gün` }))}
+          />
+        }
+        flush
+      >
+        {data.days.length === 0 ? (
+          <div className="px-4 pb-5 sm:px-5">
+            <Empty icon="calendar" title="Henüz kayıt yok" />
           </div>
-
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-slate-300">
-            <p>
-              Hiç doğrulanmamış:{" "}
-              <a href="/admin/unverified" className="font-bold text-amber-300 underline decoration-dotted hover:text-amber-200">
-                {nf(data.queue.neverVerified)} (listeyi gör)
-              </a>{" "}
-              / {nf(data.queue.active)} aktif Arabam ilanı · son 24 saatte doğrulanan:{" "}
-              <strong>{nf(data.queue.verifiedLast24h)}</strong>
-            </p>
-            {data.queue.gearVerified !== undefined && (
-              <p className="mt-1 text-slate-400">
-                Vitesi kaynaktan doğrulanmış: <strong className="text-violet-300">{nf(data.queue.gearVerified)}</strong> / {nf(data.queue.active)} (
-                %{data.queue.active ? Math.round((data.queue.gearVerified / data.queue.active) * 100) : 0}) · bugün model liste sayfalarından{" "}
-                {nf(data.today.listPages ?? 0)} sayfa, {nf(data.today.listMatched ?? 0)} ilan, {nf(data.today.listCorrected ?? 0)} vites düzeltmesi
-              </p>
-            )}
-            {data.queue.estimate ? (
-              <p className="mt-1 text-slate-400">
-                Son günlerin hızıyla (saatte ~{nf(data.queue.estimate.perActiveHour)} ilan) hiç doğrulanmamışların bitmesi için yaklaşık{" "}
-                {nf(data.queue.estimate.activeHoursNeeded)} saatlik çalışma gerekiyor (günde 5 saat açık kalırsa ~{nf(Math.ceil(data.queue.estimate.activeHoursNeeded / 5))} gün).
-              </p>
-            ) : (
-              <p className="mt-1 text-slate-500">Tahmin için bekçinin biraz çalışması gerekiyor.</p>
-            )}
-          </div>
-
-          <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-300">Günlük özet (güne tıkla → saat saat)</h3>
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-500 mr-1 text-[11px]">Geçmiş:</span>
-                {[
-                  { label: "14 Gün", value: 14 },
-                  { label: "30 Gün (1 Ay)", value: 30 },
-                  { label: "60 Gün (2 Ay)", value: 60 },
-                  { label: "90 Gün (3 Ay)", value: 90 },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setDaysCount(opt.value);
-                      void load(opt.value);
-                    }}
-                    className={`rounded px-2.5 py-1 text-[11px] font-medium transition ${
-                      daysCount === opt.value
-                        ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold"
-                        : "border border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
+        ) : (
+          <div className="overflow-x-auto border-t border-[var(--border)]">
+            <table className="admin-table stack">
+              <thead>
+                <tr>
+                  <th>Gün</th>
+                  <th className="n">Çalışma</th>
+                  <th className="n">Kontrol</th>
+                  <th className="n">Yayında</th>
+                  <th className="n">Arşive giden</th>
+                  <th className="n">Yeni</th>
+                  <th className="n">
+                    Listeden <small>doğrulanan</small>
+                  </th>
+                  <th className="n">
+                    Engel <small>ve belirsiz</small>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.days.map((d) => (
+                  <tr key={d.dateStr} {...openRow(() => setOpenDate(d.dateStr))} title="O günün saatlerini aç">
+                    <td className="font-semibold">{dayLabel(d.dateStr)}</td>
+                    <td className="n" data-label="Çalışma">
+                      {formatActiveTime(d.activeSeconds)}
+                    </td>
+                    <td className="n font-semibold" data-label="Kontrol">
+                      {fmt(d.checked)}
+                    </td>
+                    <td className="n" data-label="Yayında">
+                      {fmt(d.alive)}
+                    </td>
+                    <td className="n" data-label="Arşive giden">
+                      <Delta removed={d.archived} />
+                    </td>
+                    <td className="n" data-label="Yeni">
+                      <Delta added={d.inserted ?? 0} />
+                    </td>
+                    <td className="n" data-label="Listeden doğrulanan">
+                      {d.listMatched ? fmt(d.listMatched) : <Nil />}
+                    </td>
+                    <td className="n" data-label="Engel / belirsiz">
+                      {d.blocked || d.uncertain ? `${fmt(d.blocked)} / ${fmt(d.uncertain)}` : <Nil />}
+                    </td>
+                  </tr>
                 ))}
-              </div>
-            </div>
-            {data.days.length === 0 ? (
-              <p className="text-sm text-slate-500">Henüz kayıt yok.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] border-collapse text-sm">
-                  <thead>
-                    <tr className="text-left text-xs uppercase tracking-widest text-slate-500">
-                      <th className="p-2">Gün</th>
-                      <th className="p-2 text-right">Çalışma süresi</th>
-                      <th className="p-2 text-right">Kontrol</th>
-                      <th className="p-2 text-right">Canlı</th>
-                      <th className="p-2 text-right">Arşive</th>
-                      <th className="p-2 text-right">Yeni</th>
-                      <th className="p-2 text-right" title="Model liste sayfalarında bulunup doğrulanan ilan">Listeden</th>
-                      <th className="p-2 text-right">Engel</th>
-                      <th className="p-2 text-right">Belirsiz</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.days.map((d) => (
-                      <tr
-                        key={d.dateStr}
-                        onClick={() => setOpenDate(openDate === d.dateStr ? null : d.dateStr)}
-                        className={`cursor-pointer border-t border-white/5 transition hover:bg-white/[0.04] ${openDate === d.dateStr ? "bg-white/[0.05]" : ""}`}
-                      >
-                        <td className="p-2 font-medium">{openDate === d.dateStr ? "▾ " : "▸ "}{dayLabel(d.dateStr)}</td>
-                        <td className="p-2 text-right">{formatActiveTime(d.activeSeconds)}</td>
-                        <td className="p-2 text-right font-semibold">{nf(d.checked)}</td>
-                        <td className="p-2 text-right text-emerald-300">{nf(d.alive)}</td>
-                        <td className="p-2 text-right text-rose-300">{nf(d.archived)}</td>
-                        <td className="p-2 text-right text-sky-300">{nf(d.inserted ?? 0)}</td>
-                        <td className="p-2 text-right text-violet-300">{nf(d.listMatched ?? 0)}</td>
-                        <td className="p-2 text-right text-amber-300">{nf(d.blocked)}</td>
-                        <td className="p-2 text-right text-slate-400">{nf(d.uncertain)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+              </tbody>
+            </table>
           </div>
+        )}
+      </Panel>
 
-          {openDate && (
-            <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-              <h3 className="mb-2 text-sm font-semibold text-slate-300">{dayLabel(openDate)} · saat saat</h3>
-              {!hours ? (
-                <p className="text-sm text-slate-500">Yükleniyor…</p>
-              ) : (
-                <div className="space-y-1">
-                  {hours.map((h) => {
-                    const idle = h.checked === 0 && !(h.batches && h.batches > 0);
-                    const future = openDate === getTurkeyDateStr() && h.hour > nowHourTr;
-                    const archivedKey = `${openDate}|${h.hour}|archived`;
-                    const insertedKey = `${openDate}|${h.hour}|inserted`;
-                    return (
-                      <div key={h.hour}>
-                        <div className="flex items-center gap-3 text-xs">
-                          <span className="w-24 shrink-0 text-slate-500">{h.hourRange}</span>
-                          <div className="h-3 flex-1 overflow-hidden rounded bg-white/5">
-                            <div className="h-full rounded bg-emerald-400/70" style={{ width: `${(h.checked / maxHour) * 100}%` }} />
-                          </div>
-                          {future ? (
-                            <span className="w-64 shrink-0 text-slate-700">henüz gelmedi</span>
-                          ) : idle ? (
-                            <span className="w-64 shrink-0 text-slate-600">çalışmadı (bilgisayar kapalı olabilir)</span>
-                          ) : (
-                            <span className="w-64 shrink-0 text-slate-300">
-                              <strong>{nf(h.checked)}</strong> kontrol · <span className="text-emerald-300">{nf(h.alive)} canlı</span> ·{" "}
-                              {h.archived > 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleDetail(openDate!, h.hour, "archived")}
-                                  className={`underline decoration-dotted ${detailKey === archivedKey ? "text-rose-200" : "text-rose-300"}`}
-                                >
-                                  {nf(h.archived)} arşiv
-                                </button>
-                              ) : (
-                                <span className="text-rose-300">{nf(h.archived)} arşiv</span>
-                              )}
-                              {h.inserted ? (
-                                <>
-                                  {" · "}
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleDetail(openDate!, h.hour, "inserted")}
-                                    className={`underline decoration-dotted ${detailKey === insertedKey ? "text-sky-200" : "text-sky-300"}`}
-                                  >
-                                    {nf(h.inserted)} yeni
-                                  </button>
-                                </>
-                              ) : null}
-                              {h.blocked > 0 && <span className="text-amber-300"> · {nf(h.blocked)} engel</span>}
-                              {h.pausedMinutes ? <span className="text-amber-300"> · {nf(h.pausedMinutes)} dk mola</span> : null}
-                            </span>
-                          )}
-                        </div>
-                        {(detailKey === archivedKey || detailKey === insertedKey) && (
-                          <div className="ml-[108px] mt-1 mb-2 max-h-56 overflow-y-auto rounded-lg border border-white/10 bg-black/20 p-2">
-                            {!detailItems ? (
-                              <p className="text-xs text-slate-500">Yükleniyor…</p>
-                            ) : detailItems.length === 0 ? (
-                              <p className="text-xs text-slate-500">Kayıt bulunamadı.</p>
-                            ) : (
-                              <ul className="space-y-1">
-                                {detailItems.map((it) => (
-                                  <li key={it._id} className="flex items-center justify-between gap-3 text-xs">
-                                    <span className="truncate text-slate-300">
-                                      {it.brand} {it.model} {it.year} — {it.title}
-                                    </span>
-                                    <span className="flex shrink-0 items-center gap-2">
-                                      <span className="text-slate-500">{nf(it.price)} TL</span>
-                                      {it.listingUrl && (
-                                        <a
-                                          href={it.listingUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-amber-300 hover:underline"
-                                        >
-                                          aç ↗
-                                        </a>
-                                      )}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+      <Panel icon="terminal" title="Bekçi günlüğü" note={w.recentLogs.length ? `Son ${w.recentLogs.length} satır.` : undefined}>
+        <LogBox lines={w.recentLogs} empty="Bekçi henüz günlük yazmadı." />
+      </Panel>
+
+      {openDate && <DayModal date={openDate} summary={data.days.find((d) => d.dateStr === openDate)} onClose={() => setOpenDate(null)} />}
+    </>
+  );
+}
+
+function Progress({ label, value, total, percent }: { label: string; value: number; total: number; percent: number }) {
+  return (
+    <div>
+      <p className="text-[13px] text-[var(--muted)]">{label}</p>
+      <p className="num mt-1 text-xl font-semibold text-[var(--text)]">
+        %{percent >= 99.5 && value < total ? percent.toFixed(1).replace(".", ",") : Math.round(percent)}
+      </p>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden>
+        <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${percent}%` }} />
+      </div>
+      <p className="num mt-1.5 text-xs text-[var(--muted)]">
+        {fmt(value)} / {fmt(total)}
+      </p>
+    </div>
+  );
+}
+
+const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+
+type Detail = { hour: number; kind: "archived" | "inserted" };
+
+/** Bir günün 24 saati: kontrol sayısı çubukla, arşive giden ve yeni ilanlar dokununca listelenir. Pencere açıkken yenilenir. */
+function DayModal({ date, summary, onClose }: { date: string; summary?: DaySummary; onClose: () => void }) {
+  const [hours, setHours] = useState<HourSlot[] | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [items, setItems] = useState<WatcherItem[] | null>(null);
+
+  const load = useCallback(() => {
+    fetch(`/api/admin/home-watcher?date=${encodeURIComponent(date)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => setHours(d.hours))
+      .catch(() => setHours((current) => current ?? []));
+  }, [date]);
+  useEffect(load, [load]);
+  useVisibleInterval(load, 30_000);
+
+  useEffect(() => {
+    if (!detail) return;
+    let active = true;
+    setItems(null);
+    fetch(`/api/admin/home-watcher?date=${encodeURIComponent(date)}&hour=${detail.hour}&kind=${detail.kind}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => active && setItems(d.items))
+      .catch(() => active && setItems([]));
+    return () => {
+      active = false;
+    };
+  }, [date, detail]);
+
+  const toggle = (hour: number, kind: Detail["kind"]) => setDetail((cur) => (cur?.hour === hour && cur.kind === kind ? null : { hour, kind }));
+  // Bugünün henüz gelmemiş saatleri listelenmez; geçmiş saatlerde iş yoksa bilgisayar kapalıydı.
+  const nowHour = Number(new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", hour12: false }).format(new Date())) % 24;
+  const shown = hours?.filter((h) => date !== getTurkeyDateStr() || h.hour <= nowHour);
+  const max = Math.max(1, ...(hours ?? []).map((h) => h.checked));
+  const isIdle = (h: HourSlot) => h.checked === 0 && !h.batches;
+  // Art arda çalışılmayan saatler tek satırda toplanır; gece 8 boş satır göstermenin anlamı yok.
+  const rows = shown?.reduce<{ slot: HourSlot; until: number }[]>((list, slot) => {
+    const prev = list.at(-1);
+    if (prev && isIdle(prev.slot) && isIdle(slot)) prev.until = slot.hour;
+    else list.push({ slot, until: slot.hour });
+    return list;
+  }, []);
+
+  return (
+    <Modal title={`${dayLabel(date)}, saat saat`} note={summary && `${fmt(summary.checked)} kontrol, ${formatActiveTime(summary.activeSeconds)} çalışma`} onClose={onClose}>
+      {!shown && <Skeleton rows={8} height={30} />}
+      {shown?.length === 0 && <Empty icon="clock" title="Saatlik kayıt alınamadı" />}
+      <ol className="space-y-1">
+        {rows?.map(({ slot: h, until }) => {
+          if (isIdle(h))
+            return (
+              <li key={h.hour} className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-3 py-1.5 text-[13px] text-[var(--muted)]">
+                <span className="num">{hourLabel(h.hour)}</span>
+                <span>{until > h.hour ? `${hourLabel((until + 1) % 24)} saatine kadar çalışmadı, bilgisayar kapalı olabilir` : "Çalışmadı, bilgisayar kapalı olabilir"}</span>
+              </li>
+            );
+          const open = detail?.hour === h.hour ? detail : null;
+          return (
+            <li key={h.hour}>
+              <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 py-1.5 sm:grid-cols-[3rem_minmax(0,1fr)_23rem]">
+                <span className="num text-[13px] text-[var(--muted)]">{hourLabel(h.hour)}</span>
+                <span className="h-2.5 overflow-hidden rounded-[4px] bg-[var(--surface-2)]" aria-hidden>
+                  <span className="block h-full rounded-r-[4px] bg-[var(--accent)]" style={{ width: `${(h.checked / max) * 100}%` }} />
+                </span>
+                <span className="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] sm:col-start-3">
+                      <span className="num text-[var(--text)]">{fmt(h.checked)} kontrol</span>
+                      {h.archived > 0 && <DetailButton tone="bad" open={open?.kind === "archived"} onClick={() => toggle(h.hour, "archived")} label={`−${fmt(h.archived)} arşive`} />}
+                      {!!h.inserted && <DetailButton tone="ok" open={open?.kind === "inserted"} onClick={() => toggle(h.hour, "inserted")} label={`+${fmt(h.inserted)} yeni`} />}
+                      {h.blocked > 0 && <span className="num text-[var(--warn)]">{fmt(h.blocked)} engel</span>}
+                      {!!h.pausedMinutes && <span className="num text-[var(--warn)]">{fmt(h.pausedMinutes)} dk mola</span>}
+                </span>
+              </div>
+              {open && (
+                <div className="card mb-3 mt-1 max-h-80 overflow-y-auto p-3">
+                  {!items ? (
+                    <Skeleton rows={3} />
+                  ) : items.length === 0 ? (
+                    <p className="text-[13px] text-[var(--muted)]">Bu saatin ilanları bulunamadı.</p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--border)]">
+                      {items.map((it) => (
+                        <CarRow
+                          key={it._id}
+                          href={`/cars/${it._id}`}
+                          title={it.title}
+                          listingUrl={it.listingUrl}
+                          meta={[`${it.brand} ${it.model} ${it.year}`, formatPrice(it.price), it.removedReason && plain(it.removedReason)].filter(Boolean).join(" · ")}
+                        />
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
-            </div>
-          )}
+            </li>
+          );
+        })}
+      </ol>
+    </Modal>
+  );
+}
 
-          {w.recentLogs.length > 0 && (
-            <div>
-              <button type="button" onClick={() => setShowLog((v) => !v)} className="text-sm font-semibold text-amber-300">
-                {showLog ? "▾ Son günlük satırlarını gizle" : "▸ Son günlük satırlarını göster"}
-              </button>
-              {showLog && (
-                <pre className="mt-2 max-h-64 overflow-auto rounded-xl bg-black/40 p-3 text-xs leading-relaxed text-slate-300">
-                  {w.recentLogs.join("\n")}
-                </pre>
-              )}
-            </div>
-          )}
-        </>
-      )}
-    </section>
+function DetailButton({ tone, open, onClick, label }: { tone: Tone; open: boolean; onClick: () => void; label: string }) {
+  return (
+    <button type="button" data-tone={tone} aria-expanded={open} onClick={onClick} className="num inline-flex items-center gap-0.5 rounded-md text-[var(--tone)] underline decoration-dotted underline-offset-4">
+      {label}
+      <Icon name="chevronDown" size={14} className={open ? "rotate-180" : ""} />
+    </button>
   );
 }

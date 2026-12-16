@@ -1,18 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:otopiyasa/screens/analytics_screen.dart';
+import 'package:otopiyasa/screens/assistant_screen.dart';
 import 'package:otopiyasa/screens/compare_screen.dart';
 import 'package:otopiyasa/screens/deger_kaybi_screen.dart';
 import 'package:otopiyasa/screens/favorites_screen.dart';
 import 'package:otopiyasa/screens/home_screen.dart';
+import 'package:otopiyasa/screens/map_screen.dart';
 import 'package:otopiyasa/screens/more_screen.dart';
+import 'package:otopiyasa/screens/nearby_screen.dart';
 import 'package:otopiyasa/screens/predict_screen.dart';
+import 'package:otopiyasa/screens/radar_screen.dart';
+import 'package:otopiyasa/screens/sell_screen.dart';
+import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/shell_tabs.dart';
 import 'package:otopiyasa/widgets/app_bottom_nav.dart';
+import 'package:otopiyasa/widgets/tools_sheet.dart';
 
-/// Uygulamanın iskeleti: alt gezinme çubuğu (Keşfet, Favoriler, Değer Kaybı, Karşılaştır, Tahmin, Analiz, Hesap). Harita Hesap
-/// menüsündedir. Sekmeler ilk açıldıklarında kurulur (analiz gibi ağır sekmeler, kullanıcı hiç açmadan veri indirmesin) ve sonra
-/// durumlarını korur.
+/// Uygulamanın iskeleti. Alt çubukta Keşfet, Karşılaştır, Favoriler ve Hesap; ortadaki "Araçlar" düğmesinden tahmin, değer kaybı,
+/// analiz, harita, yakınımdaki ilanlar, radar, asistan ve ilan verme açılır. Sekmeler ilk açıldıklarında kurulur (analiz gibi ağır
+/// sekmeler, kullanıcı hiç açmadan veri indirmesin) ve sonra durumlarını korur.
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -46,29 +53,54 @@ class _MainShellState extends State<MainShell> {
     _select(index);
   }
 
-  static const _tabs = <AppNavItem>[
+  /// Alt çubuktaki dört sekmenin yığındaki yerleri.
+  static const _barTabs = [ShellTabs.discover, _compare, _favorites, _account];
+  static const _favorites = 1, _depreciation = 2, _compare = 3, _predict = 4, _analytics = 5, _account = 6;
+  static const _tabCount = 7;
+
+  static const _barItems = <AppNavItem>[
     (icon: Icons.explore_outlined, selected: Icons.explore, label: 'Keşfet'),
-    (icon: Icons.favorite_border, selected: Icons.favorite, label: 'Favoriler'),
-    (icon: Icons.trending_down_outlined, selected: Icons.trending_down, label: 'Değer Kaybı'),
-    (icon: Icons.compare_arrows_outlined, selected: Icons.compare_arrows, label: 'Karşılaştır'),
-    (icon: Icons.calculate_outlined, selected: Icons.calculate, label: 'Tahmin'),
-    (icon: Icons.insights_outlined, selected: Icons.insights, label: 'Analiz'),
-    (icon: Icons.person_outline, selected: Icons.person, label: 'Hesap'),
+    (icon: Icons.compare_arrows_rounded, selected: Icons.compare_arrows_rounded, label: 'Karşılaştır'),
+    (icon: Icons.favorite_border_rounded, selected: Icons.favorite_rounded, label: 'Favoriler'),
+    (icon: Icons.person_outline_rounded, selected: Icons.person_rounded, label: 'Hesap'),
   ];
+
+  /// Sekme olarak açılan araçlar: açıkken ortadaki düğme bunların adını gösterir.
+  static const _toolTabs = <int, AppNavItem>{
+    _predict: (icon: Icons.calculate_outlined, selected: Icons.calculate, label: 'Tahmin'),
+    _depreciation: (icon: Icons.trending_down, selected: Icons.trending_down, label: 'Değer kaybı'),
+    _analytics: (icon: Icons.insights_outlined, selected: Icons.insights, label: 'Analiz'),
+  };
+
+  void _openTools() {
+    void push(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    // Radar ve ilan verme hesap ister; girişsiz kullanıcı önce giriş ekranını görür.
+    void pushMember(Widget screen) => ApiService().isLoggedIn ? push(screen) : Navigator.of(context).pushNamed('/login');
+    showToolsSheet(context, [
+      (icon: Icons.calculate_outlined, title: 'Fiyat tahmini', note: 'Aracının değerini hesapla', onTap: () => _select(_predict)),
+      (icon: Icons.trending_down, title: 'Değer kaybı', note: 'Yaş, kilometre ve hasarın etkisi', onTap: () => _select(_depreciation)),
+      (icon: Icons.insights_outlined, title: 'Piyasa analizi', note: 'Marka, yıl ve yakıta göre fiyatlar', onTap: () => _select(_analytics)),
+      (icon: Icons.map_outlined, title: 'Harita', note: 'İl il, ilçe ilçe ilanlar', onTap: () => push(const MapScreen())),
+      (icon: Icons.near_me_outlined, title: 'Yakınımdakiler', note: 'Konumuna en yakın ilanlar', onTap: () => push(const NearbyScreen())),
+      (icon: Icons.radar, title: 'Radar', note: 'Aradığın araç gelince haber ver', onTap: () => pushMember(const RadarScreen())),
+      (icon: Icons.auto_awesome_outlined, title: 'Asistan', note: 'Araç ve fiyat hakkında soru sor', onTap: () => push(const AssistantScreen())),
+      (icon: Icons.add_circle_outline, title: 'İlan ver', note: 'Aracını ücretsiz yayınla', onTap: () => pushMember(const SellScreen())),
+    ]);
+  }
 
   Widget _build(int i) {
     switch (i) {
-      case 0:
+      case ShellTabs.discover:
         return const HomeScreen();
-      case 1:
+      case _favorites:
         return const FavoritesScreen();
-      case 2:
+      case _depreciation:
         return const DegerKaybiScreen();
-      case 3:
+      case _compare:
         return const CompareScreen();
-      case 4:
+      case _predict:
         return const PredictScreen();
-      case 5:
+      case _analytics:
         return const AnalyticsScreen();
       default:
         return const MoreScreen();
@@ -81,7 +113,7 @@ class _MainShellState extends State<MainShell> {
     setState(() {
       _index = i;
       _opened.add(i);
-      if (i == 3) _compareVersion++;
+      if (i == _compare) _compareVersion++;
     });
   }
 
@@ -97,11 +129,17 @@ class _MainShellState extends State<MainShell> {
         body: IndexedStack(
           index: _index,
           children: [
-            for (var i = 0; i < _tabs.length; i++)
-              _opened.contains(i) ? KeyedSubtree(key: ValueKey(i == 3 ? 'cmp$_compareVersion' : 'tab$i'), child: _build(i)) : const SizedBox.shrink(),
+            for (var i = 0; i < _tabCount; i++)
+              _opened.contains(i) ? KeyedSubtree(key: ValueKey(i == _compare ? 'cmp$_compareVersion' : 'tab$i'), child: _build(i)) : const SizedBox.shrink(),
           ],
         ),
-        bottomNavigationBar: AppBottomNav(items: _tabs, selectedIndex: _index, onSelected: _select),
+        bottomNavigationBar: AppBottomNav(
+          items: _barItems,
+          selected: _barTabs.contains(_index) ? _barTabs.indexOf(_index) : null,
+          activeTool: _toolTabs[_index],
+          onSelected: (slot) => _select(_barTabs[slot]),
+          onTools: _openTools,
+        ),
       ),
     );
   }

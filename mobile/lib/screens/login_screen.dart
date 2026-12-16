@@ -7,6 +7,7 @@ import 'package:otopiyasa/services/notification_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/widgets/app_logo.dart';
 import 'package:otopiyasa/widgets/google_logo.dart';
+import 'package:otopiyasa/widgets/slide_toggle.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -185,14 +186,11 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           const AppLogo(),
           const SizedBox(height: 24),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Giriş yap')),
-              ButtonSegment(value: true, label: Text('Kayıt ol')),
-            ],
-            selected: {_registerMode},
-            onSelectionChanged: (s) => setState(() {
-              _registerMode = s.first;
+          SlideToggle<bool>(
+            options: const [(value: false, label: 'Giriş yap'), (value: true, label: 'Kayıt ol')],
+            value: _registerMode,
+            onChanged: (register) => setState(() {
+              _registerMode = register;
               _error = null;
             }),
           ),

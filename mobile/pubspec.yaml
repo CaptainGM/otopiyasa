@@ -110,6 +110,8 @@ flutter:
   assets:
     - assets/fonts/OFL-Archivo.txt
     - assets/fonts/OFL-IBMPlexMono.txt
+    # Harita: 81 ilin sınırları (Natural Earth, kamu malı); web'deki src/lib/tr-provinces.json ile aynı dosya.
+    - assets/tr_provinces.json
 
   # To add assets to your application, add an assets section, like this:
   # assets:

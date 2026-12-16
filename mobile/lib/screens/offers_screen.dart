@@ -6,6 +6,7 @@ import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/widgets/empty_state.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
+import 'package:otopiyasa/widgets/slide_toggle.dart';
 
 /// "Tekliflerim" — alıcı olarak verdiğim teklifler ve durumları.
 ///
@@ -41,21 +42,16 @@ class _OffersScreenState extends State<OffersScreen> {
       appBar: AppBar(
         title: const Text('Tekliflerim'),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(52),
+          preferredSize: const Size.fromHeight(62),
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'buying', label: Text('Verdiğim')),
-                ButtonSegment(value: 'selling', label: Text('İlanlarıma gelen')),
-              ],
-              selected: {_role},
-              onSelectionChanged: (s) {
-                setState(() {
-                  _role = s.first;
-                  _future = _api.fetchMyOffers(role: _role);
-                });
-              },
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: SlideToggle<String>(
+              options: const [(value: 'buying', label: 'Verdiğim'), (value: 'selling', label: 'İlanlarıma gelen')],
+              value: _role,
+              onChanged: (role) => setState(() {
+                _role = role;
+                _future = _api.fetchMyOffers(role: _role);
+              }),
             ),
           ),
         ),

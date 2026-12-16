@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:otopiyasa/screens/admin_screen.dart';
-import 'package:otopiyasa/screens/assistant_screen.dart';
-import 'package:otopiyasa/screens/map_screen.dart';
 import 'package:otopiyasa/screens/my_listings_screen.dart';
-import 'package:otopiyasa/screens/nearby_screen.dart';
 import 'package:otopiyasa/screens/notifications_screen.dart';
 import 'package:otopiyasa/screens/offers_screen.dart';
 import 'package:otopiyasa/screens/profile_screen.dart';
@@ -18,9 +15,8 @@ import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/utils/tr_text.dart';
 import 'package:otopiyasa/widgets/data_saver_dialog.dart';
 
-/// "Hesap" sekmesi: eskiden ana sayfadaki hesap menüsüydü ve giriş yapmamış kullanıcıyı doğrudan giriş ekranına
-/// atıyordu; harita, analiz, karşılaştırma ve yakınımdaki ilanlara girişsiz ulaşılamıyordu. Artık araçlar herkese
-/// açık, hesaba bağlı bölümler (favoriler, teklifler, ilanlarım) giriş yapınca görünür.
+/// "Hesap" sekmesi: hesap bilgisi, ilanlarım ve tekliflerim (giriş yapınca), yönetim (yöneticiye) ve uygulama ayarları. Harita,
+/// tahmin ve asistan gibi araçlar alt çubuktaki "Araçlar" düğmesindedir ve giriş istemez.
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
 
@@ -117,14 +113,6 @@ class MoreScreen extends StatelessWidget {
                   ]),
                 ),
               ],
-              _Section('Araçlar'),
-              _Panel(
-                child: Column(children: [
-                  _Row(icon: Icons.map_outlined, title: 'Harita', onTap: () => _push(context, const MapScreen())),
-                  _Row(icon: Icons.near_me_outlined, title: 'Yakınımdaki ilanlar', onTap: () => _push(context, const NearbyScreen())),
-                  _Row(icon: Icons.auto_awesome_outlined, title: 'Asistan', onTap: () => _push(context, const AssistantScreen()), last: true),
-                ]),
-              ),
               if (loggedIn && _api.isAdmin) ...[
                 _Section('Yönetim'),
                 _Panel(

@@ -205,18 +205,6 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         extendedTextStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, letterSpacing: 0),
       ),
-      // Seçimli düğme grubu (Tekliflerim, giriş): seçili parça hafif amber, camgöbeği değil.
-      segmentedButtonTheme: SegmentedButtonThemeData(
-        style: SegmentedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          foregroundColor: c.muted,
-          selectedBackgroundColor: accent.withValues(alpha: isDark ? 0.16 : 0.22),
-          selectedForegroundColor: isDark ? accent : const Color(0xFF6E4A06),
-          side: BorderSide(color: c.borderStrong),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-          shape: const StadiumBorder(),
-        ),
-      ),
       tabBarTheme: TabBarThemeData(
         labelColor: accentText,
         unselectedLabelColor: c.muted,

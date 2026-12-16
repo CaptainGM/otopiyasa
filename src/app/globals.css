@@ -29,6 +29,18 @@
   --cheap: #34d399;
   --fair: #7dd3fc;
   --pricey: #fb7185;
+  --warn: #f2b544;
+  /* Üstten araç çizimi (CarPanelMap): metal yüzey, cam, gövde aralığı ve parça durumlarının yazı rengi */
+  --car-edge: #2b2f37;
+  --car-sheen: #4a505c;
+  --car-mid: #30343d;
+  --car-line: #5b6270;
+  --car-gap: #0c0e12;
+  --car-crease: rgba(255, 255, 255, 0.13);
+  --car-shadow: 0.6;
+  --part-degisen: #fb7185;
+  --part-boyali: #f5b04a;
+  --part-lokal: #6cc5f7;
   --border: rgba(255, 255, 255, 0.075);
   --border-strong: rgba(255, 255, 255, 0.16);
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 14px 34px -22px rgba(0, 0, 0, 0.9);
@@ -158,6 +170,61 @@
   height: 1px;
   background: var(--border);
   border: 0;
+}
+
+/* Durum rengi: data-tone ile verilir; alt öğeler var(--tone) kullanır (uyarı kutusu, nokta, rozet, sayaç). */
+[data-tone="ok"] {
+  --tone: var(--cheap);
+}
+
+[data-tone="bad"] {
+  --tone: var(--pricey);
+}
+
+[data-tone="warn"] {
+  --tone: var(--warn);
+}
+
+[data-tone="info"] {
+  --tone: var(--fair);
+}
+
+[data-tone="mute"] {
+  --tone: var(--muted);
+}
+
+/* Bilgi / uyarı kutusu: solda simge, sağda metin */
+.notice {
+  display: flex;
+  gap: 0.65rem;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  padding: 0.65rem 0.85rem;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.notice > svg {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+  color: var(--tone);
+}
+
+/* Durum hapı: "Canlı", "Tamam", "Eksik tarama" */
+.tone-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  padding: 0.16rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--tone);
 }
 
 /* --- Butonlar: birincil (tek ana eylem), ikincil (çerçeveli), sade (yalnızca metin) --- */
@@ -1019,6 +1086,17 @@
   --cheap: #0f9d63;
   --fair: #0b78b5;
   --pricey: #d6334f;
+  --warn: #9a6a0c;
+  --car-edge: #c3c9d3;
+  --car-sheen: #eef1f5;
+  --car-mid: #d5dae2;
+  --car-line: #8b94a3;
+  --car-gap: #9aa3b1;
+  --car-crease: rgba(20, 30, 50, 0.16);
+  --car-shadow: 0.24;
+  --part-degisen: #cf2f4b;
+  --part-boyali: #9a6206;
+  --part-lokal: #0b6fa8;
   --border: rgba(28, 26, 22, 0.1);
   --border-strong: rgba(28, 26, 22, 0.2);
   --shadow: 0 1px 2px rgba(28, 26, 22, 0.05), 0 10px 28px -18px rgba(28, 26, 22, 0.25);

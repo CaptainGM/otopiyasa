@@ -1,23 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { MapCluster } from "@/lib/map-clusters";
 import { distanceKm, prettyDistrict } from "@/lib/map-clusters";
+import { Icon } from "@/components/Icon";
+import { MapRegionList } from "@/components/MapRegionList";
 import { MapVehicleDrawer } from "@/components/MapVehicleDrawer";
+import { cityTotals, countSteps, type CityTotal } from "@/lib/map-view";
 import { FormattedNumberInput } from "@/components/FormattedNumberInput";
 import { VEHICLE_CLASSES } from "@/lib/vehicle-scope";
 
 const ListingsMapInner = dynamic(() => import("@/components/ListingsMapInner"), {
   ssr: false,
-  loading: () => (
-    <div className="flex h-[calc(100vh-280px)] min-h-[520px] w-full items-center justify-center rounded-2xl border border-white/10 bg-[var(--card)] text-slate-400 backdrop-blur-md">
-      <div className="flex flex-col items-center gap-3">
-        <span className="h-8 w-8 animate-spin rounded-full border-3 border-amber-400/40 border-t-amber-400" />
-        <span className="text-xs font-semibold text-slate-400">Harita yükleniyor…</span>
-      </div>
-    </div>
-  ),
+  loading: () => <div className="h-full w-full animate-pulse bg-[var(--surface-2)]" role="status" aria-label="Harita yükleniyor" />,
 });
 
 interface Options {
@@ -56,6 +52,17 @@ export function ListingsMap() {
   const [selectedCluster, setSelectedCluster] = useState<MapCluster | null>(null);
   const [isWholeCity, setIsWholeCity] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  /** Telefonda süzgeçler kapalı başlar ki harita ilk ekranda görünsün. */
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  /** Haritada yaklaşılan il; liste de onun ilçelerini gösterir. */
+  const [focusCity, setFocusCity] = useState<string | null>(null);
+
+  // Telefonda liste haritanın altında: listeden il seçilince harita ekrana gelsin.
+  const mapBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const top = mapBox.current?.getBoundingClientRect().top ?? 0;
+    if (focusCity && window.innerWidth < 1024 && top < 60) mapBox.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focusCity]);
 
   const filterParams = useCallback(() => {
     const params = new URLSearchParams();
@@ -115,17 +122,24 @@ export function ListingsMap() {
         setMe({ lat: pos.coords.latitude, lng: pos.coords.longitude });
         setGeoState("idle");
         setNearbyOnly(true);
+        setFocusCity(null);
       },
       () => setGeoState("denied"),
       { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 60 * 1000 }
     );
   }
 
-  function handleSelectCluster(cluster: MapCluster, wholeCity: boolean) {
+  const openDrawer = useCallback((cluster: MapCluster, wholeCity: boolean) => {
     setSelectedCluster(cluster);
     setIsWholeCity(wholeCity);
     setIsDrawerOpen(true);
-  }
+  }, []);
+  const openDistrict = useCallback((cluster: MapCluster) => openDrawer(cluster, false), [openDrawer]);
+  const openCity = useCallback(
+    (total: CityTotal) =>
+      openDrawer({ key: `${total.city}|`, city: total.city, district: "", districtLabel: "", lat: 0, lng: 0, count: total.count, minPrice: total.minPrice, level: "province" }, true),
+    [openDrawer]
+  );
 
   function clearFilters() {
     setVehicleClass("");
@@ -136,22 +150,26 @@ export function ListingsMap() {
     setMinPrice("");
     setMaxPrice("");
     setDiscountOnly(false);
+    setFocusCity(null);
   }
 
   const hasActiveFilters = Boolean(vehicleClass || brand || model || city || fuel || minPrice || maxPrice || discountOnly);
 
-  const withDistance: (MapCluster & { distance: number | null })[] = me
-    ? clusters
-        .map((c) => ({ ...c, distance: distanceKm(me, c) }))
-        .sort((a, b) => a.distance - b.distance)
-    : clusters.map((c) => ({ ...c, distance: null }));
+  const withDistance = useMemo<(MapCluster & { distance: number | null })[]>(
+    () =>
+      me
+        ? clusters.map((c) => ({ ...c, distance: distanceKm(me, c) })).sort((x, y) => x.distance - y.distance)
+        : clusters.map((c) => ({ ...c, distance: null })),
+    [clusters, me]
+  );
 
-  const visible =
-    nearbyOnly && me
-      ? withDistance.filter(
-          (c) => c.level === "district" && (c.distance ?? Infinity) <= radiusKm
-        )
-      : withDistance;
+  const visible = useMemo(
+    () => (nearbyOnly && me ? withDistance.filter((c) => c.level === "district" && (c.distance ?? Infinity) <= radiusKm) : withDistance),
+    [me, nearbyOnly, radiusKm, withDistance]
+  );
+  const totals = useMemo(() => cityTotals(visible), [visible]);
+  const nearby = useMemo(() => (nearbyOnly && me ? { ...me, radiusKm } : null), [me, nearbyOnly, radiusKm]);
+  const steps = useMemo(() => countSteps(totals.map((t) => t.count)), [totals]);
 
   const shownCount = visible.reduce((sum, c) => sum + c.count, 0);
   const displayCount = nearbyOnly ? shownCount : totalCount;
@@ -165,20 +183,28 @@ export function ListingsMap() {
 
   const nearest = me && withDistance.length > 0 ? withDistance[0] : null;
 
-  const selectCls =
-    "select rounded-xl border border-white/10 bg-[var(--bg-soft)] px-3 py-2 text-xs font-medium text-slate-200 focus:border-amber-400/50 focus:outline-none";
-  const inputCls =
-    "input w-28 rounded-xl border border-white/10 bg-[var(--bg-soft)] px-3 py-2 text-xs font-medium text-slate-200 focus:border-amber-400/50 focus:outline-none";
+  const select = "select w-full text-sm";
 
   return (
     <div className="space-y-4">
-      {/* Modern Filter Header */}
-      <div className="rounded-2xl border border-white/10 bg-[var(--card)] p-4 shadow-xl backdrop-blur-md space-y-3.5">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="block font-bold uppercase tracking-wider text-[10px]">Araç Tipi</span>
+      <div className="card p-4 sm:p-5">
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((v) => !v)}
+          className="flex w-full items-center justify-between text-sm font-semibold text-[var(--text)] sm:hidden"
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="sliders" size={16} />
+            Süzgeçler
+            {hasActiveFilters && <span className="h-2 w-2 rounded-full bg-[var(--accent)]" role="img" aria-label="açık süzgeç var" />}
+          </span>
+          <Icon name="chevronDown" size={16} className={`transition ${filtersOpen ? "rotate-180" : ""}`} />
+        </button>
+        <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7 ${filtersOpen ? "max-sm:mt-4" : "max-sm:hidden"}`}>
+          <Field label="Araç tipi">
             <select
-              className={selectCls}
+              className={select}
               value={vehicleClass}
               onChange={(e) => {
                 setVehicleClass(e.target.value);
@@ -188,241 +214,188 @@ export function ListingsMap() {
                 setFuel("");
               }}
             >
-              <option value="">Tüm Araç Tipleri</option>
+              <option value="">Hepsi</option>
               {VEHICLE_CLASSES.map((item) => (
                 <option key={item.value} value={item.value}>{item.label}</option>
               ))}
             </select>
-          </label>
-
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="block font-bold uppercase tracking-wider text-[10px]">Marka</span>
+          </Field>
+          <Field label="Marka">
             <select
-              className={selectCls}
+              className={select}
               value={brand}
               onChange={(e) => {
                 setBrand(e.target.value);
                 setModel("");
               }}
             >
-              <option value="">Tüm Markalar</option>
+              <option value="">Hepsi</option>
               {options.brands.map((b) => (
                 <option key={b} value={b}>{b}</option>
               ))}
             </select>
-          </label>
-
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="block font-bold uppercase tracking-wider text-[10px]">Model</span>
-            <select
-              className={selectCls}
-              value={model}
-              disabled={!brand || !(brandModels[brand]?.length)}
-              onChange={(e) => setModel(e.target.value)}
-            >
-              <option value="">{brand ? "Tüm Modeller" : "Önce marka seçin"}</option>
+          </Field>
+          <Field label="Model">
+            <select className={select} value={model} disabled={!brand || !brandModels[brand]?.length} onChange={(e) => setModel(e.target.value)}>
+              <option value="">{brand ? "Hepsi" : "Önce marka"}</option>
               {(brandModels[brand] || []).map((m) => (
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
-          </label>
-
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="block font-bold uppercase tracking-wider text-[10px]">Şehir</span>
-            <select className={selectCls} value={city} onChange={(e) => setCity(e.target.value)}>
-              <option value="">Tüm Şehirler</option>
+          </Field>
+          <Field label="Şehir">
+            <select
+              className={select}
+              value={city}
+              onChange={(e) => {
+                setCity(e.target.value);
+                setFocusCity(e.target.value || null);
+              }}
+            >
+              <option value="">Hepsi</option>
               {options.cities.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
-          </label>
-
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="block font-bold uppercase tracking-wider text-[10px]">Yakıt</span>
-            <select className={selectCls} value={fuel} onChange={(e) => setFuel(e.target.value)}>
-              <option value="">Tümü</option>
+          </Field>
+          <Field label="Yakıt">
+            <select className={select} value={fuel} onChange={(e) => setFuel(e.target.value)}>
+              <option value="">Hepsi</option>
               {options.fuels.map((f) => (
                 <option key={f} value={f}>{f}</option>
               ))}
             </select>
-          </label>
-
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="block font-bold uppercase tracking-wider text-[10px]">Min Fiyat</span>
-            <div className="w-32">
-              <FormattedNumberInput
-                className={inputCls}
-                placeholder="0 ₺"
-                value={minPrice}
-                onChange={(raw) => setMinPrice(raw)}
-              />
-            </div>
-          </label>
-
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="block font-bold uppercase tracking-wider text-[10px]">Max Fiyat</span>
-            <div className="w-32">
-              <FormattedNumberInput
-                className={inputCls}
-                placeholder="∞ ₺"
-                value={maxPrice}
-                onChange={(raw) => setMaxPrice(raw)}
-              />
-            </div>
-          </label>
-
-          {/* Fiyatı Düşenler Toggle Button */}
-          <button
-            type="button"
-            onClick={() => setDiscountOnly(!discountOnly)}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              discountOnly
-                ? "border border-amber-400/60 bg-amber-400/20 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
-                : "border border-white/10 bg-[var(--bg-soft)] text-slate-400 hover:border-amber-400/40 hover:text-amber-200"
-            }`}
-          >
-            
-            <span>Fiyatı Düşenler</span>
-            {discountOnly && <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />}
-          </button>
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-300 underline py-2"
-            >
-              Filtreleri Temizle
-            </button>
-          )}
-
-          {/* Live Stats Badge */}
-          <div className="ml-auto flex items-center gap-2 text-xs text-slate-400">
-            {loading ? (
-              <span className="flex items-center gap-2">
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-300/40 border-t-amber-300" />
-                Güncelleniyor…
-              </span>
-            ) : (
-              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>
-                  <strong className="text-amber-300 font-bold">{displayCount.toLocaleString("tr-TR")}</strong> {nearbyOnly ? "yakındaki ilan" : "aktif ilan"} •{" "}
-                  <span className="text-slate-300">{visible.length}</span> konum
-                  {unmapped > 0 && ` (${unmapped} haritada konumlanmadı)`}
-                </span>
-              </div>
-            )}
-          </div>
+          </Field>
+          <Field label="En az fiyat">
+            <FormattedNumberInput className="input w-full text-sm" placeholder="0 ₺" value={minPrice} onChange={(raw) => setMinPrice(raw)} />
+          </Field>
+          <Field label="En çok fiyat">
+            <FormattedNumberInput className="input w-full text-sm" placeholder="Sınırsız" value={maxPrice} onChange={(raw) => setMaxPrice(raw)} />
+          </Field>
         </div>
 
-        {/* Location & Radius Sub-bar */}
-        <div className="flex flex-wrap items-center gap-3 border-t border-white/5 pt-3">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4">
+          <Toggle on={discountOnly} onClick={() => setDiscountOnly(!discountOnly)}>
+            Fiyatı düşenler
+          </Toggle>
           {!me ? (
-            <>
-              <button
-                type="button"
-                onClick={askLocation}
-                className="btn btn-secondary text-xs font-bold py-1.5 px-3"
-                disabled={geoState === "asking"}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
-                  <path d="M12 21s7-5.6 7-11a7 7 0 10-14 0c0 5.4 7 11 7 11z" stroke="currentColor" strokeWidth="2" />
-                  <circle cx="12" cy="10" r="2.5" stroke="currentColor" strokeWidth="2" />
-                </svg>
-                {geoState === "asking" ? "Konum alınıyor…" : "Konumuma Yakın İlanlar"}
-              </button>
-              <span className="text-[11px] text-slate-500">
-                {geoState === "denied"
-                  ? "Konum izni verilmedi — tarayıcı ayarlarından açabilirsin."
-                  : geoState === "unsupported"
-                  ? "Tarayıcın konum servisini desteklemiyor."
-                  : "Konumun yalnızca tarayıcında filtrelenir, sunucuya aktarılmaz."}
-              </span>
-            </>
+            <button type="button" onClick={askLocation} disabled={geoState === "asking"} className="btn btn-secondary btn-sm">
+              <Icon name="pin" size={15} />
+              {geoState === "asking" ? "Konum alınıyor…" : "Yakınımdakiler"}
+            </button>
           ) : (
             <>
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={nearbyOnly}
-                  onChange={(e) => setNearbyOnly(e.target.checked)}
-                  className="h-4 w-4 accent-amber-400 rounded"
-                />
-                Sadece yakınımdakiler
-              </label>
-
+              <Toggle on={nearbyOnly} onClick={() => setNearbyOnly(!nearbyOnly)}>
+                Yalnız yakınımdakiler
+              </Toggle>
               {nearbyOnly && (
-                <select
-                  className={selectCls}
-                  value={radiusKm}
-                  onChange={(e) => setRadiusKm(Number(e.target.value))}
-                  aria-label="Arama yarıçapı"
-                >
+                <div className="seg" role="group" aria-label="Arama uzaklığı">
                   {RADIUS_OPTIONS.map((km) => (
-                    <option key={km} value={km}>{km} km yarıçap</option>
+                    <button key={km} type="button" aria-pressed={km === radiusKm} onClick={() => setRadiusKm(km)}>
+                      {km} km
+                    </button>
                   ))}
-                </select>
+                </div>
               )}
-
-              {nearbyOnly && hiddenApprox > 0 && (
-                <span className="text-[11px] text-slate-500">
-                  {hiddenApprox} ilan gizlendi (ilçesi bilinmediğinden yakınlık ölçülemiyor)
-                </span>
-              )}
-
-              {nearest && nearest.distance !== null && (
-                <span className="text-[11px] text-slate-400">
-                  En yakın ilan bölgesi:{" "}
-                  <strong className="text-slate-200">
-                    {nearest.city}
-                    {nearest.district ? ` / ${prettyDistrict(nearest.district)}` : ""}
-                  </strong>{" "}
-                  — {nearest.distance.toFixed(0)} km
-                </span>
-              )}
-
               <button
                 type="button"
                 onClick={() => {
                   setMe(null);
                   setNearbyOnly(false);
                 }}
-                className="text-[11px] text-slate-500 underline hover:text-slate-300 ml-auto"
+                className="btn btn-ghost btn-sm"
               >
-                konumu unut
+                Konumu unut
               </button>
             </>
           )}
+          {hasActiveFilters && (
+            <button type="button" onClick={clearFilters} className="btn btn-ghost btn-sm">
+              Süzgeçleri temizle
+            </button>
+          )}
+          <p className="text-[13px] text-[var(--muted)] sm:ml-auto" role="status">
+            {loading ? (
+              "Güncelleniyor…"
+            ) : (
+              <>
+                <strong className="num text-[var(--text)]">{displayCount.toLocaleString("tr-TR")}</strong> {nearbyOnly ? "yakındaki ilan" : "ilan"}
+                {!nearbyOnly && unmapped > 0 && `, ${unmapped.toLocaleString("tr-TR")} tanesinin şehri bilinmiyor`}
+              </>
+            )}
+          </p>
         </div>
 
-        {error && <p className="text-xs text-rose-300">{error}</p>}
+        {(geoState === "denied" || geoState === "unsupported") && (
+          <p className="mt-3 text-[13px] text-[var(--warn)]">
+            {geoState === "denied" ? "Konum izni verilmedi. Tarayıcının site ayarlarından açabilirsin." : "Tarayıcın konum özelliğini desteklemiyor."}
+          </p>
+        )}
+        {me && nearbyOnly && (
+          <p className="mt-3 text-[13px] text-[var(--muted)]">
+            Konumun yalnız bu ekranda kullanılır, kaydedilmez.
+            {nearest?.distance != null &&
+              ` En yakın ilan bölgesi ${nearest.city}${nearest.district ? ` ${prettyDistrict(nearest.district)}` : ""}, ${nearest.distance.toFixed(0)} km.`}
+            {hiddenApprox > 0 && ` İlçesi yazılmamış ${hiddenApprox.toLocaleString("tr-TR")} ilanın uzaklığı bilinmediği için gösterilmiyor.`}
+          </p>
+        )}
+        {error && <p className="mt-3 text-[13px] text-[var(--pricey)]">{error}</p>}
       </div>
 
-      {/* Map Canvas and Interactive Vehicle Drawer */}
-      <div className="relative">
-        <ListingsMapInner
+      <div className="grid gap-4 lg:h-[min(38rem,calc(100dvh-9rem))] lg:min-h-[30rem] lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div ref={mapBox} className="relative h-[46dvh] scroll-mt-32 min-h-[300px] overflow-hidden rounded-2xl border border-[var(--border)] lg:h-auto">
+          <ListingsMapInner
+            clusters={visible}
+            totals={totals}
+            steps={steps}
+            focusCity={focusCity}
+            onFocusCity={setFocusCity}
+            me={me}
+            nearby={nearby}
+            selectedKey={selectedCluster?.key || null}
+            onSelectCluster={openDistrict}
+          />
+        </div>
+        <MapRegionList
           clusters={visible}
-          me={me}
-          filterQuery={filterParams().toString()}
-          nearby={nearbyOnly && me ? { ...me, radiusKm: radiusKm } : null}
+          totals={totals}
+          focusCity={focusCity}
           selectedKey={selectedCluster?.key || null}
-          onSelectCluster={handleSelectCluster}
-        />
-
-        {/* Slide-Out Vehicle Drawer */}
-        <MapVehicleDrawer
-          cluster={selectedCluster}
-          isOpen={isDrawerOpen}
-          onClose={() => {
-            setIsDrawerOpen(false);
-            setSelectedCluster(null);
-          }}
-          filterQuery={filterParams().toString()}
-          isWholeCity={isWholeCity}
-          nearby={nearbyOnly && me ? { ...me, radiusKm: radiusKm } : null}
+          onFocusCity={setFocusCity}
+          onOpenDistrict={openDistrict}
+          onOpenCity={openCity}
         />
       </div>
+
+      <MapVehicleDrawer
+        cluster={selectedCluster}
+        isOpen={isDrawerOpen}
+        onClose={() => {
+          setIsDrawerOpen(false);
+          setSelectedCluster(null);
+        }}
+        filterQuery={filterParams().toString()}
+        isWholeCity={isWholeCity}
+        nearby={nearby}
+      />
     </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1.5 block text-[13px] text-[var(--muted)]">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} data-tone="warn" className={`btn btn-sm ${on ? "btn-tone" : "btn-secondary"}`}>
+      {on && <Icon name="check" size={14} />}
+      {children}
+    </button>
   );
 }

@@ -3,6 +3,18 @@ import 'dart:io';
 
 import 'package:geolocator/geolocator.dart';
 
+/// Yalnız cihaz ayarlarından çözülebilen konum sorunu. [openSettings] kullanıcıyı doğrudan ilgili ayar sayfasına
+/// götürür; izin kalıcı reddedilince "Tekrar dene" tek başına hiçbir işe yaramıyordu.
+class LocationSettingsNeeded implements Exception {
+  const LocationSettingsNeeded(this.message, this.openSettings);
+
+  final String message;
+  final Future<bool> Function() openSettings;
+
+  @override
+  String toString() => message;
+}
+
 /// Cihazın konumu (yakınımdaki ilanlar, haritada "Konumum"). İzin ister; hata mesajları kullanıcıya gösterilir.
 ///
 /// Kapalı alanda/emülatörde taze konum gelmeyebilir; zaman sınırı yokken ekran sonsuza dek yükleniyordu. Mesafe
@@ -12,7 +24,10 @@ import 'package:geolocator/geolocator.dart';
 Future<Position> currentDevicePosition() async {
   final serviceEnabled = await Geolocator.isLocationServiceEnabled();
   if (!serviceEnabled) {
-    throw Exception('Konum servisleri kapalı. Cihaz ayarlarından konumu aç.');
+    throw const LocationSettingsNeeded(
+      'Telefonunun konumu kapalı. Ayarlardan konumu açıp geri dön.',
+      Geolocator.openLocationSettings,
+    );
   }
   var permission = await Geolocator.checkPermission();
   if (permission == LocationPermission.denied) {
@@ -22,7 +37,10 @@ Future<Position> currentDevicePosition() async {
     }
   }
   if (permission == LocationPermission.deniedForever) {
-    throw Exception('Konum izni kalıcı reddedilmiş. Ayarlardan izin vermen gerekiyor.');
+    throw const LocationSettingsNeeded(
+      'Konum izni kapalı. Uygulama ayarlarında İzinler, Konum bölümünden izin verip geri dön.',
+      Geolocator.openAppSettings,
+    );
   }
   final attempts = <LocationSettings>[
     const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 8)),

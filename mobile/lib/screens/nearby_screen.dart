@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:otopiyasa/screens/detail_screen.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/device_location.dart';
+import 'package:otopiyasa/widgets/empty_state.dart';
 import 'package:otopiyasa/widgets/listing_image.dart';
 
 /// Araç sınıfı filtresi: etiket ve sunucudaki vehicleClass değeri (null = hepsi).
@@ -57,6 +58,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
   String? _vehicleClass;
   String _sort = 'distance';
 
+  /// Sorun yalnız ayarlardan çözülebiliyorsa ilgili ayar sayfasını açar (izin kalıcı reddedildi ya da konum kapalı).
+  Future<bool> Function()? _openSettings;
+
   /// Yenileme ya da filtre değişiminde artar; eski (geciken) yanıt listeyi bozmasın diye.
   int _generation = 0;
 
@@ -84,6 +88,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _openSettings = null;
     });
     try {
       if (refreshLocation || _lat == null || _lng == null) {
@@ -108,6 +113,12 @@ class _NearbyScreenState extends State<NearbyScreen> {
         _total = page.total;
         _withoutDistrict = page.withoutDistrict;
         _hasMore = page.hasMore;
+      });
+    } on LocationSettingsNeeded catch (e) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _error = e.message;
+        _openSettings = e.openSettings;
       });
     } on LocationServiceDisabledException {
       if (!mounted || generation != _generation) return;
@@ -198,14 +209,19 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (_loading && _items.isEmpty) return const Center(child: CircularProgressIndicator());
     if (_error != null && _items.isEmpty) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              OutlinedButton(onPressed: () => _reload(), child: const Text('Tekrar dene')),
+              EmptyState(
+                icon: Icons.location_off_outlined,
+                title: _openSettings == null ? 'Yakındaki ilanlar açılamadı' : 'Konum gerekli',
+                message: _error!,
+                compact: _openSettings != null,
+                actionLabel: _openSettings == null ? 'Tekrar dene' : 'Ayarları aç',
+                actionIcon: _openSettings == null ? Icons.refresh : Icons.settings_outlined,
+                onAction: _openSettings ?? () => _reload(),
+              ),
+              if (_openSettings != null) TextButton(onPressed: () => _reload(), child: const Text('Tekrar dene')),
             ],
           ),
         ),
@@ -220,13 +236,10 @@ class _NearbyScreenState extends State<NearbyScreen> {
           _summary(),
           if (_nearestKm > _farAwayKm) _farAwayNotice(),
           if (_items.isEmpty && !_loading)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Text(
-                'Bu filtreyle 10 km içinde ilan bulunamadı.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.of(context).muted),
-              ),
+            const EmptyState(
+              icon: Icons.location_searching,
+              title: 'Yakında ilan yok',
+              message: 'Bu filtreyle 10 km içinde ilan bulunamadı. Yukarıdan başka bir araç türü seçebilirsin.',
             ),
           ..._grouped(),
           _footer(),
@@ -324,14 +337,14 @@ class _NearbyScreenState extends State<NearbyScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFB923C).withValues(alpha: 0.1),
+        color: AppColors.of(context).accentText.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFB923C).withValues(alpha: 0.4)),
+        border: Border.all(color: AppColors.of(context).accentText.withValues(alpha: 0.4)),
       ),
       child: Text(
         'Konumun Türkiye dışında görünüyor: en yakın ilan $km km uzakta. '
         'Konum ayarını kontrol edip aşağı çekerek yenileyebilirsin.',
-        style: const TextStyle(fontSize: 12.5, color: Color(0xFFFDBA74)),
+        style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.of(context).accentText),
       ),
     );
   }
@@ -354,7 +367,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
           padding: const EdgeInsets.only(top: 12, bottom: 8),
           child: Row(
             children: [
-              const Icon(Icons.place_outlined, size: 18, color: Color(0xFFF5B942)),
+              Icon(Icons.place_outlined, size: 18, color: AppColors.of(context).accentText),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(place.isEmpty ? 'Konum' : place, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
@@ -398,8 +411,6 @@ class _NearbyScreenState extends State<NearbyScreen> {
                   children: [
                     Text(
                       item['title']?.toString() ?? '',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                     ),
                     const SizedBox(height: 4),
@@ -410,7 +421,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                     const SizedBox(height: 4),
                     Text(
                       '${_money.format(item['price'] ?? 0)} ₺',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFFF5B942)),
+                      style: AppText.num(size: 16, weight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurface),
                     ),
                   ],
                 ),

@@ -48,10 +48,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   final List<_ChatMessage> _messages = [
     const _ChatMessage(
-      text: 'Merhaba! Araç ararken yardımcı olabilirim. '
-          '"1 milyon altı dizel araba öner" ya da "nasıl ilan veririm" diye sorabilirsin.',
+      text: 'Merhaba! Araç ararken yardımcı olabilirim. Aşağıdakilerden birine dokun ya da kendi sorunu yaz.',
       mine: false,
     ),
+  ];
+
+  /// Sohbet başlamadan gösterilen hazır sorular (web'deki QUICK_REPLIES karşılığı; ilk ikisi araç önerisi).
+  static const _quickQuestions = [
+    '1 milyon altı dizel araba öner',
+    'En ucuz Toyota',
+    'Fiyat tahmini nasıl çalışır?',
+    'Nasıl ilan veririm?',
+    'Piyasa ortalaması nedir?',
   ];
   bool _sending = false;
 
@@ -62,8 +70,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     super.dispose();
   }
 
-  Future<void> _send() async {
-    final text = _controller.text.trim();
+  Future<void> _send([String? preset]) async {
+    final text = (preset ?? _controller.text).trim();
     if (text.isEmpty || _sending) return;
 
     setState(() {
@@ -192,18 +200,40 @@ class _AssistantScreenState extends State<AssistantScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(card['title']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  Text(card['title']?.toString() ?? '',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   if ((card['subtitle']?.toString() ?? '').isNotEmpty)
-                    Text(card['subtitle'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    Text(card['subtitle'].toString(),
                         style: TextStyle(fontSize: 11, color: AppColors.of(context).muted)),
                   Text('${_money.format(price)} ₺',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFFF5B942))),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.of(context).accentText)),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _quickReplies() {
+    final c = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final q in _quickQuestions)
+            ActionChip(
+              label: Text(q),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.accentText),
+              backgroundColor: c.accentText.withValues(alpha: 0.08),
+              side: BorderSide(color: c.accentText.withValues(alpha: 0.3)),
+              onPressed: () => _send(q),
+            ),
+        ],
       ),
     );
   }
@@ -231,9 +261,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
             child: ListView.builder(
               controller: _scroll,
               padding: const EdgeInsets.all(12),
-              itemCount: _messages.length + (_sending ? 1 : 0),
+              // Son satır: yanıt beklenirken yazıyor balonu, sohbet henüz başlamadıysa hazır sorular.
+              itemCount: _messages.length + (_sending || _messages.length == 1 ? 1 : 0),
               itemBuilder: (context, i) {
-                if (i == _messages.length) return const _TypingBubble();
+                if (i == _messages.length) return _sending ? const _TypingBubble() : _quickReplies();
                 final m = _messages[i];
                 return Align(
                   alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -242,10 +273,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     constraints: BoxConstraints(maxWidth: m.cards.isEmpty ? 300 : 340),
                     decoration: BoxDecoration(
-                      color: m.mine
-                          ? theme.colorScheme.primaryContainer
-                          : theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(14),
+                      color: m.mine ? theme.colorScheme.primaryContainer : theme.cardTheme.color,
+                      border: m.mine ? null : Border.all(color: AppColors.of(context).border),
+                      // Konuşan tarafın köşesi sivri: balonun kime ait olduğu renge bakmadan da anlaşılır.
+                      borderRadius: BorderRadius.circular(16).copyWith(
+                        bottomRight: m.mine ? const Radius.circular(4) : null,
+                        bottomLeft: m.mine ? null : const Radius.circular(4),
+                      ),
                     ),
                     child: m.href == null && m.cards.isEmpty
                         ? SelectableText(m.text)
@@ -262,8 +296,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                 icon: Icon(_hrefIcon(m.href!), size: 18),
                                 label: Text(
                                   m.label?.isNotEmpty == true ? m.label! : 'Aç',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ],
@@ -281,13 +313,21 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   Expanded(
                     child: TextField(
                       controller: _controller,
+                      textInputAction: TextInputAction.send,
                       decoration: const InputDecoration(hintText: 'Bir şey sor…'),
                       onSubmitted: (_) => _send(),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.send),
-                    onPressed: _sending ? null : _send,
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppTheme.accent,
+                      foregroundColor: AppTheme.accentInk,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    icon: const Icon(Icons.arrow_upward),
+                    tooltip: 'Gönder',
+                    onPressed: _sending ? null : () => _send(),
                   ),
                 ],
               ),
@@ -327,8 +367,9 @@ class _TypingBubbleState extends State<_TypingBubble> with SingleTickerProviderS
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(14),
+            color: theme.cardTheme.color,
+            border: Border.all(color: AppColors.of(context).border),
+            borderRadius: BorderRadius.circular(16).copyWith(bottomLeft: const Radius.circular(4)),
           ),
           child: AnimatedBuilder(
             animation: _controller,

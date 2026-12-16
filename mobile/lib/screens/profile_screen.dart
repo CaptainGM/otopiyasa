@@ -6,6 +6,7 @@ import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/services/update_service.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/widgets/avatar_picker_sheet.dart';
+import 'package:otopiyasa/widgets/section_card.dart';
 import 'package:otopiyasa/widgets/user_avatar.dart';
 
 /// PROFİL — hesap bilgisi, şifre değiştirme, e-posta, işletme başvurusu.
@@ -193,165 +194,187 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final user = _api.currentUser;
+    final c = AppColors.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profil')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
-          Card(
-            child: ListTile(
-              leading: GestureDetector(
-                onTap: _editAvatar,
-                child: UserAvatar(name: user?['name']?.toString() ?? '', avatar: user?['avatar'] as Map?, size: 48),
-              ),
-              title: Text(user?['name']?.toString() ?? 'Hesabım'),
-              subtitle: GestureDetector(
-                onTap: _editAvatar,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(user?['email']?.toString() ?? ''),
-                    const Text('Profil resmini düzenle', style: TextStyle(fontSize: 11, color: AppTheme.accent)),
-                  ],
-                ),
-              ),
-              isThreeLine: true,
-              trailing: _api.isAdmin
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Text('YÖNETİCİ', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.accent)),
-                    )
-                  : null,
-            ),
-          ),
+          _identityCard(user),
           if (_api.isAdmin) ...[
             const SizedBox(height: 12),
             Card(
-              color: AppTheme.accent.withValues(alpha: 0.1),
+              color: c.accentText.withValues(alpha: 0.08),
               child: ListTile(
-                leading: const Icon(Icons.admin_panel_settings, color: AppTheme.accent),
-                title: const Text('Yönetim Paneli & 7/24 Bot Takibi', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.accent)),
-                subtitle: Text('Frankfurt VPS, canlı kalp atışı, ölü ilan temizliği ve onaylar', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppTheme.accent),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                leading: Icon(Icons.admin_panel_settings_outlined, color: c.accentText),
+                title: Text('Yönetim paneli', style: TextStyle(fontWeight: FontWeight.w700, color: c.accentText)),
+                subtitle: Text('Günlük özet, ziyaretler, veri motoru ve talepler', style: TextStyle(fontSize: 12.5, color: c.muted)),
+                trailing: Icon(Icons.chevron_right, color: c.accentText),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AdminScreen()),
                 ),
               ),
             ),
           ],
-
-          const SizedBox(height: 24),
-          const Text('Şifre değiştir', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _current,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Mevcut şifre'),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _next,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Yeni şifre'),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'En az 8 karakter; büyük harf, küçük harf, rakam ve özel karakter içermeli.',
-            style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
-          ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: _busy ? null : _changePassword,
-            child: const Text('Şifreyi güncelle'),
-          ),
-
-          const SizedBox(height: 32),
+          const SizedBox(height: 12),
           Card(
-            child: ListTile(
-              leading: const Icon(Icons.devices),
-              title: const Text('Cihazlarım'),
-              subtitle: const Text('Hesabına giriş yapılmış cihazlar; tanımadığın cihazın oturumunu kapat', style: TextStyle(fontSize: 12)),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const DevicesScreen()),
-              ),
+            child: Column(
+              children: [
+                _linkTile(Icons.devices_outlined, 'Cihazlarım', 'Giriş yapılmış cihazlar; tanımadığını kapat', () => const DevicesScreen()),
+                Divider(height: 1, indent: 52, color: c.border),
+                _linkTile(Icons.radar, 'Radar ve fiyat alarmları', 'Aradığın araç ilana düşünce bildirim al', () => const RadarScreen()),
+              ],
             ),
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 14),
+          SectionCard(
+            icon: Icons.lock_outline,
+            title: 'Şifre değiştir',
+            subtitle: 'En az 8 karakter; büyük harf, küçük harf, rakam ve özel karakter içermeli.',
+            children: [
+              TextField(
+                controller: _current,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Mevcut şifre'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _next,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Yeni şifre'),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: _busy ? null : _changePassword,
+                child: const Text('Şifreyi güncelle'),
+              ),
+            ],
+          ),
           _emailChangeSection(),
-
-          const SizedBox(height: 32),
           _businessSection(),
-        const SizedBox(height: 24),
-        _appVersionSection(),
-        const SizedBox(height: 32),
-
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.radar),
-              title: const Text('Radar ve fiyat alarmları'),
-              subtitle: const Text(
-                'Aradığın araç ilana düşünce ya da piyasa ortalaması hedefine inince bildirim al',
-                style: TextStyle(fontSize: 12),
-              ),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const RadarScreen()),
-              ),
-            ),
-          ),
+          _appVersionSection(),
         ],
       ),
     );
   }
 
+  /// Ad, e-posta ve profil resmi. E-posta tek satıra sığmazsa harf ortasından bölünmez, küçülür.
+  Widget _identityCard(Map<String, dynamic>? user) {
+    final c = AppColors.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            GestureDetector(
+              onTap: _editAvatar,
+              child: UserAvatar(name: user?['name']?.toString() ?? '', avatar: user?['avatar'] as Map?, size: 60),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(user?['name']?.toString() ?? 'Hesabım', style: AppText.display(size: 18)),
+                      if (_api.isAdmin)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: c.accentText.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text('YÖNETİCİ', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: c.accentText)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(user?['email']?.toString() ?? '', style: TextStyle(fontSize: 13, color: c.muted)),
+                  ),
+                  const SizedBox(height: 6),
+                  GestureDetector(
+                    onTap: _editAvatar,
+                    child: Text(
+                      'Profil resmini düzenle',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.accentText),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _linkTile(IconData icon, String title, String subtitle, Widget Function() page) {
+    final c = AppColors.of(context);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      leading: Icon(icon),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle, style: TextStyle(fontSize: 12.5, color: c.muted)),
+      trailing: Icon(Icons.chevron_right, color: c.faint),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page())),
+    );
+  }
+
   Widget _emailChangeSection() {
     final currentEmail = _api.currentUser?['email']?.toString() ?? '';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final c = AppColors.of(context);
+    return SectionCard(
+      icon: Icons.mail_outline,
+      title: 'E-posta değiştir',
+      subtitle: 'Telefon doğrulaması olmadığı için önce mevcut, sonra yeni adresine kod göndeririz.',
       children: [
-        const Text('E-posta değiştir', style: TextStyle(fontWeight: FontWeight.bold)),
-        Text(
-          'Telefon doğrulaması olmadığı için önce mevcut, sonra yeni adresine kod göndeririz.',
-          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
-        ),
-        const SizedBox(height: 8),
         if (_emailStage == 'idle') ...[
-          Text('Mevcut: $currentEmail', style: TextStyle(fontSize: 12, color: AppColors.of(context).muted)),
-          const SizedBox(height: 8),
+          Text('Mevcut adres', style: TextStyle(fontSize: 12, color: c.muted)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(currentEmail, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _newEmail,
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(labelText: 'Yeni e-posta'),
           ),
-          const SizedBox(height: 8),
-          FilledButton(
+          const SizedBox(height: 14),
+          OutlinedButton(
             onPressed: _emailBusy ? null : _startEmailChange,
             child: Text(_emailBusy ? 'Gönderiliyor…' : 'Kod gönder'),
           ),
         ] else ...[
           if (_emailMessage != null) ...[
-            Text(_emailMessage!, style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 8),
+            Text(_emailMessage!, style: const TextStyle(fontSize: 12.5, height: 1.4)),
+            const SizedBox(height: 12),
           ],
           TextField(
             controller: _emailCode,
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Doğrulama kodu'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 14),
           Row(
             children: [
-              FilledButton(
-                onPressed: _emailBusy
-                    ? null
-                    : (_emailStage == 'awaiting-current' ? _verifyCurrentCode : _verifyNewCode),
-                child: Text(_emailBusy ? '…' : 'Doğrula'),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _emailBusy
+                      ? null
+                      : (_emailStage == 'awaiting-current' ? _verifyCurrentCode : _verifyNewCode),
+                  child: Text(_emailBusy ? 'Bekle…' : 'Doğrula'),
+                ),
               ),
               const SizedBox(width: 8),
               TextButton(
@@ -365,55 +388,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _statusNote(String text, Color color) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+        ),
+        child: Text(text, style: const TextStyle(fontSize: 13, height: 1.4)),
+      );
+
   Widget _businessSection() {
     final user = _api.currentUser;
+    final c = AppColors.of(context);
     final status = user?['businessStatus']?.toString() ?? 'none';
     final businessName = user?['businessName']?.toString() ?? '';
     final rejectionReason = user?['businessRejectionReason']?.toString() ?? '';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return SectionCard(
+      icon: Icons.storefront_outlined,
+      title: 'İşletme hesabı',
       children: [
-        const Text('İşletme hesabı', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
         if (status == 'approved')
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.green.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.green.withValues(alpha: 0.25)),
-            ),
-            child: Text('İşletme hesabın onaylı: $businessName', style: const TextStyle(fontSize: 13)),
-          )
+          _statusNote('İşletme hesabın onaylı: $businessName', c.cheap)
         else if (status == 'pending')
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.amber.withValues(alpha: 0.25)),
-            ),
-            child: const Text('Başvurun inceleniyor.', style: TextStyle(fontSize: 13)),
-          )
+          _statusNote('Başvurun inceleniyor.', c.accentText)
         else ...[
-          if (status == 'rejected' && rejectionReason.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text('Reddedildi: $rejectionReason', style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
-            ),
+          if (status == 'rejected' && rejectionReason.isNotEmpty) ...[
+            _statusNote('Reddedildi: $rejectionReason', c.pricey),
+            const SizedBox(height: 12),
+          ],
           TextField(
             controller: _businessName,
             decoration: const InputDecoration(labelText: 'Firma adı'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           TextField(
             controller: _businessPhone,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(labelText: 'İşletme telefonu'),
           ),
-          const SizedBox(height: 8),
-          FilledButton(
+          const SizedBox(height: 14),
+          OutlinedButton(
             onPressed: _businessBusy ? null : _requestBusiness,
             child: Text(_businessBusy ? 'Gönderiliyor…' : 'İşletme hesabı için başvur'),
           ),
@@ -423,73 +440,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _appVersionSection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: Theme.of(context).dividerColor.withValues(alpha: 0.2),
+    return SectionCard(
+      icon: Icons.system_update_outlined,
+      title: 'Uygulama sürümü',
+      children: [
+        FutureBuilder(
+          future: UpdateService.packageInfo(),
+          builder: (context, snapshot) => Text(
+            snapshot.hasData
+                ? 'OtoPiyasa Mobil ${snapshot.data!.version} (derleme ${snapshot.data!.buildNumber})'
+                : 'OtoPiyasa Mobil',
+            style: TextStyle(fontSize: 13, color: AppColors.of(context).muted),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.info_outline_rounded,
-                  color: Color(0xFF2563EB),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'OtoPiyasa Mobil',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                    FutureBuilder(
-                      future: UpdateService.packageInfo(),
-                      builder: (context, snapshot) => Text(
-                        snapshot.hasData
-                            ? 'Sürüm ${snapshot.data!.version} (Derleme ${snapshot.data!.buildNumber})'
-                            : 'Sürüm …',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(context).textTheme.bodySmall?.color,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => UpdateService.checkUpdate(context, manual: true),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Güncellemeleri Denetle'),
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ),
-        ],
-      ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => UpdateService.checkUpdate(context, manual: true),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: const Text('Güncellemeleri denetle'),
+        ),
+      ],
     );
   }
-
 }

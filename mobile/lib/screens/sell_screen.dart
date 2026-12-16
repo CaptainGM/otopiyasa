@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:otopiyasa/data/tr_geo.dart';
 import 'package:otopiyasa/models/sell_estimate.dart';
 import 'package:otopiyasa/services/api_service.dart';
+import 'package:otopiyasa/widgets/section_card.dart';
 import 'package:otopiyasa/widgets/sell_estimate_card.dart';
 
 /// İLAN VER / DÜZENLE — web'deki `/sell` formunun mobil karşılığı.
@@ -263,7 +264,13 @@ class _SellScreenState extends State<SellScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    final invalid = _formKey.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      // Düğme formun en altında; hata üstte kalınca "hiçbir şey olmuyor" gibi görünüyordu. İlk hatalı alana gidilir.
+      _toast('Eksik ya da hatalı alanları düzelt');
+      await Scrollable.ensureVisible(invalid.first.context, alignment: 0.2, duration: const Duration(milliseconds: 300));
+      return;
+    }
     if (_province == null) {
       _toast('İl seçmelisin');
       return;
@@ -326,162 +333,208 @@ class _SellScreenState extends State<SellScreen> {
     final blocked = guard.level == SellGuardLevel.block;
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.listingId == null ? 'İlan Ver' : 'İlanı Düzenle')),
+      appBar: AppBar(title: Text(widget.listingId == null ? 'İlan ver' : 'İlanı düzenle')),
+      // Alanların hepsi ağaçta kalsın diye ListView değil: ekran dışına kayan alan denetlenmeden geçebiliyordu.
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _text(_brand, 'Marka', required: true),
-            _text(_model, 'Model', required: true),
-            _text(_year, 'Yıl', keyboard: TextInputType.number, required: true),
-            _numberField(_price, 'Fiyat (₺)', required: true),
-            _numberField(_mileage, 'Kilometre', required: true),
-
-            _dropdown('İl', _province, trProvinces, (v) {
-              setState(() {
-                _province = v;
-                _district = null; // il değişti → eski ilçe geçersiz
-              });
-            }, required: true),
-            _dropdown(
-              'İlçe',
-              _district,
-              districts,
-              districts.isEmpty ? null : (v) => setState(() => _district = v),
-            ),
-
-            _dropdown('Yakıt', _fuel, _fuels, (v) => setState(() {
-                  _fuel = v;
-                  _scheduleEstimate();
-                }), required: true),
-            _dropdown('Vites', _transmission, _transmissions, (v) => setState(() {
-                  _transmission = v;
-                  _scheduleEstimate();
-                }), required: true),
-            if (!_isElectric)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: TextFormField(
-                  controller: _engine,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Motor hacmi (litre) — isteğe bağlı',
-                    hintText: '1,6',
-                    helperText: 'Girilirse benzer ilanlar daha dar seçilir.',
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + MediaQuery.paddingOf(context).bottom),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionCard(
+                icon: Icons.directions_car_outlined,
+                title: 'Araç bilgileri',
+                children: [
+                  _text(_brand, 'Marka', hint: 'Örn. Renault', required: true),
+                  _text(_model, 'Model', hint: 'Örn. Clio', required: true),
+                  _pair(
+                    _text(_year, 'Yıl', hint: 'Örn. 2019', keyboard: TextInputType.number, required: true),
+                    _numberField(_mileage, 'Kilometre', hint: 'Örn. 85.000', required: true),
                   ),
-                  validator: (v) => _engineValid ? null : '0,6 ile 8,0 litre arasında olmalı',
-                ),
+                  _pair(
+                    _dropdown('Yakıt', _fuel, _fuels, (v) => setState(() {
+                          _fuel = v;
+                          _scheduleEstimate();
+                        }), required: true),
+                    _dropdown('Vites', _transmission, _transmissions, (v) => setState(() {
+                          _transmission = v;
+                          _scheduleEstimate();
+                        }), required: true),
+                  ),
+                  if (!_isElectric)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: TextFormField(
+                        controller: _engine,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Motor hacmi (litre)',
+                          hintText: 'Örn. 1,6',
+                          helperText: 'İsteğe bağlı. Girilirse benzer ilanlar daha dar seçilir.',
+                          helperMaxLines: 2,
+                          floatingLabelBehavior: FloatingLabelBehavior.always,
+                        ),
+                        validator: (v) => _engineValid ? null : '0,6 ile 8,0 litre arasında olmalı',
+                      ),
+                    ),
+                  _pair(
+                    _dropdown('Kasa tipi', _bodyType, _bodyTypes, (v) => setState(() => _bodyType = v!)),
+                    _dropdown('Renk', _color, _colors, (v) => setState(() => _color = v!)),
+                  ),
+                  _dropdown('Hasar durumu', _damage, _damageOptions, (v) => setState(() {
+                        _damage = v;
+                        _scheduleEstimate();
+                      }),
+                      required: true,
+                      labelFor: (v) => _damageLabels[v] ?? v,
+                      helper: 'Tramer kaydı da hasar kaydıdır. Emin değilsen tramer kaydını kontrol et.'),
+                ],
               ),
-            _dropdown('Hasar durumu', _damage, _damageOptions, (v) => setState(() {
-                  _damage = v;
-                  _scheduleEstimate();
-                }),
-                required: true,
-                labelFor: (v) => _damageLabels[v] ?? v,
-                helper: 'Tramer kaydı da hasar kaydıdır. Emin değilsen tramer kaydını kontrol et.'),
-
-            SellEstimateCard(
-              ready: _estimateRequest() != null,
-              loading: _estimateLoading,
-              error: _estimateError,
-              estimate: _estimate,
-              damage: _damage,
-              guard: guard,
-            ),
-            const SizedBox(height: 12),
-
-            _dropdown('Kasa tipi', _bodyType, _bodyTypes, (v) => setState(() => _bodyType = v!)),
-            _dropdown('Renk', _color, _colors, (v) => setState(() => _color = v!)),
-
-            _text(_phone, 'İletişim telefonu', keyboard: TextInputType.phone, required: true),
-            _numberField(_minOffer, 'Kabul ettiğin en düşük teklif (₺) — isteğe bağlı'),
-            Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Bu tutarın altındaki teklifler sana ulaşmaz.',
-                style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
+              SectionCard(
+                icon: Icons.sell_outlined,
+                title: 'Fiyat',
+                children: [
+                  SellEstimateCard(
+                    ready: _estimateRequest() != null,
+                    loading: _estimateLoading,
+                    error: _estimateError,
+                    estimate: _estimate,
+                    damage: _damage,
+                    guard: guard,
+                  ),
+                  const SizedBox(height: 18),
+                  _numberField(_price, 'Fiyat (₺)', hint: 'Örn. 900.000', required: true),
+                  _numberField(
+                    _minOffer,
+                    'En düşük teklif (₺)',
+                    hint: 'Örn. 850.000',
+                    helper: 'İsteğe bağlı. Bu tutarın altındaki teklifler sana ulaşmaz.',
+                  ),
+                ],
               ),
-            ),
-
-            TextFormField(
-              controller: _description,
-              maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Açıklama'),
-            ),
-            const SizedBox(height: 16),
-
-            Text('Fotoğraflar (${_images.length}/12)',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (var i = 0; i < _images.length; i++)
-                  Stack(
+              SectionCard(
+                icon: Icons.place_outlined,
+                title: 'Konum ve iletişim',
+                children: [
+                  _dropdown('İl', _province, trProvinces, (v) {
+                    setState(() {
+                      _province = v;
+                      _district = null; // il değişti → eski ilçe geçersiz
+                    });
+                  }, required: true),
+                  _dropdown(
+                    'İlçe',
+                    _district,
+                    districts,
+                    districts.isEmpty ? null : (v) => setState(() => _district = v),
+                    hint: districts.isEmpty ? 'Önce il seç' : 'Seçiniz',
+                  ),
+                  _text(_phone, 'İletişim telefonu', hint: '05xx xxx xx xx', keyboard: TextInputType.phone, required: true),
+                ],
+              ),
+              SectionCard(
+                icon: Icons.photo_camera_outlined,
+                title: 'Açıklama ve fotoğraflar',
+                children: [
+                  TextFormField(
+                    controller: _description,
+                    minLines: 4,
+                    maxLines: 10,
+                    decoration: const InputDecoration(
+                      labelText: 'Açıklama',
+                      hintText: 'Bakımları, değişen parçaları ve satış nedenini yaz.',
+                      hintMaxLines: 3,
+                      alignLabelWithHint: true,
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text('Fotoğraflar (${_images.length}/12)', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.memory(
-                          base64Decode(_images[i].split(',').last),
-                          width: 90,
-                          height: 68,
-                          fit: BoxFit.cover,
+                      for (var i = 0; i < _images.length; i++)
+                        Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                base64Decode(_images[i].split(',').last),
+                                width: 90,
+                                height: 68,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Positioned(
+                              right: 2,
+                              top: 2,
+                              child: GestureDetector(
+                                onTap: () => setState(() => _images.removeAt(i)),
+                                child: const CircleAvatar(
+                                  radius: 11,
+                                  backgroundColor: Colors.black87,
+                                  child: Icon(Icons.close, size: 14, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        child: GestureDetector(
-                          onTap: () => setState(() => _images.removeAt(i)),
-                          child: const CircleAvatar(
-                            radius: 11,
-                            backgroundColor: Colors.black87,
-                            child: Icon(Icons.close, size: 14, color: Colors.white),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
-                if (_images.length < 12)
-                  OutlinedButton.icon(
-                    onPressed: _pickingImage ? null : _pickImage,
-                    icon: const Icon(Icons.add_a_photo),
-                    label: Text(_pickingImage ? 'Yükleniyor…' : 'Fotoğraf ekle'),
-                  ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: _saving || blocked ? null : _submit,
-              child: Text(_saving ? 'Gönderiliyor…' : blocked ? 'Fiyatı düzelt' : 'İlanı yayınla'),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'İlanın yapay zeka denetiminden geçtikten sonra yayınlanır.',
-              style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
-              textAlign: TextAlign.center,
-            ),
-          ],
+                  if (_images.isNotEmpty) const SizedBox(height: 10),
+                  if (_images.length < 12)
+                    OutlinedButton.icon(
+                      onPressed: _pickingImage ? null : _pickImage,
+                      icon: const Icon(Icons.add_a_photo_outlined),
+                      label: Text(_pickingImage ? 'Yükleniyor…' : 'Fotoğraf ekle'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              FilledButton(
+                onPressed: _saving || blocked ? null : _submit,
+                child: Text(_saving ? 'Gönderiliyor…' : blocked ? 'Fiyatı düzelt' : 'İlanı yayınla'),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'İlanın yapay zeka denetiminden geçtikten sonra yayınlanır.',
+                style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
         ),
       ),
     );
   }
 
+  /// Kısa iki alanı yan yana koyar; dar ekranda alt alta kalırlar (seçenek adları "Yarı O…" diye kesilmesin).
+  Widget _pair(Widget left, Widget right) => LayoutBuilder(
+        builder: (context, box) => box.maxWidth < 300
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [left, right])
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [Expanded(child: left), const SizedBox(width: 10), Expanded(child: right)],
+              ),
+      );
+
   Widget _text(
     TextEditingController controller,
     String label, {
+    String? hint,
     TextInputType? keyboard,
     bool required = false,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 14),
       child: TextFormField(
         controller: controller,
         keyboardType: keyboard,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(labelText: label, hintText: hint, floatingLabelBehavior: FloatingLabelBehavior.always),
         validator: required
             ? (v) => (v == null || v.trim().isEmpty) ? 'Zorunlu alan' : null
             : null,
@@ -490,14 +543,20 @@ class _SellScreenState extends State<SellScreen> {
   }
 
   /// Yazarken binlik ayraç ekleyen alan (1.600.000).
-  Widget _numberField(TextEditingController controller, String label, {bool required = false}) {
+  Widget _numberField(TextEditingController controller, String label, {String? hint, String? helper, bool required = false}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 14),
       child: TextFormField(
         controller: controller,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          helperText: helper,
+          helperMaxLines: 3,
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+        ),
         onChanged: (value) {
           final grouped = _group(value);
           controller.value = TextEditingValue(
@@ -520,14 +579,21 @@ class _SellScreenState extends State<SellScreen> {
     bool required = false,
     String Function(String)? labelFor,
     String? helper,
+    String? hint,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 14),
       child: DropdownButtonFormField<String>(
         initialValue: options.contains(value) ? value : null,
         isExpanded: true,
-        hint: required ? const Text('Seçiniz') : null,
-        decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 2),
+        hint: required || hint != null ? Text(hint ?? 'Seçiniz') : null,
+        disabledHint: hint == null ? null : Text(hint),
+        decoration: InputDecoration(
+          labelText: label,
+          helperText: helper,
+          helperMaxLines: 3,
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+        ),
         items: options
             .map((o) => DropdownMenuItem(value: o, child: Text(labelFor?.call(o) ?? o)))
             .toList(),

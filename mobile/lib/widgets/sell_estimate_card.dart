@@ -59,7 +59,7 @@ class SellEstimateCard extends StatelessWidget {
       return [Text('Benzer ilanlar kontrol ediliyor…', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))];
     }
     if (error != null) {
-      return [Text(error!, style: const TextStyle(color: Color(0xFFFCA5A5)))];
+      return [Text(error!, style: TextStyle(color: AppColors.of(context).pricey))];
     }
     final data = estimate;
     if (data == null) return const [];
@@ -99,14 +99,14 @@ class SellEstimateCard extends StatelessWidget {
     for (final warning in data.warnings) {
       children.add(Padding(
         padding: const EdgeInsets.only(top: 6),
-        child: Text(warning, style: const TextStyle(fontSize: 12, color: Color(0xFFFCD34D))),
+        child: Text(warning, style: TextStyle(fontSize: 12, color: AppColors.of(context).accentText)),
       ));
     }
 
     if (guard.level == SellGuardLevel.block) {
-      children.add(_GuardBox(message: guard.message ?? '', color: const Color(0xFFFCA5A5), background: const Color(0x33EF4444)));
+      children.add(_GuardBox(message: guard.message ?? '', color: AppColors.of(context).pricey, background: AppColors.of(context).pricey.withValues(alpha: 0.12)));
     } else if (guard.level == SellGuardLevel.warn) {
-      children.add(_GuardBox(message: guard.message ?? '', color: const Color(0xFFFDE68A), background: const Color(0x26F59E0B)));
+      children.add(_GuardBox(message: guard.message ?? '', color: AppColors.of(context).accentText, background: AppColors.of(context).accentText.withValues(alpha: 0.12)));
     }
     return children;
   }

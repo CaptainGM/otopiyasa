@@ -175,6 +175,8 @@ class AppTheme {
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: OutlineInputBorder(borderRadius: smallRadius, borderSide: BorderSide(color: c.border)),
         enabledBorder: OutlineInputBorder(borderRadius: smallRadius, borderSide: BorderSide(color: c.border)),
+        // Verilmezse kapalı alan Material'ın koyu çerçevesini alıp açık alanlardan daha belirgin duruyordu.
+        disabledBorder: OutlineInputBorder(borderRadius: smallRadius, borderSide: BorderSide(color: c.border)),
         focusedBorder: OutlineInputBorder(borderRadius: smallRadius, borderSide: const BorderSide(color: accent, width: 1.4)),
       ),
       bottomSheetTheme: BottomSheetThemeData(
@@ -257,7 +259,7 @@ class AppTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? accentInk : (isDark ? const Color(0xFF8F8D86) : Colors.white),
+          (s) => s.contains(WidgetState.selected) ? accentInk : (isDark ? const Color(0xFF8F8D86) : const Color(0xFF8A857A)),
         ),
         trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accent : c.surface2),
         trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.transparent : c.borderStrong),
@@ -279,6 +281,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.cheap,
     required this.fair,
     required this.pricey,
+    required this.accentText,
   });
 
   final Color muted;
@@ -290,6 +293,9 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color fair;
   final Color pricey;
 
+  /// Vurgu rengiyle yazılan metin ve simge: açık temada amber beyaz zeminde soluk kaldığı için koyu tonu kullanılır.
+  final Color accentText;
+
   static const dark = AppColors(
     muted: Color(0xFF8F8D86),
     faint: Color(0xFF5F5E59),
@@ -299,6 +305,7 @@ class AppColors extends ThemeExtension<AppColors> {
     cheap: Color(0xFF34D399),
     fair: Color(0xFF7DD3FC),
     pricey: Color(0xFFFB7185),
+    accentText: AppTheme.accent,
   );
 
   static const light = AppColors(
@@ -310,6 +317,7 @@ class AppColors extends ThemeExtension<AppColors> {
     cheap: Color(0xFF0F9D63),
     fair: Color(0xFF0B78B5),
     pricey: Color(0xFFD6334F),
+    accentText: Color(0xFF9A6A0C),
   );
 
   static AppColors of(BuildContext context) => Theme.of(context).extension<AppColors>() ?? dark;
@@ -324,6 +332,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? cheap,
     Color? fair,
     Color? pricey,
+    Color? accentText,
   }) =>
       AppColors(
         muted: muted ?? this.muted,
@@ -334,6 +343,7 @@ class AppColors extends ThemeExtension<AppColors> {
         cheap: cheap ?? this.cheap,
         fair: fair ?? this.fair,
         pricey: pricey ?? this.pricey,
+        accentText: accentText ?? this.accentText,
       );
 
   @override
@@ -348,6 +358,7 @@ class AppColors extends ThemeExtension<AppColors> {
       cheap: Color.lerp(cheap, other.cheap, t)!,
       fair: Color.lerp(fair, other.fair, t)!,
       pricey: Color.lerp(pricey, other.pricey, t)!,
+      accentText: Color.lerp(accentText, other.accentText, t)!,
     );
   }
 }

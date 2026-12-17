@@ -10,10 +10,12 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:otopiyasa/models/damage_report.dart';
 import 'package:otopiyasa/services/api_service.dart';
 import 'package:otopiyasa/data/model_advisories.dart';
 import 'package:otopiyasa/models/car.dart' show ChecklistItem;
 import 'package:otopiyasa/widgets/buyer_checklist.dart';
+import 'package:otopiyasa/widgets/car_panel_map.dart';
 import 'package:otopiyasa/widgets/car_parts_diagram.dart';
 import 'package:otopiyasa/theme/app_theme.dart';
 import 'package:otopiyasa/widgets/sheet_insets.dart';
@@ -772,69 +774,42 @@ class _PredictScreenState extends State<PredictScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Dokunarak durumu değiştir: Orijinal (yeşil) → Lokal boyalı (mavi) → Boyalı (sarı) → Değişen (kırmızı)',
-                      style: TextStyle(fontSize: 11, color: c.muted, height: 1.35),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: _panelStates.entries.map((entry) {
-                        final name = _panelNames[entry.key] ?? entry.key;
-                        final status = entry.value;
-                        final Color bg;
-                        final Color fg;
-                        final String tag;
-                        if (status == 'replaced') {
-                          fg = c.pricey;
-                          tag = 'Değişen';
-                        } else if (status == 'painted') {
-                          fg = accentText;
-                          tag = 'Boyalı';
-                        } else if (status == 'local') {
-                          fg = c.fair;
-                          tag = 'Lokal';
-                        } else {
-                          fg = c.cheap;
-                          tag = 'Orijinal';
-                        }
-                        bg = fg.withValues(alpha: status == 'original' ? 0.10 : 0.16);
-
-                        return InkWell(
-                          onTap: () => _cyclePanel(entry.key),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: bg,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: fg.withValues(alpha: 0.3)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(name, style: TextStyle(fontSize: 11.5, color: cs.onSurface)),
-                                const SizedBox(width: 4),
-                                Text(
-                                  tag,
-                                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: fg),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 14),
-                    Divider(height: 1, color: c.border),
-                    const SizedBox(height: 12),
-                    // Araç şablonu: bölgelerden çıkan oklar parça adlarına gider (web'deki şemayla aynı).
                     Center(
                       child: Text(
-                        'Araç şablonu: bölgeye ya da yazıya dokunarak durumu değiştir',
+                        'Parçaya dokunarak işaretle',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, color: c.muted),
+                        style: AppText.display(size: 15.5, weight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Her dokunuşta sıradaki duruma geçer: orijinal, lokal boyalı, boyalı, değişen.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: c.muted, height: 1.35),
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 14,
+                        runSpacing: 6,
+                        children: [
+                          for (final (state, count) in [
+                            (PanelState.orijinal, originalCount),
+                            (PanelState.lokal, localCount),
+                            (PanelState.boyali, paintedCount),
+                            (PanelState.degisen, replacedCount),
+                          ])
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PanelSwatch(state, size: 12),
+                                const SizedBox(width: 6),
+                                Text('${state.label} ', style: TextStyle(fontSize: 12, color: c.muted)),
+                                Text('$count', style: AppText.num(size: 12.5, weight: FontWeight.w600)),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 10),

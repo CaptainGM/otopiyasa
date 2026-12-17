@@ -62,14 +62,27 @@ void main() {
     expect(taps, ['hood', 'r_r_door', 'trunk']);
   });
 
+  testWidgets('çizimdeki parçaya dokunmak da aynı parçayı değiştirir; parçasız yere dokunmak bir şey yapmaz', (tester) async {
+    final taps = <String>[];
+    await _pump(tester, width: 372, states: {for (final key in _names.keys) key: 'original'}, onToggle: taps.add);
+    final origin = tester.getTopLeft(find.byType(CarPartsDiagram));
+    // 372 - 32 = 340: çizim birimi bire bir piksel.
+    await tester.tapAt(origin + const Offset(170, 200));
+    await tester.tapAt(origin + const Offset(126, 176));
+    await tester.tapAt(origin + const Offset(214, 226));
+    await tester.tapAt(origin + const Offset(105, 226)); // kapının hemen dışı: parmak payı
+    await tester.tapAt(origin + const Offset(30, 400));
+    expect(taps, ['roof', 'f_l_door', 'r_r_door', 'r_l_door']);
+  });
+
   testWidgets('geniş ekranda durum sözcüğü görünür, dar ekranda gizlenir', (tester) async {
     await _pump(tester, width: 412, states: {for (final key in _names.keys) key: key == 'hood' ? 'replaced' : 'original'}, onToggle: (_) {});
-    expect(find.text('DEĞİŞEN'), findsOneWidget);
-    expect(find.text('ORİJİNAL'), findsNWidgets(10));
+    expect(find.text('Değişen'), findsOneWidget);
+    expect(find.text('Orijinal'), findsNWidgets(10));
 
     await _pump(tester, width: 320, states: {for (final key in _names.keys) key: 'original'}, onToggle: (_) {});
     // 320 dp ekranda şema ~288 dp: durum sözcüğü yer açmak için gizlenir (renk durumu söyler).
-    expect(find.text('ORİJİNAL'), findsNothing);
+    expect(find.text('Orijinal'), findsNothing);
   });
 
   testWidgets('durum haritası yerinde değişse de şema yeniden çizilir (çizici haritanın kopyasını tutar)', (tester) async {
@@ -79,11 +92,11 @@ void main() {
     tester.view.physicalSize = const Size(390, 900);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: _Host(key: hostKey, states: states))));
-    expect(find.text('ORİJİNAL'), findsNWidgets(11));
+    expect(find.text('Orijinal'), findsNWidgets(11));
     hostKey.currentState!.cycle('hood');
     await tester.pump();
-    expect(find.text('BOYALI'), findsOneWidget);
-    expect(find.text('ORİJİNAL'), findsNWidgets(10));
+    expect(find.text('Boyalı'), findsOneWidget);
+    expect(find.text('Orijinal'), findsNWidgets(10));
   });
 }
 

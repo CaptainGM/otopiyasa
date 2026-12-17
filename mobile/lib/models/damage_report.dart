@@ -2,6 +2,8 @@
 // birebir Dart karşılığı. Kaynak site parça adı değil SAYI veriyor
 // ("1 değişen, 3 boyalı" gibi), o yüzden burada da aynı kalıp aranıyor.
 
+import 'package:otopiyasa/utils/tr_text.dart';
+
 enum DamageLevel { original, light, moderate, heavy, unknown }
 
 class DamageReport {
@@ -160,32 +162,44 @@ String damageLevelLabel(DamageLevel level) {
   }
 }
 
-/// Parçanın araç siluetindeki yaklaşık konumu (260x220 görüş alanında) —
-/// web'deki partPosition() ile aynı anahtar kelime eşleştirmesi.
-class PartPosition {
-  const PartPosition(this.x, this.y);
-  final double x;
-  final double y;
+/// Şemadaki bir parçanın durumu.
+enum PanelState {
+  orijinal('Orijinal'),
+  lokal('Lokal boyalı'),
+  boyali('Boyalı'),
+  degisen('Değişen');
+
+  const PanelState(this.label);
+
+  final String label;
 }
 
-PartPosition partPositionOf(String name) {
-  final n = name.toLowerCase();
-  final isRight = n.contains('sağ');
-  final isLeft = n.contains('sol');
-  final isFront = n.contains('ön');
-  final isRear = n.contains('arka');
-  final double? side = isRight ? 85 : (isLeft ? 35 : null);
+/// Kaynak şemasındaki ve açıklamadan okunan durum adları (web: panelStateOf). Tanınmayan durum ("Belirtilmemiş") null.
+PanelState? panelStateOf(String state) {
+  final s = trLower(state);
+  if (s.contains('lokal')) return PanelState.lokal;
+  if (s.contains('boya')) return PanelState.boyali;
+  if (s.contains('değiş') || s.contains('degis')) return PanelState.degisen;
+  if (RegExp('or(ij|j|i)inal').hasMatch(s)) return PanelState.orijinal;
+  return null;
+}
 
-  if (n.contains('tampon')) return PartPosition(60, isRear ? 218 : 12);
-  if (n.contains('kaput')) return PartPosition(60, isRear ? 192 : 38);
-  if (n.contains('bagaj')) return const PartPosition(60, 192);
-  if (n.contains('tavan')) return const PartPosition(60, 108);
-  if (n.contains('ayna')) return PartPosition(side ?? 85, 68);
-  if (n.contains('çamurluk')) return PartPosition(side ?? 85, isRear ? 158 : 66);
-  if (n.contains('kapı')) return PartPosition(side ?? 85, isRear ? 128 : 92);
-  if (n.contains('far') || n.contains('stop')) return PartPosition(side ?? 85, isRear ? 204 : 20);
-  if (side != null) return PartPosition(side, isFront ? 40 : (isRear ? 180 : 108));
-  if (isFront) return const PartPosition(60, 30);
-  if (isRear) return const PartPosition(60, 198);
-  return const PartPosition(60, 108);
+/// Kaynaktaki parça adından şemadaki parça (web: panelIdOf): "Arka Kaput" ve "Bagaj Kaputu" bagajdır, "Motor Kaputu" ön kaput.
+/// Yeri bilinmeyen ad (marşpiyel, direk, yanı yazılmamış çamurluk) null döner: tahminle bir yere konmaz, şemanın altında yazılır.
+String? panelIdOf(String name) {
+  final n = trLower(name);
+  final side = RegExp(r'sağ|sag\b').hasMatch(n) ? 'sag' : (n.contains('sol') ? 'sol' : null);
+  final rear = n.contains('arka') || n.contains('arkı');
+  final front = n.contains('ön');
+  if (n.contains('tampon')) return rear ? 'arka_tampon' : (front ? 'on_tampon' : null);
+  if (n.contains('bagaj')) return 'bagaj';
+  if (n.contains('kaput')) return rear ? 'bagaj' : 'kaput';
+  if (n.contains('tavan')) return 'tavan';
+  if (side == null) return null;
+  if (n.contains('ayna')) return '${side}_ayna';
+  if (!rear && !front) return null;
+  final end = rear ? 'arka' : 'on';
+  if (n.contains('çamurluk') || n.contains('camurluk')) return '${side}_${end}_camurluk';
+  if (n.contains('kapı') || n.contains('kapi')) return '${side}_${end}_kapi';
+  return null;
 }

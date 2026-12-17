@@ -734,6 +734,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 // Sunucunun parça listesi (kaynak şeması boşsa açıklamadan okunan parçalar); eski yanıtta kaynağın şeması.
                 damageParts: car.viewDamageParts ?? (car.paintFromDescription ? const [] : car.damageParts),
                 partsFromDescription: car.damagePartsFromDescription,
+                paintFromDescription: car.paintFromDescription,
                 sourceSite: car.sourceSite,
               ),
               if (car.checklist.isNotEmpty) ...[

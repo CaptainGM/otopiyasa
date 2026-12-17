@@ -1,16 +1,9 @@
 import Link from "next/link";
 import { Empty, Panel, trDateTime, type Tone } from "@/components/admin/ui";
+import type { AdminAuditRow } from "@/lib/admin-overview";
 import { formatRelativeTr } from "@/lib/utils";
 
-export interface AuditRow {
-  id: string;
-  action: string;
-  targetLabel: string;
-  targetId: string | null;
-  reason: string;
-  actor: string;
-  createdAt: string;
-}
+export type AuditRow = AdminAuditRow;
 
 const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   listing_approved: { label: "İlan onaylandı", tone: "ok" },

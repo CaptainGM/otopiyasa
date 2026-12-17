@@ -78,7 +78,7 @@ export async function GET(request: Request) {
       if (kindParam === "archived") {
         const items = await Car.find(
           { sourceSite: "arabam", status: "removed", removedAt: { $gte: from, $lt: to } },
-          { title: 1, brand: 1, model: 1, year: 1, price: 1, listingUrl: 1, removedAt: 1, removedReason: 1 }
+          { title: 1, brand: 1, model: 1, year: 1, price: 1, listingUrl: 1, imageUrl: 1, removedAt: 1, removedReason: 1 }
         )
           .sort({ removedAt: 1 })
           .limit(LIMIT)
@@ -87,7 +87,7 @@ export async function GET(request: Request) {
       }
       const items = await Car.find(
         { sourceSite: "arabam", createdAt: { $gte: from, $lt: to } },
-        { title: 1, brand: 1, model: 1, year: 1, price: 1, listingUrl: 1, createdAt: 1 }
+        { title: 1, brand: 1, model: 1, year: 1, price: 1, listingUrl: 1, imageUrl: 1, createdAt: 1 }
       )
         .sort({ createdAt: 1 })
         .limit(LIMIT)

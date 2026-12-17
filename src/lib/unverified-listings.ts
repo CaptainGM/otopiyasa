@@ -19,6 +19,7 @@ export const UNVERIFIED_PROJECTION = {
   price: 1,
   city: 1,
   listingUrl: 1,
+  imageUrl: 1,
   createdAt: 1,
   lastVerifyAttemptAt: 1,
   lastVerifyStatus: 1,

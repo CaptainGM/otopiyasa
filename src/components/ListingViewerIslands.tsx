@@ -12,6 +12,7 @@ import { OfferBox } from "@/components/OfferBox";
 import { QuestionsSection } from "@/components/QuestionsSection";
 import { PriceScaleCard } from "@/components/PriceScaleCard";
 import type { PriceScale } from "@/lib/price-scale";
+import { waitForWatcher } from "@/lib/verify-client";
 
 /**
  * İLAN SAYFASININ KİŞİYE ÖZEL PARÇALARI
@@ -198,22 +199,6 @@ export function AdminListingPanel({
    * Arabam isteği evdeki bekçiye kuyruklanır (sunucu yurtdışında, Arabam'ı açamıyor); cevap 1,5 sn'de bir sorulur.
    * Bekçi açıksa sonuç genelde 5-10 sn'de gelir.
    */
-  async function waitForWatcher(requestId: string, waitMs: number) {
-    const started = Date.now();
-    while (Date.now() - started < waitMs) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      setWaited(Math.round((Date.now() - started) / 1000));
-      const res = await fetch(`/api/admin/listings/verify?requestId=${encodeURIComponent(requestId)}`, { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Kontrol durumu okunamadı.");
-      if (data.done) return data;
-    }
-    return {
-      status: "timeout",
-      reason: "Evdeki doğrulayıcı 90 sn içinde cevap vermedi (meşgul ya da kapanıyor olabilir). İstek kuyrukta kaldı; sonuç gelince ilana işlenir.",
-    };
-  }
-
   async function run(action: AdminAction) {
     setBusy(action);
     setNote(null);
@@ -226,7 +211,7 @@ export function AdminListingPanel({
       });
       let data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) throw new Error(data.error || data.message || "İşlem yapılamadı.");
-      if (action === "verify" && data.queued) data = await waitForWatcher(data.requestId, data.waitMs || 90_000);
+      if (action === "verify" && data.queued) data = await waitForWatcher(data.requestId, data.waitMs || 90_000, setWaited);
       if (action === "archive") {
         setState({ status: "removed", manual: true });
         setNote({ tone: "ok", text: "İlan arşive alındı. Keşfet'te, aramalarda ve radarda artık görünmez." });

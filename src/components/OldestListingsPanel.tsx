@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { Thumb } from "@/components/admin/CarRow";
-import { Empty, fmt, Notice, Pager, Panel, Pill, plain, Seg, Skeleton, SOURCE_NAMES, trDate, type Tone } from "@/components/admin/ui";
+import { Empty, fmt, Notice, Pager, Panel, Pill, plain, Seg, Skeleton, SOURCE_NAMES, trDate } from "@/components/admin/ui";
 import { formatPrice } from "@/lib/utils";
+import { verifyOutcome, waitForWatcher, type VerifyReply } from "@/lib/verify-client";
 
 interface CarItem {
   _id: string;
@@ -31,21 +32,6 @@ interface PaginationMeta {
   totalPages: number;
 }
 
-interface VerifyStatus {
-  status: "active" | "gone" | "redirected" | "blocked" | "error";
-  statusCode?: number;
-  reason: string;
-  archived?: boolean;
-}
-
-const VERIFY: Record<VerifyStatus["status"], { label: string; tone: Tone }> = {
-  active: { label: "Yayında", tone: "ok" },
-  gone: { label: "Yayından kalkmış", tone: "bad" },
-  redirected: { label: "Başka sayfaya yönleniyor", tone: "warn" },
-  blocked: { label: "Kaynak engelledi", tone: "warn" },
-  error: { label: "Denenemedi", tone: "mute" },
-};
-
 const SOURCES = ["arabam", "otokoc", "dod", "vavacars", "otoplus", "ikinciyeni", "otomerkezi", "carvak"];
 
 /** Arşive alınan ilan üstteki sayaca ve menüye hemen yansır (bkz. AdminDashboard). */
@@ -54,6 +40,13 @@ function bumpArchive(count: number) {
     const el = document.getElementById(id);
     if (el) el.textContent = fmt(parseInt(el.textContent?.replace(/\D/g, "") || "0", 10) + count);
   }
+}
+
+/** Cevap başarısızsa sunucunun söylediği sebebi hata olarak fırlatır. */
+async function readReply(res: Response) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) throw new Error(data.error || data.message || "İşlem yapılamadı.");
+  return data;
 }
 
 /** En uzun süredir doğrulanmayan ilanlar: kaynağında dene, yayından kalkanı arşive al; tek tek ya da toplu. */
@@ -76,11 +69,12 @@ export function OldestListingsPanel() {
     active: number;
     message: string;
   } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [isContinuousSweeping, setIsContinuousSweeping] = useState(false);
   const stopContinuousRef = useRef(false);
 
   // Her araç için anlık doğrulama durumu
-  const [verifyMap, setVerifyMap] = useState<Record<string, VerifyStatus>>({});
+  const [verifyMap, setVerifyMap] = useState<Record<string, VerifyReply>>({});
   const [verifyingMap, setVerifyingMap] = useState<Record<string, boolean>>({});
 
   async function loadListings(pageToLoad = 1, currentSource = sourceFilter, currentSort = sortBy) {
@@ -89,13 +83,11 @@ export function OldestListingsPanel() {
       const res = await fetch(
         `/api/admin/listings/oldest?page=${pageToLoad}&limit=50&source=${currentSource}&sortBy=${currentSort}`
       );
-      if (res.ok) {
-        const data = await res.json();
-        setCars(data.cars || []);
-        setPagination(data.pagination || { page: 1, limit: 50, total: 0, totalPages: 1 });
-      }
+      const data = await readReply(res);
+      setCars(data.cars || []);
+      setPagination(data.pagination || { page: 1, limit: 50, total: 0, totalPages: 1 });
     } catch (err) {
-      console.error("En eski ilanlar yüklenemedi:", err);
+      setProblem(`Liste yüklenemedi: ${(err as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -113,27 +105,13 @@ export function OldestListingsPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ carId, autoArchive: true }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setVerifyMap((prev) => ({
-          ...prev,
-          [carId]: {
-            status: data.status,
-            statusCode: data.statusCode,
-            reason: data.reason,
-            archived: data.archived,
-          },
-        }));
-        if (data.archived) bumpArchive(Number(data.archived));
-      }
-    } catch {
-      setVerifyMap((prev) => ({
-        ...prev,
-        [carId]: {
-          status: "error",
-          reason: "İstek başarısız oldu",
-        },
-      }));
+      let data: VerifyReply = await readReply(res);
+      // Yalnız evdeki bilgisayardan açılabilen ilan kuyruğa bırakılır; sonuç birkaç saniye sonra gelir.
+      if (data.queued && data.requestId) data = await waitForWatcher(data.requestId, data.waitMs || 90_000);
+      setVerifyMap((prev) => ({ ...prev, [carId]: data }));
+      if (data.archived) bumpArchive(1);
+    } catch (err) {
+      setVerifyMap((prev) => ({ ...prev, [carId]: { status: "error", reason: (err as Error).message || "İstek başarısız oldu" } }));
     } finally {
       setVerifyingMap((prev) => ({ ...prev, [carId]: false }));
     }
@@ -147,19 +125,11 @@ export function OldestListingsPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ carId, action: "archive" }),
       });
-      if (res.ok) {
-        setVerifyMap((prev) => ({
-          ...prev,
-          [carId]: {
-            status: "gone",
-            reason: "Elle arşive alındı",
-            archived: true,
-          },
-        }));
-        bumpArchive(1);
-      }
+      await readReply(res);
+      setVerifyMap((prev) => ({ ...prev, [carId]: { status: "gone", reason: "Elle arşive alındı", archived: true } }));
+      bumpArchive(1);
     } catch (err) {
-      console.error("Arşivleme hatası:", err);
+      setVerifyMap((prev) => ({ ...prev, [carId]: { status: "error", reason: `Arşive alınamadı: ${(err as Error).message}` } }));
     } finally {
       setVerifyingMap((prev) => ({ ...prev, [carId]: false }));
     }
@@ -169,25 +139,24 @@ export function OldestListingsPanel() {
   async function runBulkClean(count = 50) {
     setIsSweeping(true);
     setSweepResult(null);
+    setProblem(null);
     try {
       const res = await fetch("/api/admin/listings/bulk-clean", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ limit: count, source: sourceFilter }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setSweepResult({
-          checked: data.checked,
-          archived: data.archived,
-          active: data.active,
-          message: data.message,
-        });
-        if (data.archived) bumpArchive(Number(data.archived));
-        await loadListings(pagination.page, sourceFilter, sortBy);
-      }
+      const data = await readReply(res);
+      setSweepResult({
+        checked: data.checked,
+        archived: data.archived,
+        active: data.active,
+        message: data.message,
+      });
+      if (data.archived) bumpArchive(Number(data.archived));
+      await loadListings(pagination.page, sourceFilter, sortBy);
     } catch (err) {
-      console.error("Bulk clean error:", err);
+      setProblem(`Toplu deneme tamamlanamadı: ${(err as Error).message}`);
     } finally {
       setIsSweeping(false);
     }
@@ -202,6 +171,7 @@ export function OldestListingsPanel() {
     }
 
     stopContinuousRef.current = false;
+    setProblem(null);
     setIsContinuousSweeping(true);
     let totalCleaned = 0;
     let totalChecked = 0;
@@ -216,24 +186,23 @@ export function OldestListingsPanel() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ limit: 50, source: sourceFilter }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          totalChecked += data.checked;
-          totalCleaned += data.archived;
+        const data = await readReply(res);
+        totalChecked += data.checked;
+        totalCleaned += data.archived;
 
-          setSweepResult({
-            checked: totalChecked,
-            archived: totalCleaned,
-            active: totalChecked - totalCleaned,
-            message: `${round}. tur bitti (en çok 10): ${totalChecked} ilan denendi, ${totalCleaned} ilan arşive alındı.`,
-          });
+        setSweepResult({
+          checked: totalChecked,
+          archived: totalCleaned,
+          active: totalChecked - totalCleaned,
+          message: `${round}. tur bitti (en çok 10): ${totalChecked} ilan denendi, ${totalCleaned} ilan arşive alındı.`,
+        });
         if (data.archived) bumpArchive(Number(data.archived));
 
-          await loadListings(1, sourceFilter, sortBy);
+        await loadListings(1, sourceFilter, sortBy);
 
-          if (data.checked === 0) break;
-        }
-      } catch {
+        if (data.checked === 0) break;
+      } catch (err) {
+        setProblem(`${round}. turda durdu: ${(err as Error).message}`);
         break;
       } finally {
         setIsSweeping(false);
@@ -281,6 +250,13 @@ export function OldestListingsPanel() {
           <div className="mt-4">
             <Notice tone="ok" onClose={() => setSweepResult(null)}>
               {plain(sweepResult.message)}
+            </Notice>
+          </div>
+        )}
+        {problem && (
+          <div className="mt-4">
+            <Notice tone="bad" onClose={() => setProblem(null)}>
+              {problem}
             </Notice>
           </div>
         )}
@@ -348,7 +324,7 @@ export function OldestListingsPanel() {
               </thead>
               <tbody>
                 {cars.map((car) => {
-                  const result = verifyMap[car._id];
+                  const result = verifyMap[car._id] && verifyOutcome(verifyMap[car._id]);
                   const verifying = verifyingMap[car._id];
                   return (
                     <tr key={car._id} className={result?.archived ? "opacity-50" : ""}>
@@ -360,6 +336,7 @@ export function OldestListingsPanel() {
                               {car.title}
                             </Link>
                             <p className="text-xs text-[var(--muted)]">{[car.year, car.city].filter(Boolean).join(", ")}</p>
+                            {result?.reason && <p className="mt-1 max-w-[420px] text-xs leading-relaxed text-[var(--muted)] [overflow-wrap:anywhere]">{plain(result.reason)}</p>}
                           </div>
                         </div>
                       </td>
@@ -384,14 +361,14 @@ export function OldestListingsPanel() {
                       </td>
                       <td>
                         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                          {result ? (
-                            <Pill tone={VERIFY[result.status].tone} dot title={plain(result.reason || "")}>
-                              {VERIFY[result.status].label}
-                              {result.archived && ", arşivde"}
+                          {result && (
+                            <Pill tone={result.tone} dot>
+                              {result.label}
                             </Pill>
-                          ) : (
+                          )}
+                          {(!result || result.retry) && (
                             <button type="button" onClick={() => handleVerify(car._id)} disabled={verifying} className="btn btn-secondary btn-sm" title="Kaynağına bakar; kalkmışsa arşive alır">
-                              {verifying ? "Bakılıyor…" : "Kaynağında dene"}
+                              {verifying ? "Bakılıyor…" : result ? "Yeniden dene" : "Kaynağında dene"}
                             </button>
                           )}
                           {!result?.archived && (

@@ -34,7 +34,9 @@ class _Http {
   const _Http();
 
   static const _defaultTimeout = Duration(seconds: 30);
-  static final http.Client _client = http.Client();
+  static final http.Client _shared = http.Client();
+  static http.Client? _override;
+  static http.Client get _client => _override ?? _shared;
 
   Future<http.Response> get(
     Uri url, {
@@ -142,6 +144,10 @@ class ApiService {
 
   final String baseUrl;
   static const _tokenKey = 'auth_token';
+
+  /// Testlerde gerçek ağ yerine kullanılacak istemci (null: gerçek istemciye dön).
+  @visibleForTesting
+  static set testClient(http.Client? client) => _Http._override = client;
 
   /// GÜVENLİK: JWT token'ı şifrelenmiş depolama alanında tutulur.
   /// Android → Keystore, iOS → Keychain. SharedPreferences'tan daha güvenli.
@@ -1739,7 +1745,6 @@ class ApiService {
   // YÖNETİM (ADMIN) & 7/24 DAEMON BOT TAKİBİ
   // ---------------------------------------------------------------------------
 
-  /// 7/24 Daemon bot durumu, kalp atışı, bellek ve sayaç istatistikleri.
   /// Canlı ziyaretçi trafiği, ülke ve IP istatistikleri (yalnızca yönetici).
   Future<Map<String, dynamic>> fetchTrafficStats({String range = '24h'}) async {
     final response = await _http.get(
@@ -1775,6 +1780,7 @@ class ApiService {
     } catch (_) {}
   }
 
+  /// Sunucu motorunun durumu, bugünün toplamı, saatlik kayıtlar ve kaynak senkronları (yalnızca yönetici).
   Future<Map<String, dynamic>> fetchDaemonStats() async {
     final response = await _http.get(
       _uri('/api/admin/daemon-stats'),
@@ -1886,17 +1892,122 @@ class ApiService {
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
-  /// Evdeki bilgisayarda çalışan Arabam bekçisinin durumu, günlük özeti ve doğrulama kuyruğu (yalnızca yönetici).
-  Future<Map<String, dynamic>> fetchHomeWatcher() async {
-    final response = await _http.get(
-      _uri('/api/admin/home-watcher'),
-      headers: _headers,
-    );
-    if (response.statusCode != 200) {
-      throw Exception(_errorOf(response, 'Bekçi durumu alınamadı'));
-    }
+  /// Yönetim uçlarının ortak okuması: yanıt 200 değilse sunucunun mesajıyla (yoksa [fallback]) hata verir.
+  Future<Map<String, dynamic>> _adminGet(String path, String fallback, [Map<String, String>? query]) async {
+    final response = await _http.get(_uri(path, query), headers: _headers);
+    if (response.statusCode != 200) throw Exception(_errorOf(response, fallback));
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
+
+  Map<String, dynamic> _adminResult(http.Response response, String fallback) {
+    if (response.statusCode != 200) throw Exception(_errorOf(response, fallback));
+    final body = jsonDecode(response.body);
+    return body is Map<String, dynamic> ? body : const {};
+  }
+
+  /// Yönetim giriş ekranı: sayaçlar, bekleyen işler ve son yönetici işlemleri (web panelindekiyle aynı özet).
+  Future<Map<String, dynamic>> fetchAdminOverview() => _adminGet('/api/admin/overview', 'Yönetim özeti alınamadı');
+
+  /// İlan listesi: [filter] all | user | pending | rejected. Yanıtta süzgeçlerin sayıları da (counts) var.
+  Future<Map<String, dynamic>> fetchAdminListings({String filter = 'all', int limit = 50}) =>
+      _adminGet('/api/admin/listings', 'İlanlar alınamadı', {'filter': filter, 'limit': '$limit'});
+
+  /// Üye ilanını yayına al ya da reddet; sebep üyeye profilinde ve bildirimde gösterilir.
+  Future<void> moderateListing(String carId, {required bool approve, String reason = ''}) async {
+    final response = await _http.post(
+      _uri('/api/admin/listings'),
+      headers: _headers,
+      body: jsonEncode({'carId': carId, 'action': approve ? 'approve' : 'reject', 'reason': reason}),
+    );
+    _adminResult(response, 'İlan güncellenemedi');
+  }
+
+  /// İlanı kalıcı olarak siler (yalnızca yönetici; üyenin kendi ilanı için [deleteListing] kullanılır).
+  Future<void> adminDeleteCar(String carId) async {
+    final response = await _http.delete(_uri('/api/cars/$carId'), headers: _headers);
+    _adminResult(response, 'İlan silinemedi');
+  }
+
+  /// En uzun süredir doğrulanmayan (ya da [sortBy] createdAt ise ilk eklenen) aktif ilanlar.
+  Future<Map<String, dynamic>> fetchOldestListings({int page = 1, String source = 'all', String sortBy = 'lastVerifiedAt'}) => _adminGet(
+        '/api/admin/listings/oldest',
+        'Eski ilanlar alınamadı',
+        {'page': '$page', 'limit': '25', 'source': source, 'sortBy': sortBy},
+      );
+
+  /// İlanın kaynağına bakar ([action] verify) ya da bakmadan arşive alır (archive). Arabam ilanı evdeki bekçiye bırakılır:
+  /// yanıt `status: queued` ve `requestId` taşır, sonuç [fetchVerifyResult] ile sorulur.
+  Future<Map<String, dynamic>> verifyListing(String carId, {String action = 'verify'}) async {
+    final response = await _http.post(
+      _uri('/api/admin/listings/verify'),
+      timeout: const Duration(seconds: 60),
+      headers: _headers,
+      body: jsonEncode({'carId': carId, 'action': action}),
+    );
+    return _adminResult(response, 'İlan denenemedi');
+  }
+
+  Future<Map<String, dynamic>> fetchVerifyResult(String requestId) =>
+      _adminGet('/api/admin/listings/verify', 'Sonuç alınamadı', {'requestId': requestId});
+
+  /// Sıradaki en eski [limit] ilanı kaynağında dener; yayından kalkanı arşive alır.
+  Future<Map<String, dynamic>> bulkCleanListings({int limit = 50, String source = 'all'}) async {
+    final response = await _http.post(
+      _uri('/api/admin/listings/bulk-clean'),
+      timeout: const Duration(seconds: 90),
+      headers: _headers,
+      body: jsonEncode({'limit': limit, 'source': source}),
+    );
+    return _adminResult(response, 'Toplu deneme yapılamadı');
+  }
+
+  /// Sitede az ilanı olan marka ve modeller ([scope] missing | all).
+  Future<Map<String, dynamic>> fetchRareModels({int page = 1, String scope = 'missing'}) =>
+      _adminGet('/api/admin/rare-models', 'Model listesi alınamadı', {'page': '$page', 'scope': scope});
+
+  /// İlanlara yazılan son yorumlar (en çok 100).
+  Future<List<Map<String, dynamic>>> fetchAdminComments() async {
+    final body = await _adminGet('/api/admin/comments', 'Yorumlar alınamadı');
+    return (body['comments'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<void> deleteAdminComment(String commentId) async {
+    final response = await _http.delete(
+      _uri('/api/admin/comments'),
+      headers: _headers,
+      body: jsonEncode({'commentId': commentId, 'reason': 'Yönetici paneli üzerinden silindi'}),
+    );
+    _adminResult(response, 'Yorum silinemedi');
+  }
+
+  /// Bildirilen üyeyi uyarır ([action] warn) ya da [days] gün susturur (mute).
+  Future<void> moderateUser(String userId, {required String action, int? days}) async {
+    final response = await _http.post(
+      _uri('/api/admin/users/$userId/moderate'),
+      headers: _headers,
+      body: jsonEncode({'action': action, 'days': ?days}),
+    );
+    _adminResult(response, 'İşlem yapılamadı');
+  }
+
+  /// Üyenin yüklediği profil fotoğrafını kaldırır (otomatik denetimden kaçmış olabilir).
+  Future<void> removeUserPhoto(String userId) async {
+    final response = await _http.delete(_uri('/api/admin/users/$userId/avatar'), headers: _headers);
+    _adminResult(response, 'Fotoğraf kaldırılamadı');
+  }
+
+  /// Elle taramaların kayıtları ve bugünün toplamı (`logs`, `today`).
+  Future<Map<String, dynamic>> fetchManualScrapeReport() => _adminGet('/api/admin/manual-scrapes', 'Tarama kayıtları alınamadı');
+
+  /// Bir elle taramada işlenen araçlar.
+  Future<List<Map<String, dynamic>>> fetchManualScrapeVehicles(String logId) async {
+    final body = await _adminGet('/api/admin/manual-scrapes/$logId/vehicles', 'Araç listesi alınamadı');
+    return (body['vehicles'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  /// Evdeki bilgisayarda çalışan Arabam bekçisinin durumu, son [days] günün özeti ve doğrulama kuyruğu (yalnızca yönetici).
+  Future<Map<String, dynamic>> fetchHomeWatcher({int days = 14}) =>
+      _adminGet('/api/admin/home-watcher', 'Bekçi durumu alınamadı', {'days': '$days'});
 
   /// Bekçinin bir günü (GG.AA.YYYY) saat saat: 24 satır, çalışmadığı saatler sıfır.
   Future<List<Map<String, dynamic>>> fetchHomeWatcherHours(String date) async {
@@ -1950,15 +2061,8 @@ class ApiService {
 
   /// Yönetici şikayet listesi (açık raporlar).
   Future<List<Map<String, dynamic>>> fetchAdminReports() async {
-    final response = await _http.get(
-      _uri('/api/admin/reports'),
-      headers: _headers,
-    );
-    if (response.statusCode != 200) return [];
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return (body['items'] as List<dynamic>? ?? [])
-        .whereType<Map<String, dynamic>>()
-        .toList();
+    final body = await _adminGet('/api/admin/reports', 'Şikayetler alınamadı');
+    return (body['items'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList();
   }
 
   /// Şikayeti incele/kapat.
@@ -1975,15 +2079,8 @@ class ApiService {
 
   /// Bekleyen işletme başvuruları.
   Future<List<Map<String, dynamic>>> fetchPendingBusiness() async {
-    final response = await _http.get(
-      _uri('/api/admin/business'),
-      headers: _headers,
-    );
-    if (response.statusCode != 200) return [];
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return (body['items'] as List<dynamic>? ?? [])
-        .whereType<Map<String, dynamic>>()
-        .toList();
+    final body = await _adminGet('/api/admin/business', 'Başvurular alınamadı');
+    return (body['items'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().toList();
   }
 
   /// İşletme başvurusunu onayla veya reddet.
@@ -2028,19 +2125,6 @@ class ApiService {
       throw Exception(_errorOf(response, 'Tarama başlatılamadı'));
     }
     return jsonDecode(response.body) as Map<String, dynamic>;
-  }
-
-  /// Manuel Tarama Geçmişi ve Denetim Kayıtları
-  Future<List<Map<String, dynamic>>> fetchManualScrapes() async {
-    final response = await _http.get(
-      _uri('/api/admin/manual-scrapes'),
-      headers: _headers,
-    );
-    if (response.statusCode != 200) return [];
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return (body['logs'] as List<dynamic>? ?? [])
-        .whereType<Map<String, dynamic>>()
-        .toList();
   }
 
   /// Uygulama surum kontrolu (OTA Guncelleme).

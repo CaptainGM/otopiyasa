@@ -1165,12 +1165,12 @@ class _SearchablePickerSheetState extends State<_SearchablePickerSheet> {
                                 fontWeight: isSelected
                                     ? FontWeight.bold
                                     : FontWeight.normal,
-                                color: isSelected ? AppTheme.accent : null,
+                                color: isSelected ? AppColors.of(context).accentText : null,
                               ),
                             ),
                             trailing: isSelected
-                                ? const Icon(Icons.check,
-                                    color: AppTheme.accent, size: 20)
+                                ? Icon(Icons.check,
+                                    color: AppColors.of(context).accentText, size: 20)
                                 : null,
                             onTap: () {
                               widget.onSelected(item);

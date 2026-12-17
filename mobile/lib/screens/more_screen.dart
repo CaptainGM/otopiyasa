@@ -218,7 +218,7 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    final color = danger ? c.pricey : (accent ? AppTheme.accent : null);
+    final color = danger ? c.pricey : (accent ? c.accentText : null);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

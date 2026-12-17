@@ -236,17 +236,21 @@ Object _answer(http.Request request) {
 
 /// Testin kendi yazı tipinde her harf bir kare; taşma ölçümü ancak uygulamanın gerçek yazı tipleriyle anlamlı.
 Future<void> _loadFonts() async {
-  final material = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+  // Dosya adlarının büyük-küçük harfi Linux'ta önemli, kurulumdan kuruluma da değişiyor: ad harfe bakmadan aranır.
+  final material = {
+    for (final file in Directory('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts').listSync().whereType<File>())
+      file.uri.pathSegments.last.toLowerCase(): file.path,
+  };
   final families = {
     AppTheme.display: ['assets/fonts/Archivo-SemiBold.ttf', 'assets/fonts/Archivo-Bold.ttf'],
     AppTheme.mono: ['assets/fonts/IBMPlexMono-Medium.ttf', 'assets/fonts/IBMPlexMono-SemiBold.ttf'],
-    'Roboto': ['$material/roboto-regular.ttf', '$material/roboto-medium.ttf', '$material/roboto-bold.ttf'],
-    'MaterialIcons': ['$material/materialicons-regular.otf'],
+    'Roboto': [material['roboto-regular.ttf']!, material['roboto-medium.ttf']!, material['roboto-bold.ttf']!],
+    'MaterialIcons': [material['materialicons-regular.otf']!],
   };
   for (final MapEntry(key: family, value: files) in families.entries) {
     final loader = FontLoader(family);
     for (final file in files.map(File.new)) {
-      if (file.existsSync()) loader.addFont(file.readAsBytes().then((bytes) => ByteData.view(bytes.buffer)));
+      loader.addFont(file.readAsBytes().then((bytes) => ByteData.view(bytes.buffer)));
     }
     await loader.load();
   }

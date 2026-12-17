@@ -10,7 +10,8 @@ name: Mobil sürüm
 on:
   push:
     branches: [main]
-    paths: ["mobile/**"]
+    # Yalniz test degisince telefonlara yeni surum gitmesin.
+    paths: ["mobile/**", "!mobile/test/**"]
   workflow_dispatch:
 
 concurrency:
